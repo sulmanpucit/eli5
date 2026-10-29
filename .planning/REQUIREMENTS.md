@@ -9,8 +9,8 @@
 
 ### Foundation (FND)
 
-- [ ] **FND-01**: Operator can run the full pipeline locally with one CLI command (`pnpm eli5 run`; `pnpm pipeline` is a reserved pnpm 11+ command) using fake adapters and no API keys
-- [ ] **FND-02**: Every external service (topic source, LLM, TTS, stock media, music, uploaders, notifier) sits behind an interface and the implementation is chosen in config
+- [x] **FND-01**: Operator can run the full pipeline locally with one CLI command (`pnpm eli5 run`; `pnpm pipeline` is a reserved pnpm 11+ command) using fake adapters and no API keys
+- [x] **FND-02**: Every external service (topic source, LLM, TTS, stock media, music, uploaders, notifier) sits behind an interface and the implementation is chosen in config
 - [ ] **FND-03**: Each pipeline stage checkpoints its output so a failed run can resume from the last completed stage without redoing paid steps
 - [ ] **FND-04**: Pipeline state (topics, jobs, per-platform post status, metadata log) lives in Turso (libSQL), with a local `file:` DB for dev/tests
 - [ ] **FND-05**: OAuth tokens are stored AES-GCM-encrypted in the state DB and refreshed or rotated automatically
@@ -36,7 +36,7 @@
 
 ### Video & Visuals (VID)
 
-- [ ] **VID-01**: Remotion renders a 1080×1920 H.264 MP4 with word-by-word animated captions synced to the voice
+- [x] **VID-01**: Remotion renders a 1080×1920 H.264 MP4 with word-by-word animated captions synced to the voice
 - [ ] **VID-02**: Scripts can call for at least 4 diagram scene types (e.g. labeled diagram, process flow, comparison, scale/zoom), rendered as Remotion motion graphics
 - [ ] **VID-03**: Relevant free stock footage (Pexels/Pixabay) is fetched per scene as background, with attribution logged
 - [ ] **VID-04**: Caption styles, color themes and layout vary per video from a configured pool
@@ -79,19 +79,23 @@
 ## v2 Requirements
 
 ### Sources
+
 - **SRC-01**: Reddit r/explainlikeimfive topic adapter (once Reddit API access is approved)
 - **SRC-02**: Trending-topic signals (Google Trends etc.) to rank topic bank
 
 ### Growth & Analytics
+
 - **ANL-01**: Pull per-video views/retention from platform analytics APIs
 - **ANL-02**: Topic/hook/template selection weighted by past performance
 - **ANL-03**: A/B test hooks and thumbnails
 
 ### Platforms
+
 - **PLT-01**: X, Pinterest, Snapchat Spotlight uploaders
 - **PLT-02**: Multi-language versions (translated script + voice)
 
 ### Quality
+
 - **QLT-01**: Premium voice (ElevenLabs) as default once revenue covers cost
 - **QLT-02**: Verified source citations attached to each script
 - **QLT-03**: AI-generated images per scene
@@ -114,8 +118,8 @@
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| FND-01 | Phase 1 | Pending |
-| FND-02 | Phase 1 | Pending |
+| FND-01 | Phase 1 | Complete |
+| FND-02 | Phase 1 | Complete |
 | FND-03 | Phase 1 | Pending |
 | FND-04 | Phase 1 | Pending |
 | FND-05 | Phase 1 | Pending |
@@ -132,7 +136,7 @@
 | AUD-03 | Phase 2 | Pending |
 | AUD-04 | Phase 2 | Pending |
 | AUD-05 | Phase 2 | Pending |
-| VID-01 | Phase 1 | Pending |
+| VID-01 | Phase 1 | Complete |
 | VID-02 | Phase 3 | Pending |
 | VID-03 | Phase 3 | Pending |
 | VID-04 | Phase 3 | Pending |
@@ -161,6 +165,7 @@
 | SET-03 | Phase 6 | Pending |
 
 **Coverage:**
+
 - v1 requirements: 45 total
 - Mapped to phases: 45
 - Unmapped: 0
