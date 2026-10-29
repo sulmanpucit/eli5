@@ -619,22 +619,27 @@ Order matters. Step 0 comes first (D-01).
 | A4 | Render throughput on a 2-vCPU amd64 Actions runner is ~4–6x slower than the measured 32 fps on 8-core arm64 Docker, so a 75 s video takes ~4–7 min | Environment | Minutes budget (Phase 4); measure in CI |
 | A5 | Google returns no new `refresh_token` on normal refresh, so merging credentials on `'tokens'` is sufficient | OAuth | Lost refresh token would force a re-auth; mitigated by merge-not-replace |
 
-## Open Questions
+## Open Questions (RESOLVED)
 
 1. **Literal `pnpm pipeline run` vs pnpm ≥11 builtin**
    - What we know: verified collision; `pnpm run pipeline run` and `pnpm eli5 run` both work.
    - Recommendation: adopt `pnpm run pipeline run` (plus the `pnpm eli5 run` alias). Update ROADMAP/REQUIREMENTS wording in the plan's doc task. Pinning pnpm 9 just to keep the literal string is not worth it.
+   - **RESOLVED (D-16):** the CLI is `pnpm eli5 run` only; no script named `pipeline`. Implemented in Plans 01-02.
 2. **TikTok audit submission in Phase 1 without the consent UX (SET-03 is Phase 6)**
    - What we know: the audit requires the Direct Post UX and express per-upload consent. A fully automated pipeline conflicts with "only after the user has expressly consented".
    - Recommendation: in Phase 1, create the app, add the products, submit scopes for review and get the sandbox working. Mark "audit submission" as **blocked on SET-03** unless the user wants a minimal consent page pulled forward. Flag to the user. This also raises a real product risk for Phase 6: TikTok may never approve unattended public posting.
+   - **RESOLVED (D-17):** Phase 1 is prep only (app, scopes, sandbox); the audit is submitted in Phase 6 with SET-03. Documented in Plan 06 (SETUP.md step 6), executed in Plan 07.
 3. **Meta "review submitted" success criterion**
    - What we know: no app review is needed for own-account Standard Access.
    - Recommendation: reword to "Meta app created, own accounts connected under Standard Access, token test passed". Confirm Live-mode visibility in Phase 6 (A2).
+   - **RESOLVED (D-18):** no app review; own accounts connected plus a token test. Plan 06 (SETUP.md step 7), executed in Plan 07.
 4. **`containsSyntheticMedia` default**
    - What we know: CLAUDE.md says `true`; FEATURES.md argues `false` (YouTube's disclosure targets *realistic* synthetic content). PUB-06 (configurable flags + logging) is Phase 4.
    - Recommendation: config key `youtube.containsSyntheticMedia`, default **true** (CLAUDE.md is authoritative). Log the value sent. The user can flip it.
+   - **RESOLVED (D-19):** `containsSyntheticMedia` defaults to `true` in config and the value sent is logged. Implemented in Plan 05.
 5. **Where the Phase 1 job dir lives in Docker**
    - Recommendation: `/app/runs` on a named volume plus `docker cp`. Resume works across container restarts only if the volume persists. Turso is preferred over `file:` when running in Docker.
+   - **RESOLVED (plan decision):** `/app/runs` and `/app/.data` on named volumes plus `docker cp`; Turso is required for Docker real runs; the config overlay reaches the container through the `eli5-smoke-config` volume and `ELI5_CONFIG_FILE`. Implemented in Plan 06, exercised in Plan 07.
 
 ## Environment Availability
 
