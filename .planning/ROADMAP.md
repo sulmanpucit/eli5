@@ -1,0 +1,118 @@
+# Roadmap: ELI5 Shorts Engine
+
+## Overview
+
+Build a vertical MVP first. Phase 1 delivers a crude but real end-to-end slice (topic -> script -> fact-check -> TTS -> captions -> Remotion render -> private YouTube upload) that runs locally and in Docker. The same phase starts the long-lead approvals: Google OAuth "In production", the TikTok audit and Meta app review. Phases 2 and 3 make every video safe, varied, correctly timed and visually distinct enough to stay monetization-eligible, and the QA gate blocks bad renders. Phase 4 meets the Core Value: unattended, idempotent, scheduled YouTube publishing with alerts. Phase 5 adds the link-in-bio affiliate layer. Phase 6 adds TikTok and Meta last, because it waits on their external approvals.
+
+## Phases
+
+**Phase Numbering:**
+- Integer phases (1, 2, 3): Planned milestone work
+- Decimal phases (2.1, 2.2): Urgent insertions (marked with INSERTED)
+
+Decimal phases appear between their surrounding integers in numeric order.
+
+- [ ] **Phase 1: Walking Skeleton and Long-Lead Setup** - One command takes a topic all the way to a private YouTube upload, locally and in Docker; external approvals are submitted
+- [ ] **Phase 2: Content and Voice Quality** - Safe, deduplicated, varied scripts voiced through a resilient TTS chain within 62-88s
+- [ ] **Phase 3: Visual Differentiation and QA Gate** - Diagram scenes, stock footage and themes that vary per video, plus an automated QA gate before publishing
+- [ ] **Phase 4: Unattended YouTube Publishing** - Scheduled, idempotent daily YouTube publishing with alerts, heartbeat, retries and backups (Core Value)
+- [ ] **Phase 5: Affiliate Link Hub** - Link-in-bio hub page and topic-matched affiliate links with disclosures
+- [ ] **Phase 6: TikTok and Meta Publishing** - Same videos published to TikTok, Instagram Reels and Facebook Reels once approvals land
+
+## Phase Details
+
+### Phase 1: Walking Skeleton and Long-Lead Setup
+**Goal**: The operator can run one command that takes a topic through script, fact-check, voice, captions, render and a private YouTube upload, the same way locally and in Docker. All long-lead platform approvals are submitted.
+**Mode:** mvp
+**Depends on**: Nothing (first phase)
+**Requirements**: FND-01, FND-02, FND-03, FND-04, FND-05, FND-06, FND-07, CONT-03, CONT-04, VID-01, PUB-01, SET-01, SET-02
+**Success Criteria** (what must be TRUE):
+  1. Operator runs `pnpm pipeline run` with no API keys and gets a 1080x1920 MP4 with word-synced animated captions, produced entirely by fake adapters. Swapping any adapter to a real one is a config change only.
+  2. With real keys, the same command produces a video from a real topic. `claude-haiku-5-5` writes the script, `claude-sonnet-5-5` fact-checks it (failing scripts are discarded and another topic is tried), then Edge-TTS voices it and Remotion renders it. The video uploads to YouTube as private/unlisted with `selfDeclaredMadeForKids=false`, and the video ID is recorded in Turso. This works the same from the Docker image (Node 24 + Chrome Headless Shell + fonts) as on the host.
+  3. Killing a run mid-pipeline and re-running it resumes from the last completed stage without calling the LLM or TTS again for finished stages.
+  4. Flipping the dry-run flag runs everything except the upload, and flipping the kill switch stops all publishing. Each takes one config/secret change.
+  5. Operator authorizes YouTube once through the local OAuth helper CLI. The token is stored AES-GCM-encrypted in the DB and refreshes automatically. Following the setup guide, the Google OAuth app is "In production", the TikTok audit is submitted and the Meta app review is submitted.
+**Plans**: TBD (target 3: workspace, ports, state and Docker; real content-to-render slice; YouTube OAuth, upload and setup guide)
+**Research flag**: Test early whether YouTube forces uploads from unverified apps to private (do an unlisted test upload). Take a first measurement of render time inside Docker.
+
+### Phase 2: Content and Voice Quality
+**Goal**: Every video starts from a fresh, safe topic and a structurally varied script, and is voiced reliably by a rotating voice with music, landing inside the 62-88s window.
+**Mode:** mvp
+**Depends on**: Phase 1
+**Requirements**: CONT-01, CONT-02, CONT-05, CONT-06, AUD-01, AUD-02, AUD-03, AUD-04, AUD-05
+**Success Criteria** (what must be TRUE):
+  1. Topics come from the LLM topic bank plus the seed list and never repeat, whether exact or near-duplicate. Topics about medical, legal, financial-advice, political, NSFW or tragedy subjects are rejected before any script is written.
+  2. Consecutive scripts differ visibly in hook type, analogy style and scene order. Each video gets a title, description and hashtags that fit each platform's limits.
+  3. If Edge-TTS fails, the voiceover is produced by Azure Speech F0 instead, and the operator is alerted if both fail. ElevenLabs can be selected through config. Word timings come from the provider or from whisper.cpp alignment, in `@remotion/captions` format.
+  4. Every final voiceover measures 62-88s. Scripts outside that range are tightened or extended and re-voiced automatically, with a bounded number of attempts.
+  5. Voices rotate across the configured pool, and a royalty-free music bed plays under the voice with audible ducking.
+**Plans**: TBD (target 2: topic, safety, variation and metadata; TTS chain, timings, duration loop and audio mix)
+**Research flag**: Check whether Edge-TTS (`msedge-tts`) works from GitHub Actions runner IPs, and add a canary check.
+
+### Phase 3: Visual Differentiation and QA Gate
+**Goal**: Each rendered video looks original: diagram scenes, relevant stock footage, and varied themes and caption styles. No video reaches a platform without passing an automated QA gate.
+**Mode:** mvp
+**Depends on**: Phase 1 (can run in parallel with Phase 2 once the render-props schema is fixed)
+**Requirements**: VID-02, VID-03, VID-04, VID-05, VID-06
+**Success Criteria** (what must be TRUE):
+  1. Scripts can call for at least 4 diagram scene types (labeled diagram, process flow, comparison, scale/zoom), and these render as Remotion motion graphics in the final video.
+  2. Each scene has relevant free Pexels/Pixabay background footage, and attribution is recorded for every clip used.
+  3. Caption style, color theme and layout change between consecutive videos, drawn from the configured pool. Each video gets a cover/thumbnail frame.
+  4. A render that fails any QA check blocks the upload and alerts the operator. The checks are: duration outside 62-88s (ffprobe), bad loudness, black or frozen frames, caption-audio drift, and wrong resolution.
+**Plans**: TBD (target 2: diagram scenes and variation engine; stock fetch, thumbnail and QA gate with CI render smoke test)
+**Research flag**: Measure render time on a 2-vCPU runner, and decide how diagram scenes are described in the script schema.
+
+### Phase 4: Unattended YouTube Publishing
+**Goal**: Every day, with no human involved, the scheduled pipeline publishes the configured number of videos to YouTube. It never double-posts, and the operator is told about every success and failure. (Core Value)
+**Mode:** mvp
+**Depends on**: Phase 2, Phase 3
+**Requirements**: PUB-05, PUB-06, PUB-07, OPS-01, OPS-02, OPS-03, OPS-04, OPS-05, OPS-06, OPS-07, OPS-08
+**Success Criteria** (what must be TRUE):
+  1. A GitHub Actions cron in the private repo (off-the-hour, one run at a time) publishes YouTube Shorts every day without operator action. It starts at 1 video/day and steps up to 2/day automatically after the configured number of successful days.
+  2. If a run is killed mid-upload and retried, the retry reconciles with YouTube first and never creates a duplicate. Each platform's state (pending -> uploading -> posted/failed) is saved before and after every API call. Platforms can be enabled or disabled individually in config. AI-disclosure flags are sent according to config and logged.
+  3. The operator gets a Telegram/Discord message with the link for each published video and the stage of every failure. A heartbeat alert fires if nothing has been published in 24h.
+  4. A retry workflow re-uploads a failed platform post from the 14-day MP4 artifact without re-rendering.
+  5. A scheduled job refreshes OAuth tokens before they expire and alerts if a refresh fails. The state DB is exported nightly as a backup artifact. Each video's metadata log shows topic, hook, template, voice, theme, duration, fact-check score, cost and post IDs.
+**Plans**: TBD (target 3: publish state machine and reconcile; scheduled workflow, ramp, notifications and heartbeat; retry workflow, token refresh, backups and metadata log)
+**Research flag**: Standard patterns. Confirm the YouTube visibility behavior found in Phase 1 before going public.
+
+### Phase 5: Affiliate Link Hub
+**Goal**: Each video points viewers to a relevant affiliate product through a link-in-bio hub, with the required disclosures.
+**Mode:** mvp
+**Depends on**: Phase 4
+**Requirements**: MON-01, MON-02, MON-03
+**Success Criteria** (what must be TRUE):
+  1. A static link-in-bio page on GitHub Pages lists the affiliate links and rebuilds automatically when the config changes.
+  2. Each published video's topic is matched to a relevant product from the catalog. That product appears on the hub, and the description carries a "link in bio" call to action.
+  3. Every description that uses an affiliate link includes the required disclosure text.
+**Plans**: TBD (target 1-2)
+**UI hint**: yes
+**Research flag**: Standard patterns.
+
+### Phase 6: TikTok and Meta Publishing
+**Goal**: The same daily videos are published to TikTok, Instagram Reels and Facebook Reels, with the same idempotency guarantees as YouTube, as each platform's approval lands.
+**Mode:** mvp
+**Depends on**: Phase 4. Also blocked by external approvals: the TikTok app audit and Meta app review submitted in Phase 1.
+**Requirements**: PUB-02, PUB-03, PUB-04, SET-03
+**Success Criteria** (what must be TRUE):
+  1. Videos upload to TikTok via FILE_UPLOAD, respecting `creator_info` constraints. They post as SELF_ONLY before the audit and public once the audit passes, with no code change.
+  2. Videos publish to Instagram Reels (Graph API resumable upload) and Facebook Page Reels using the Page token, and their post IDs are recorded in the state DB.
+  3. A hosted consent/privacy page meets the TikTok audit UX requirements: privacy-level choice and content disclosure.
+  4. A failure on TikTok or Meta never blocks or re-posts the YouTube upload, and the operator gets per-platform links or failures.
+**Plans**: TBD (target 2: TikTok uploader and consent page; Meta IG/FB Reels uploader)
+**UI hint**: yes
+**Research flag**: Needs research on TikTok audit UX and AI-content rules (check Creator Rewards eligibility before setting `is_aigc`), and on whether Meta Standard Access is enough to publish to your own accounts.
+
+## Progress
+
+**Execution Order:**
+Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 (Phase 3 can overlap Phase 2).
+
+| Phase | Plans Complete | Status | Completed |
+|-------|----------------|--------|-----------|
+| 1. Walking Skeleton and Long-Lead Setup | 0/TBD | Not started | - |
+| 2. Content and Voice Quality | 0/TBD | Not started | - |
+| 3. Visual Differentiation and QA Gate | 0/TBD | Not started | - |
+| 4. Unattended YouTube Publishing | 0/TBD | Not started | - |
+| 5. Affiliate Link Hub | 0/TBD | Not started | - |
+| 6. TikTok and Meta Publishing | 0/TBD | Not started | - |
