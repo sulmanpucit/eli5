@@ -16,11 +16,11 @@ Every day, without human involvement, at least one accurate, original, monetizat
 
 ### Active
 
-- [ ] Discover trending/top ELI5 questions from Reddit (titles only) and skip ones already used
+- [ ] Pick ELI5-style topics from a pluggable source (LLM topic bank + seed list by default; Reddit adapter optional once API access is approved) and skip ones already used
 - [ ] Filter out unsafe/sensitive topics (medical, legal, financial advice, political, NSFW, tragedy)
-- [ ] Generate an original 61–90s ELI5 script per topic with an LLM (hook, simple explanation, analogy, close)
+- [ ] Generate an original 62–88s ELI5 script per topic with an LLM (hook, simple explanation, analogy, close)
 - [ ] Automatic fact-check pass: a second LLM call scores accuracy/safety; videos below the threshold are discarded and another topic is tried
-- [ ] Pluggable TTS: free Edge-TTS by default, swappable to OpenAI TTS / ElevenLabs via config
+- [ ] Pluggable TTS: free Edge-TTS by default → Azure Speech F0 fallback, swappable to ElevenLabs via config
 - [ ] Word-level timed, animated captions synced to the voiceover
 - [ ] Remotion 1080×1920 composition: captions + motion-graphic/diagram scenes + free stock (Pexels/Pixabay) background footage
 - [ ] Generate per-platform metadata: title, description (with affiliate link slot), hashtags
@@ -61,7 +61,7 @@ Every day, without human involvement, at least one accurate, original, monetizat
 - **Hosting**: GitHub Actions on a schedule (not the user's machine); code containerized/portable so it can move to a VPS if Actions minutes run out
 - **Tech stack**: Node.js + TypeScript end to end; Remotion for rendering
 - **Automation**: zero human steps in the daily loop; only setup (OAuth consent, API approvals) is manual
-- **Content**: original scripts only; 61–90s length; 9:16 vertical
+- **Content**: original scripts only; 62–88s length; 9:16 vertical; diagrams + structural variation required (YPP inauthentic-content policy)
 - **Compliance**: respect each platform's API terms, rate limits and AI-content disclosure labels where required
 - **Dependencies**: TikTok audit and Meta app review are long-lead external dependencies; YouTube ships first
 
@@ -74,11 +74,13 @@ Every day, without human involvement, at least one accurate, original, monetizat
 | GitHub Actions cron as runtime | ~$0 hosting, managed secrets, not on user's machine | — Pending |
 | Node/TypeScript single stack | Remotion is React/Node; one language for everything | — Pending |
 | Pluggable TTS, Edge-TTS default | Free to start; swap to paid without code changes | — Pending |
-| 61–90s video length | Qualifies for TikTok Creator Rewards; fine on Shorts/Reels | — Pending |
+| 62–88s video length (hard gate) | TikTok Rewards needs >60s; FB Reels caps at 90s | — Pending |
 | 2 videos/day | Growth vs. spam-flag risk on new accounts; fits free Actions minutes | — Pending |
 | YouTube first, TikTok/Meta as approvals land | Their audits/reviews are external blockers | — Pending |
 | Telegram/Discord notifications | Lightweight visibility without a dashboard | — Pending |
-| Default LLM: Claude Haiku 4.5 (claude-haiku-4-5-20251001), provider swappable | Cheap, fast, good enough for short scripts + checks | — Pending |
+| Default LLM: claude-haiku-5-5 writes, claude-sonnet-5-5 fact-checks; provider swappable | Haiku 4.5 is legacy; different verifier model gives independent check | — Pending |
+| State in Turso (libSQL) + encrypted token table | Durable per-platform post IDs for idempotency; rotating OAuth tokens without PATs | — Pending |
+| LLM topic bank as default topic source | Reddit API no longer self-service (Nov 2025) | — Pending |
 
 ## Evolution
 
@@ -98,4 +100,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-10-29 after initialization*
+*Last updated: 2026-10-29 after research corrections*
