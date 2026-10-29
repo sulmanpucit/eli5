@@ -40,6 +40,12 @@ Not in this phase: topic bank and dedupe beyond "next unused seed" (Phase 2), sa
 - **D-14:** Captions use **bold word-highlight**: 3–5 words on screen, the current word in an accent color, positioned center/lower-third (inside platform safe zones), driven by word timings in `@remotion/captions` format.
 - **D-15:** Phase 1 YouTube uploads are **private**. Visibility is a config value defaulting to `private`. After upload, read back the API-reported `privacyStatus` and log it (this addresses the research flag about unverified apps).
 
+### Post-research decisions (2026-10-29)
+- **D-16:** The CLI entry is **`pnpm eli5 run`** (script named `eli5`). `pnpm pipeline` is a built-in pnpm 11+ command that overrides a script of that name. Docs and requirements use `pnpm eli5 run`.
+- **D-17:** **TikTok: prep only in Phase 1.** Create the developer app, request the `video.publish` scope, set up the sandbox and document the steps in the setup guide. The Direct Post audit is submitted in Phase 6 together with the SET-03 consent page, which the audit demo requires.
+- **D-18:** **Meta: no app review.** The setup guide covers creating the app, connecting the operator's own FB Page and IG Business account, and a token smoke test. Review is not required when posting to your own accounts.
+- **D-19:** YouTube **`status.containsSyntheticMedia` defaults to `true`** as a config value, and the value sent is logged.
+
 ### Claude's Discretion
 - Color palette and font: Claude picks a clean, high-contrast palette and a bold sans font (e.g. Inter/Montserrat, bundled in the Docker image). Values live in a config/theme object so Phase 3 can vary them.
 - TTS voice choice from the Edge-TTS catalog: a natural English voice that fits the smart-friend persona.

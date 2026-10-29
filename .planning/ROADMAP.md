@@ -2,7 +2,7 @@
 
 ## Overview
 
-Build a vertical MVP first. Phase 1 delivers a crude but real end-to-end slice (topic -> script -> fact-check -> TTS -> captions -> Remotion render -> private YouTube upload) that runs locally and in Docker. The same phase starts the long-lead approvals: Google OAuth "In production", the TikTok audit and Meta app review. Phases 2 and 3 make every video safe, varied, correctly timed and visually distinct enough to stay monetization-eligible, and the QA gate blocks bad renders. Phase 4 meets the Core Value: unattended, idempotent, scheduled YouTube publishing with alerts. Phase 5 adds the link-in-bio affiliate layer. Phase 6 adds TikTok and Meta last, because it waits on their external approvals.
+Build a vertical MVP first. Phase 1 delivers a crude but real end-to-end slice (topic -> script -> fact-check -> TTS -> captions -> Remotion render -> private YouTube upload) that runs locally and in Docker. The same phase starts the long-lead approvals: Google OAuth "In production", TikTok developer app and sandbox prep (audit submitted with the Phase 6 consent page), and the Meta app connected to the operator's own accounts. Phases 2 and 3 make every video safe, varied, correctly timed and visually distinct enough to stay monetization-eligible, and the QA gate blocks bad renders. Phase 4 meets the Core Value: unattended, idempotent, scheduled YouTube publishing with alerts. Phase 5 adds the link-in-bio affiliate layer. Phase 6 adds TikTok and Meta last, because it waits on their external approvals.
 
 ## Phases
 
@@ -27,11 +27,11 @@ Decimal phases appear between their surrounding integers in numeric order.
 **Depends on**: Nothing (first phase)
 **Requirements**: FND-01, FND-02, FND-03, FND-04, FND-05, FND-06, FND-07, CONT-03, CONT-04, VID-01, PUB-01, SET-01, SET-02
 **Success Criteria** (what must be TRUE):
-  1. Operator runs `pnpm pipeline run` with no API keys and gets a 1080x1920 MP4 with word-synced animated captions, produced entirely by fake adapters. Swapping any adapter to a real one is a config change only.
+  1. Operator runs `pnpm eli5 run` with no API keys and gets a 1080x1920 MP4 with word-synced animated captions, produced entirely by fake adapters. Swapping any adapter to a real one is a config change only.
   2. With real keys, the same command produces a video from a real topic. `claude-haiku-5-5` writes the script, `claude-sonnet-5-5` fact-checks it (failing scripts are discarded and another topic is tried), then Edge-TTS voices it and Remotion renders it. The video uploads to YouTube as private/unlisted with `selfDeclaredMadeForKids=false`, and the video ID is recorded in Turso. This works the same from the Docker image (Node 24 + Chrome Headless Shell + fonts) as on the host.
   3. Killing a run mid-pipeline and re-running it resumes from the last completed stage without calling the LLM or TTS again for finished stages.
   4. Flipping the dry-run flag runs everything except the upload, and flipping the kill switch stops all publishing. Each takes one config/secret change.
-  5. Operator authorizes YouTube once through the local OAuth helper CLI. The token is stored AES-GCM-encrypted in the DB and refreshes automatically. Following the setup guide, the Google OAuth app is "In production", the TikTok audit is submitted and the Meta app review is submitted.
+  5. Operator authorizes YouTube once through the local OAuth helper CLI. The token is stored AES-GCM-encrypted in the DB and refreshes automatically. Following the setup guide, the Google OAuth app is "In production", the TikTok developer app is created with scopes requested and sandbox ready (audit submitted in Phase 6 with SET-03), and the Meta app is created with the operator's own IG/FB accounts connected and a token test passing (no app review needed for own accounts).
 **Plans**: TBD (target 3: workspace, ports, state and Docker; real content-to-render slice; YouTube OAuth, upload and setup guide)
 **Research flag**: Test early whether YouTube forces uploads from unverified apps to private (do an unlisted test upload). Take a first measurement of render time inside Docker.
 
@@ -92,7 +92,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 ### Phase 6: TikTok and Meta Publishing
 **Goal**: The same daily videos are published to TikTok, Instagram Reels and Facebook Reels, with the same idempotency guarantees as YouTube, as each platform's approval lands.
 **Mode:** mvp
-**Depends on**: Phase 4. Also blocked by external approvals: the TikTok app audit and Meta app review submitted in Phase 1.
+**Depends on**: Phase 4. Also blocked by the TikTok Direct Post audit (submitted in this phase once the SET-03 consent page exists; app/sandbox prepared in Phase 1).
 **Requirements**: PUB-02, PUB-03, PUB-04, SET-03
 **Success Criteria** (what must be TRUE):
   1. Videos upload to TikTok via FILE_UPLOAD, respecting `creator_info` constraints. They post as SELF_ONLY before the audit and public once the audit passes, with no code change.

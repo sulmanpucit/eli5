@@ -9,7 +9,7 @@
 
 ### Foundation (FND)
 
-- [ ] **FND-01**: Operator can run the full pipeline locally with one CLI command (`pnpm pipeline run`) using fake adapters and no API keys
+- [ ] **FND-01**: Operator can run the full pipeline locally with one CLI command (`pnpm eli5 run`; `pnpm pipeline` is a reserved pnpm 11+ command) using fake adapters and no API keys
 - [ ] **FND-02**: Every external service (topic source, LLM, TTS, stock media, music, uploaders, notifier) sits behind an interface and the implementation is chosen in config
 - [ ] **FND-03**: Each pipeline stage checkpoints its output so a failed run can resume from the last completed stage without redoing paid steps
 - [ ] **FND-04**: Pipeline state (topics, jobs, per-platform post status, metadata log) lives in Turso (libSQL), with a local `file:` DB for dev/tests
@@ -72,7 +72,7 @@
 
 ### Setup (SET)
 
-- [ ] **SET-01**: Step-by-step setup guide covers creating accounts/dev apps: Google Cloud OAuth app set to "In production", TikTok developer app + audit submission, Meta app (FB Page + IG Business) + review submission, Turso, Telegram/Discord bot, GitHub secrets
+- [ ] **SET-01**: Step-by-step setup guide covers creating accounts/dev apps: Google Cloud OAuth app set to "In production", TikTok developer app + scopes + sandbox (audit submission deferred to Phase 6 with SET-03), Meta app (FB Page + IG Business) connected to own accounts + token test (app review not required for own accounts), Turso, Telegram/Discord bot, GitHub secrets
 - [ ] **SET-02**: A one-time local OAuth helper CLI lets the operator authorize each platform and stores encrypted tokens in the DB
 - [ ] **SET-03**: Minimal hosted consent/privacy page that meets TikTok audit UX requirements (privacy level choice, content disclosure)
 
