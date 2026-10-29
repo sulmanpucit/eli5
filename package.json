@@ -1,0 +1,23 @@
+{
+  "name": "eli5",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.16.1",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "eli5": "pnpm --filter @eli5/pipeline exec tsx src/cli.ts",
+    "studio": "pnpm --filter @eli5/video exec remotion studio src/index.ts",
+    "test": "vitest run",
+    "typecheck": "pnpm -r --if-present run typecheck",
+    "db:generate": "pnpm --filter @eli5/pipeline exec drizzle-kit generate"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "tsx": "4.23.15",
+    "typescript": "6.0.3",
+    "vitest": "5.0.5"
+  }
+}

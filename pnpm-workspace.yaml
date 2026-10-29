@@ -1,0 +1,13 @@
+packages:
+  - packages/*
+  - apps/*
+# Only esbuild may run install scripts (T-01-SC). msedge-tts ships a prebuilt
+# dist; its only install script is `npx only-allow pnpm`, so it is denied.
+allowBuilds:
+  esbuild: true
+  msedge-tts: false
+overrides:
+  zod: 4.5.4
+engineStrict: true
+minimumReleaseAgeExclude:
+  - google-auth-library@11.3.2

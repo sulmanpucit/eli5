@@ -1,0 +1,8 @@
+node_modules
+runs/
+.data/
+.env
+config/local.yaml
+.smoke/
+*.tmp
+.DS_Store
