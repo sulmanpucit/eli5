@@ -15,7 +15,7 @@
 - [x] **FND-04**: Pipeline state (topics, jobs, per-platform post status, metadata log) lives in Turso (libSQL), with a local `file:` DB for dev/tests
 - [x] **FND-05**: OAuth tokens are stored AES-GCM-encrypted in the state DB and refreshed or rotated automatically
 - [x] **FND-06**: Operator can switch on dry-run mode (everything except upload) and a kill switch (halts all publishing) with one config/secret flip
-- [ ] **FND-07**: Pipeline runs in a Docker image (Node 24, Chrome Headless Shell, fonts) that works the same locally, in GitHub Actions and on a VPS
+- [x] **FND-07**: Pipeline runs in a Docker image (Node 24, Chrome Headless Shell, fonts) that works the same locally, in GitHub Actions and on a VPS
 
 ### Content (CONT)
 
@@ -72,7 +72,7 @@
 
 ### Setup (SET)
 
-- [ ] **SET-01**: Step-by-step setup guide covers creating accounts/dev apps: Google Cloud OAuth app set to "In production", TikTok developer app + scopes + sandbox (audit submission deferred to Phase 6 with SET-03), Meta app (FB Page + IG Business) connected to own accounts + token test (app review not required for own accounts), Turso, Telegram/Discord bot, GitHub secrets
+- [x] **SET-01**: Step-by-step setup guide covers creating accounts/dev apps: Google Cloud OAuth app set to "In production", TikTok developer app + scopes + sandbox (audit submission deferred to Phase 6 with SET-03), Meta app (FB Page + IG Business) connected to own accounts + token test (app review not required for own accounts), Turso, Telegram/Discord bot, GitHub secrets
 - [x] **SET-02**: A one-time local OAuth helper CLI lets the operator authorize each platform and stores encrypted tokens in the DB
 - [ ] **SET-03**: Minimal hosted consent/privacy page that meets TikTok audit UX requirements (privacy level choice, content disclosure)
 
@@ -124,7 +124,7 @@
 | FND-04 | Phase 1 | Complete |
 | FND-05 | Phase 1 | Complete |
 | FND-06 | Phase 1 | Complete |
-| FND-07 | Phase 1 | Pending |
+| FND-07 | Phase 1 | Complete |
 | CONT-01 | Phase 2 | Pending |
 | CONT-02 | Phase 2 | Pending |
 | CONT-03 | Phase 1 | Complete |
@@ -160,7 +160,7 @@
 | MON-01 | Phase 5 | Pending |
 | MON-02 | Phase 5 | Pending |
 | MON-03 | Phase 5 | Pending |
-| SET-01 | Phase 1 | Pending |
+| SET-01 | Phase 1 | Complete |
 | SET-02 | Phase 1 | Complete |
 | SET-03 | Phase 6 | Pending |
 

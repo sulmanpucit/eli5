@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: Completed 01-05-PLAN.md
-last_updated: "2026-10-30T00:56:42.127Z"
+stopped_at: Completed 01-06-PLAN.md
+last_updated: "2026-10-30T01:12:59.150Z"
 last_activity: 2026-10-30
 progress:
   total_phases: 6
   completed_phases: 0
   total_plans: 7
-  completed_plans: 5
+  completed_plans: 6
   percent: 0
 ---
 
@@ -26,7 +26,7 @@ See: .planning/PROJECT.md (updated 2026-10-29)
 ## Current Position
 
 Phase: 01 (walking-skeleton-and-long-lead-setup) — EXECUTING
-Plan: 6 of 7
+Plan: 7 of 7
 Status: Ready to execute
 Last activity: 2026-10-30
 
@@ -57,6 +57,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 01 P03 | 16 min | 3 tasks | 35 files |
 | Phase 01 P04 | 25 min | 3 tasks | 23 files |
 | Phase 01 P05 | 8 min | 3 tasks | 14 files |
+| Phase 01 P06 | 20 min | 2 tasks | 10 files |
 
 ## Accumulated Context
 
@@ -79,6 +80,8 @@ Recent decisions affecting current work:
 - [Phase 01]: Default Edge voice en-US-AndrewMultilingualNeural; Anthropic writer claude-haiku-5-5 (low), verifier claude-sonnet-5-5 (high)
 - [Phase 01]: Plan 01-05: YouTube title trimmed to 92 chars so ' #Shorts' always survives the 100-char limit
 - [Phase 01]: Plan 01-05: privacy mismatch on read-back is a warn, not a failure (video already exists)
+- [Phase 01]: Docker image installs and runs as non-root node (pnpm 12 writes 0600 workspace state); Chrome baked into /app/node_modules/.remotion
+- [Phase 01]: ELI5_CONFIG_FILE replaces config/local.yaml as the overlay; Docker real mode ships it via the eli5-smoke-config named volume
 
 ### Pending Todos
 
@@ -99,6 +102,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-10-30T00:56:42.123Z
-Stopped at: Completed 01-05-PLAN.md
+Last session: 2026-10-30T01:12:59.147Z
+Stopped at: Completed 01-06-PLAN.md
 Resume file: None

@@ -36,7 +36,7 @@ Decimal phases appear between their surrounding integers in numeric order.
   4. Flipping the dry-run flag runs everything except the upload, and flipping the kill switch stops all publishing. Each takes one config/secret change.
   5. Operator authorizes YouTube once through the local OAuth helper CLI. The token is stored AES-GCM-encrypted in the DB and refreshes automatically. Following the setup guide, the Google OAuth app is "In production", the TikTok developer app is created with scopes requested and sandbox ready (audit submitted in Phase 6 with SET-03), and the Meta app is created with the operator's own IG/FB accounts connected and a token test passing (no app review needed for own accounts).
 
-**Plans:** 5/7 plans executed
+**Plans:** 6/7 plans executed
 Plans:
 **Wave 1**
 
@@ -57,7 +57,7 @@ Plans:
 
 **Wave 5** *(blocked on Wave 4 completion)*
 
-- [ ] 01-06-PLAN.md — Docker image + smoke script (fake and real modes), setup guide incl. GitHub secrets, .env.example, real-mode config (FND-07, SET-01)
+- [x] 01-06-PLAN.md — Docker image + smoke script (fake and real modes), setup guide incl. GitHub secrets, .env.example, real-mode config (FND-07, SET-01)
 
 **Wave 6** *(blocked on Wave 5 completion)*
 
@@ -155,7 +155,7 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 (Phase 3 can overlap
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Walking Skeleton and Long-Lead Setup | 5/7 | In Progress|  |
+| 1. Walking Skeleton and Long-Lead Setup | 6/7 | In Progress|  |
 | 2. Content and Voice Quality | 0/TBD | Not started | - |
 | 3. Visual Differentiation and QA Gate | 0/TBD | Not started | - |
 | 4. Unattended YouTube Publishing | 0/TBD | Not started | - |
