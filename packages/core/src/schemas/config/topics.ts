@@ -4,6 +4,11 @@ export const FakeTopicsConfigSchema = z.object({
   provider: z.literal('fake'),
 });
 
-/** Topic source config. Later plans add variants (e.g. seed file) to this union. */
-export const TopicsConfigSchema = z.discriminatedUnion('provider', [FakeTopicsConfigSchema]);
+/** D-08: next unused seed from paths.seedsFile, in file order, tracked in libSQL. */
+export const SeedFileTopicsConfigSchema = z.object({
+  provider: z.literal('seed-file'),
+});
+
+/** Topic source config. Later plans add variants (e.g. reddit, llm topic bank) to this union. */
+export const TopicsConfigSchema = z.discriminatedUnion('provider', [FakeTopicsConfigSchema, SeedFileTopicsConfigSchema]);
 export type TopicsConfig = z.infer<typeof TopicsConfigSchema>;

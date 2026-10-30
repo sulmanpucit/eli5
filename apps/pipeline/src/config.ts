@@ -19,6 +19,10 @@ export const ENV_OVERRIDES: Record<string, string> = {
   ELI5_LLM_PROVIDER: 'llm.provider',
   ELI5_TTS_PROVIDER: 'tts.provider',
   ELI5_TOPICS_PROVIDER: 'topics.provider',
+  // FND-04: TURSO_DATABASE_URL is listed after DATABASE_URL so Turso wins when both are set.
+  DATABASE_URL: 'db.url',
+  TURSO_DATABASE_URL: 'db.url',
+  TURSO_AUTH_TOKEN: 'db.authToken',
 };
 
 type Plain = Record<string, unknown>;
@@ -95,7 +99,16 @@ export function loadConfig({ root, env = process.env }: LoadConfigOptions): AppC
     seedsFile: path.resolve(root, cfg.paths.seedsFile),
     promptsDir: path.resolve(root, cfg.paths.promptsDir),
   };
+  cfg.db.url = resolveDbUrl(root, cfg.db.url);
   return cfg;
+}
+
+/** A relative `file:` URL is resolved against the repo root (never the cwd). Other URLs pass through. */
+export function resolveDbUrl(root: string, url: string): string {
+  if (!url.startsWith('file:')) return url;
+  const file = url.slice('file:'.length);
+  if (file === '' || file === ':memory:' || file.startsWith('//') || path.isAbsolute(file)) return url;
+  return 'file:' + path.resolve(root, file);
 }
 
 /** T-01-01: list failing paths and issue codes only, never the offending values. */

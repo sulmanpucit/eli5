@@ -34,7 +34,17 @@ export const RenderConfigSchema = z.object({
   captions: CaptionPagingConfigSchema.prefault({}),
 });
 
+/**
+ * FND-04: libSQL state. A relative `file:` URL is resolved against the repo root by loadConfig.
+ * TURSO_DATABASE_URL + TURSO_AUTH_TOKEN select Turso (env only, never committed).
+ */
+export const DbConfigSchema = z.object({
+  url: z.string().min(1).default('file:./.data/state.db'),
+  authToken: z.string().min(1).optional(),
+});
+
 export const AppConfigSchema = z.object({
+  db: DbConfigSchema.prefault({}),
   channel: ChannelConfigSchema.prefault({}),
   paths: PathsConfigSchema.prefault({}),
   topics: TopicsConfigSchema.prefault({ provider: 'fake' }),

@@ -1,4 +1,5 @@
 import type { AppConfig } from '@eli5/core';
+import type { Repo } from '../db/repo.js';
 import type { Logger } from '../logger.js';
 
 /**
@@ -9,4 +10,6 @@ export interface AdapterDeps {
   config: AppConfig;
   logger: Logger;
   env: Readonly<Record<string, string | undefined>>;
+  /** libSQL state (topics, jobs, stages, uploads, tokens). */
+  repo: Repo;
 }

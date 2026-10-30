@@ -2,6 +2,7 @@ import { parseArgs } from 'node:util';
 import type { RunOutcome } from '@eli5/core';
 import { loadConfig } from './config.js';
 import { buildContainer } from './container.js';
+import { openDb } from './db/client.js';
 import { createLogger } from './logger.js';
 import { runPipeline } from './orchestrator/run.js';
 import { findRepoRoot } from './repo-root.js';
@@ -10,6 +11,7 @@ const USAGE = `Usage: pnpm eli5 <command> [options]
 
 Commands:
   run [--topic "<question>"]   Produce one video (fake adapters by default)
+  db migrate                   Apply pending database migrations and exit
 `;
 
 const EXIT_CODES: Record<RunOutcome, number> = {
@@ -28,8 +30,10 @@ async function main(argv: string[]): Promise<number> {
     strict: true,
     options: { topic: { type: 'string' }, help: { type: 'boolean', short: 'h' } },
   });
-  const [command] = positionals;
-  if (values.help || command !== 'run') {
+  const [command, sub] = positionals;
+  const isRun = command === 'run' && sub === undefined;
+  const isMigrate = command === 'db' && sub === 'migrate';
+  if (values.help || (!isRun && !isMigrate)) {
     process.stderr.write(USAGE);
     return values.help ? 0 : 64;
   }
@@ -37,6 +41,15 @@ async function main(argv: string[]): Promise<number> {
   const root = findRepoRoot();
   const config = loadConfig({ root });
   const logger = createLogger();
+
+  if (isMigrate) {
+    // openDb always applies pending migrations.
+    const { close } = await openDb(config.db);
+    close();
+    process.stdout.write(JSON.stringify({ migrated: true }) + '\n');
+    return 0;
+  }
+
   logger.info(
     {
       channel: config.channel.name,
@@ -46,8 +59,13 @@ async function main(argv: string[]): Promise<number> {
     'eli5 run starting',
   );
 
-  const deps = buildContainer({ config, logger, env: process.env });
-  const summary = await runPipeline(deps, { topicOverride: values.topic ?? null });
+  const deps = await buildContainer({ config, logger, env: process.env });
+  let summary;
+  try {
+    summary = await runPipeline(deps, { topicOverride: values.topic ?? null });
+  } finally {
+    deps.closeDb();
+  }
   logger.info({ outcome: summary.outcome, jobId: summary.jobId, timings: summary.timings }, 'eli5 run finished');
   // The RunSummary is always the LAST stdout line.
   process.stdout.write(JSON.stringify(summary) + '\n');

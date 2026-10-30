@@ -3,20 +3,19 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import pino from 'pino';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { RenderPropsSchema } from '@eli5/core';
-import { buildContainer } from '../src/container.js';
 import { ConfigError, loadConfig } from '../src/config.js';
 import { runPipeline } from '../src/orchestrator/run.js';
+import { makeTestDeps } from './helpers/deps.js';
 
 const repoRoot = fileURLToPath(new URL('../../../', import.meta.url)).replace(/\/$/, '');
-const silent = pino({ level: 'silent' });
 
 describe('loadConfig', () => {
-  it('defaults to all-fake providers with absolute paths under the repo root', () => {
+  it('defaults to fake llm/tts, seed-file topics and absolute paths under the repo root', () => {
     const cfg = loadConfig({ root: repoRoot, env: {} });
-    expect(cfg.topics.provider).toBe('fake');
+    expect(cfg.topics.provider).toBe('seed-file');
+    expect(cfg.db.url).toBe(`file:${path.join(repoRoot, '.data', 'state.db')}`);
     expect(cfg.llm.provider).toBe('fake');
     expect(cfg.tts.provider).toBe('fake');
     expect(cfg.channel.name).toBe('ELI5 Channel (placeholder)');
@@ -26,6 +25,18 @@ describe('loadConfig', () => {
     }
     expect(cfg.paths.runsDir).toBe(path.join(repoRoot, 'runs'));
     expect(cfg.render.captions).toEqual({ windowMs: 1600, minWords: 3, maxWords: 5 });
+  });
+
+  it('selects the DB from DATABASE_URL, and TURSO_DATABASE_URL wins over it', () => {
+    expect(loadConfig({ root: repoRoot, env: { DATABASE_URL: 'file:/tmp/x/s.db' } }).db.url).toBe('file:/tmp/x/s.db');
+    const turso = loadConfig({
+      root: repoRoot,
+      env: { DATABASE_URL: 'file:/tmp/x/s.db', TURSO_DATABASE_URL: 'libsql://db.example.turso.io', TURSO_AUTH_TOKEN: 't' },
+    });
+    expect(turso.db).toEqual({ url: 'libsql://db.example.turso.io', authToken: 't' });
+    expect(loadConfig({ root: repoRoot, env: { DATABASE_URL: 'file:rel/s.db' } }).db.url).toBe(
+      `file:${path.join(repoRoot, 'rel', 's.db')}`,
+    );
   });
 
   it('applies ENV_OVERRIDES (ELI5_RUNS_DIR)', () => {
@@ -60,8 +71,8 @@ describe('buildContainer', () => {
   });
 
   it('wires fake topics/llm/tts adapters and the console notifier from the default config', async () => {
-    const config = loadConfig({ root: repoRoot, env: {} });
-    const deps = buildContainer({ config, logger: silent, env: {} });
+    const t = await makeTestDeps({ tmp, config: (c) => (c.topics = { provider: 'fake' }) });
+    const { deps } = t;
 
     const topic = await deps.topics.next({});
     expect(topic).toEqual({ id: 'fake-001', question: 'Why is the sky blue?', category: 'science-nature', source: 'fake' });
@@ -82,21 +93,22 @@ describe('buildContainer', () => {
     expect(fc.promptVersion).toBe('fake-v1');
 
     await expect(deps.notifier.alert({ level: 'info', stage: 'test', message: 'hello' })).resolves.toBeUndefined();
+    deps.closeDb();
   });
 
   it('fake LLM returns a misleading claim when failFactCheck is set', async () => {
-    const config = loadConfig({ root: repoRoot, env: {} });
-    config.llm = { provider: 'fake', failFactCheck: true };
-    const deps = buildContainer({ config, logger: silent, env: {} });
+    const t = await makeTestDeps({ config: (c) => (c.llm = { provider: 'fake', failFactCheck: true }) });
+    const { deps } = t;
     const script = await deps.llm.writeScript({ question: 'Q?', category: 'c', feedback: null });
     const fc = await deps.llm.factCheck({ question: 'Q?', script: script.output });
     expect(fc.output.claims.some((c) => c.label === 'misleading')).toBe(true);
+    await t.cleanup();
   });
 
   it('fake TTS writes a RIFF/WAVE file and leading-space captions', async () => {
-    const config = loadConfig({ root: repoRoot, env: {} });
-    const deps = buildContainer({ config, logger: silent, env: {} });
-    const res = await deps.tts.synthesize({ text: 'Why is the sky blue today?', outDir: tmp });
+    const t = await makeTestDeps();
+    const res = await t.deps.tts.synthesize({ text: 'Why is the sky blue today?', outDir: tmp });
+    await t.cleanup();
 
     expect(res.audioFile).toBe('narration.wav');
     const wav = await readFile(path.join(tmp, res.audioFile));
@@ -122,10 +134,9 @@ describe('runPipeline', () => {
     if (tmp) await rm(tmp, { recursive: true, force: true });
   });
 
-  it('stops at the fact-check gate: outcome exhausted, error alert, TTS never called (D-09, D-11)', async () => {
-    const config = loadConfig({ root: repoRoot, env: { ELI5_RUNS_DIR: path.join(tmp, 'runs-fail') } });
-    config.llm = { provider: 'fake', failFactCheck: true };
-    const deps = buildContainer({ config, logger: silent, env: {} });
+  it('stops at the fact-check gate: outcome exhausted, error alert, TTS never called (D-09, D-11, D-12)', async () => {
+    const t = await makeTestDeps({ config: (c) => (c.llm = { provider: 'fake', failFactCheck: true }) });
+    const { deps } = t;
     const ttsSpy = vi.spyOn(deps.tts, 'synthesize');
     const alertSpy = vi.spyOn(deps.notifier, 'alert');
 
@@ -134,17 +145,26 @@ describe('runPipeline', () => {
     expect(summary.videoPath).toBeNull();
     expect(ttsSpy).toHaveBeenCalledTimes(0);
     expect(alertSpy).toHaveBeenCalledWith(expect.objectContaining({ level: 'error', stage: 'factcheck' }));
+    expect(await deps.repo.jobs.get(summary.jobId)).toMatchObject({ status: 'exhausted', topicId: 'sci-001' });
+    const topic = await deps.repo.topics.get('sci-001');
+    expect(topic?.status).toBe('rejected');
+    expect(topic?.rejectReason).toContain('misleading');
+    await t.cleanup();
   });
 
   it(
     'writes script/factcheck/props JSON and sets durationMs = last caption endMs + tailMs',
     async () => {
-      const runsDir = path.join(tmp, 'runs-ok');
-      const config = loadConfig({ root: repoRoot, env: { ELI5_RUNS_DIR: runsDir } });
-      const deps = buildContainer({ config, logger: silent, env: {} });
+      const t = await makeTestDeps({ tmp });
+      const { deps } = t;
+      const config = deps.config;
+      const runsDir = config.paths.runsDir;
 
       const summary = await runPipeline(deps, { topicOverride: 'Why do cats purr?' });
       expect(summary.outcome).toBe('rendered');
+      expect(await deps.repo.jobs.get(summary.jobId)).toMatchObject({ status: 'rendered' });
+      const job = await deps.repo.jobs.get(summary.jobId);
+      expect((await deps.repo.topics.get(job!.topicId!))).toMatchObject({ status: 'used', source: 'cli' });
       expect(summary.jobId).toMatch(/^j_\d{14}_[0-9a-f]{6}$/);
       const jobDir = path.join(runsDir, summary.jobId);
       expect(summary.videoPath).toBe(path.join(jobDir, 'video.mp4'));
@@ -156,6 +176,7 @@ describe('runPipeline', () => {
       expect(props.durationMs).toBe(props.captions.at(-1)!.endMs + config.render.tailMs);
       expect(props.audioFile).toBe('narration.wav');
       expect(existsSync(path.join(jobDir, 'public', 'narration.wav'))).toBe(true);
+      deps.closeDb();
     },
     300_000,
   );

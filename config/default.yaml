@@ -12,8 +12,14 @@ paths:
   seedsFile: seeds/seeds.json
   promptsDir: config/prompts
 
+db:
+  # FND-04: local libSQL file by default. Set TURSO_DATABASE_URL + TURSO_AUTH_TOKEN (env/secrets only)
+  # to use Turso. DATABASE_URL also overrides this.
+  url: file:./.data/state.db
+
 topics:
-  provider: fake
+  # D-08: next unused seed from paths.seedsFile, tracked in the DB. `pnpm eli5 run --topic "..."` overrides it.
+  provider: seed-file
 
 llm:
   provider: fake
