@@ -1,4 +1,4 @@
-import type { AppConfig, LlmClient, Notifier, TopicSource, TtsProvider } from '@eli5/core';
+import type { AppConfig, LlmClient, Notifier, TokenStore, TopicSource, TtsProvider } from '@eli5/core';
 import type { AdapterDeps } from './adapters/deps.js';
 import { createLlmClient } from './adapters/llm/index.js';
 import { createConsoleNotifier } from './adapters/notify/console.js';
@@ -8,6 +8,8 @@ import { createTtsProvider } from './adapters/tts/index.js';
 import { openDb } from './db/client.js';
 import { createRepo } from './db/repo.js';
 import type { Logger } from './logger.js';
+import { loadEncryptionKey } from './security/crypto.js';
+import { createTokenStore } from './security/token-store.js';
 
 /** Everything stages and the orchestrator may use: config, logger, env, repo and the ports. */
 export interface Deps extends AdapterDeps {
@@ -16,6 +18,11 @@ export interface Deps extends AdapterDeps {
   tts: TtsProvider;
   notifier: Notifier;
   publishers: Publishers;
+  /**
+   * Encrypted OAuth token store (FND-05). Built only when TOKEN_ENC_KEY is set, so fake runs need
+   * no key. A real publisher without a key fails at build time (adapters/publish/index.ts).
+   */
+  tokenStore: TokenStore | null;
   /** Close the libSQL client. Call once, before the process exits. */
   closeDb(): void;
 }
@@ -33,13 +40,21 @@ export interface BuildContainerInput {
 export async function buildContainer({ config, logger, env }: BuildContainerInput): Promise<Deps> {
   const { db, close } = await openDb(config.db);
   const deps: AdapterDeps = { config, logger, env, repo: createRepo(db) };
-  return {
-    ...deps,
-    topics: createTopicSource(config.topics, deps),
-    llm: createLlmClient(config.llm, deps),
-    tts: createTtsProvider(config.tts, deps),
-    notifier: createConsoleNotifier(logger),
-    publishers: createPublishers(config.publisher, deps),
-    closeDb: close,
-  };
+  try {
+    const tokenStore = env.TOKEN_ENC_KEY ? createTokenStore({ repo: deps.repo, key: loadEncryptionKey(env), logger }) : null;
+    return {
+      ...deps,
+      tokenStore,
+      topics: createTopicSource(config.topics, deps),
+      llm: createLlmClient(config.llm, deps),
+      tts: createTtsProvider(config.tts, deps),
+      notifier: createConsoleNotifier(logger),
+      publishers: createPublishers(config.publisher, { ...deps, tokenStore }),
+      closeDb: close,
+    };
+  } catch (e) {
+    // A missing secret (ConfigError) must not leak the open libSQL client.
+    close();
+    throw e;
+  }
 }

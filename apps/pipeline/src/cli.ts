@@ -7,6 +7,10 @@ import { createLogger } from './logger.js';
 import { runPipeline } from './orchestrator/run.js';
 import { isDryRun, isKillSwitchOn } from './orchestrator/switches.js';
 import { findRepoRoot } from './repo-root.js';
+import { createRepo } from './db/repo.js';
+import { requireGoogleOAuthClient, runYoutubeOAuth } from './oauth/youtube-helper.js';
+import { loadEncryptionKey } from './security/crypto.js';
+import { createTokenStore } from './security/token-store.js';
 
 const USAGE = `Usage: pnpm eli5 <command> [options]
 
@@ -16,6 +20,9 @@ Commands:
                                latest unfinished job, or the job given by --job.
                                --dry-run renders but never publishes.
   db migrate                   Apply pending database migrations and exit
+  oauth youtube                One-time, host-only YouTube authorization (loopback + PKCE).
+                               Needs GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET and
+                               TOKEN_ENC_KEY. Stores the encrypted refresh token in the DB.
 `;
 
 
@@ -29,7 +36,8 @@ async function main(argv: string[]): Promise<number> {
   const [command, sub] = positionals;
   const isRun = command === 'run' && sub === undefined;
   const isMigrate = command === 'db' && sub === 'migrate';
-  if (values.help || (!isRun && !isMigrate)) {
+  const isOauthYoutube = command === 'oauth' && sub === 'youtube';
+  if (values.help || (!isRun && !isMigrate && !isOauthYoutube)) {
     process.stderr.write(USAGE);
     return values.help ? 0 : 64;
   }
@@ -37,6 +45,20 @@ async function main(argv: string[]): Promise<number> {
   const root = findRepoRoot();
   const config = loadConfig({ root });
   const logger = createLogger();
+
+  if (isOauthYoutube) {
+    // Fail fast on missing secrets before opening anything.
+    requireGoogleOAuthClient(process.env);
+    const key = loadEncryptionKey(process.env);
+    const { db, close } = await openDb(config.db);
+    try {
+      const tokenStore = createTokenStore({ repo: createRepo(db), key, logger });
+      await runYoutubeOAuth({ env: process.env, tokenStore, logger });
+    } finally {
+      close();
+    }
+    return 0;
+  }
 
   if (isMigrate) {
     // openDb always applies pending migrations.
