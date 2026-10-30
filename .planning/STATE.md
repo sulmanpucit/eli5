@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: Completed 01-02-PLAN.md
-last_updated: "2026-10-30T00:06:20.099Z"
+stopped_at: Completed 01-03-PLAN.md
+last_updated: "2026-10-30T00:21:21.417Z"
 last_activity: 2026-10-30
 progress:
   total_phases: 6
   completed_phases: 0
   total_plans: 7
-  completed_plans: 2
+  completed_plans: 3
   percent: 0
 ---
 
@@ -26,7 +26,7 @@ See: .planning/PROJECT.md (updated 2026-10-29)
 ## Current Position
 
 Phase: 01 (walking-skeleton-and-long-lead-setup) — EXECUTING
-Plan: 3 of 7
+Plan: 4 of 7
 Status: Ready to execute
 Last activity: 2026-10-30
 
@@ -54,6 +54,7 @@ Progress: [░░░░░░░░░░] 0%
 *Updated after each plan completion*
 | Phase 01 P01 | 10min | 2 tasks | 37 files |
 | Phase 01 P02 | 12 min | 3 tasks | 35 files |
+| Phase 01 P03 | 16 min | 3 tasks | 35 files |
 
 ## Accumulated Context
 
@@ -70,6 +71,8 @@ Recent decisions affecting current work:
 - [Phase 01]: AppConfig nested defaults use zod 4 .prefault() so sub-schema defaults apply from {}
 - [Phase 01]: Root eli5 script runs tsx apps/pipeline/src/cli.ts directly (pnpm --filter exec collapsed exit codes to 1)
 - [Phase 01]: Webpack resolve.extensionAlias maps .js to .ts for @eli5/core in render bundle and Remotion Studio
+- [Phase 01]: Kill switch is read from process.env at call time, checked twice per upload, and any unparseable value means ON
+- [Phase 01]: Non-upload stage errors leave the job running so the next run resumes it; upload failures mark the job failed
 
 ### Pending Todos
 
@@ -90,6 +93,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-10-30T00:06:20.096Z
-Stopped at: Completed 01-02-PLAN.md
+Last session: 2026-10-30T00:21:21.414Z
+Stopped at: Completed 01-03-PLAN.md
 Resume file: None

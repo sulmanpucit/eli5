@@ -11,10 +11,10 @@
 
 - [x] **FND-01**: Operator can run the full pipeline locally with one CLI command (`pnpm eli5 run`; `pnpm pipeline` is a reserved pnpm 11+ command) using fake adapters and no API keys
 - [x] **FND-02**: Every external service (topic source, LLM, TTS, stock media, music, uploaders, notifier) sits behind an interface and the implementation is chosen in config
-- [ ] **FND-03**: Each pipeline stage checkpoints its output so a failed run can resume from the last completed stage without redoing paid steps
-- [ ] **FND-04**: Pipeline state (topics, jobs, per-platform post status, metadata log) lives in Turso (libSQL), with a local `file:` DB for dev/tests
+- [x] **FND-03**: Each pipeline stage checkpoints its output so a failed run can resume from the last completed stage without redoing paid steps
+- [x] **FND-04**: Pipeline state (topics, jobs, per-platform post status, metadata log) lives in Turso (libSQL), with a local `file:` DB for dev/tests
 - [ ] **FND-05**: OAuth tokens are stored AES-GCM-encrypted in the state DB and refreshed or rotated automatically
-- [ ] **FND-06**: Operator can switch on dry-run mode (everything except upload) and a kill switch (halts all publishing) with one config/secret flip
+- [x] **FND-06**: Operator can switch on dry-run mode (everything except upload) and a kill switch (halts all publishing) with one config/secret flip
 - [ ] **FND-07**: Pipeline runs in a Docker image (Node 24, Chrome Headless Shell, fonts) that works the same locally, in GitHub Actions and on a VPS
 
 ### Content (CONT)
@@ -120,10 +120,10 @@
 |-------------|-------|--------|
 | FND-01 | Phase 1 | Complete |
 | FND-02 | Phase 1 | Complete |
-| FND-03 | Phase 1 | Pending |
-| FND-04 | Phase 1 | Pending |
+| FND-03 | Phase 1 | Complete |
+| FND-04 | Phase 1 | Complete |
 | FND-05 | Phase 1 | Pending |
-| FND-06 | Phase 1 | Pending |
+| FND-06 | Phase 1 | Complete |
 | FND-07 | Phase 1 | Pending |
 | CONT-01 | Phase 2 | Pending |
 | CONT-02 | Phase 2 | Pending |
