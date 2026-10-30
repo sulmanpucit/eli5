@@ -1,12 +1,14 @@
-import { readFile } from 'node:fs/promises';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pino from 'pino';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { RenderPropsSchema } from '@eli5/core';
 import { buildContainer } from '../src/container.js';
 import { ConfigError, loadConfig } from '../src/config.js';
+import { runPipeline } from '../src/orchestrator/run.js';
 
 const repoRoot = fileURLToPath(new URL('../../../', import.meta.url)).replace(/\/$/, '');
 const silent = pino({ level: 'silent' });
@@ -107,4 +109,54 @@ describe('buildContainer', () => {
     for (const c of res.captions.slice(1)) expect(c.text.startsWith(' ')).toBe(true);
     expect(res.captions[1]).toMatchObject({ startMs: 400, endMs: 800, timestampMs: 600, confidence: null });
   });
+});
+
+describe('runPipeline', () => {
+  let tmp: string;
+
+  beforeAll(async () => {
+    tmp = await mkdtemp(path.join(os.tmpdir(), 'eli5-run-'));
+  });
+
+  afterAll(async () => {
+    if (tmp) await rm(tmp, { recursive: true, force: true });
+  });
+
+  it('stops at the fact-check gate: outcome exhausted, error alert, TTS never called (D-09, D-11)', async () => {
+    const config = loadConfig({ root: repoRoot, env: { ELI5_RUNS_DIR: path.join(tmp, 'runs-fail') } });
+    config.llm = { provider: 'fake', failFactCheck: true };
+    const deps = buildContainer({ config, logger: silent, env: {} });
+    const ttsSpy = vi.spyOn(deps.tts, 'synthesize');
+    const alertSpy = vi.spyOn(deps.notifier, 'alert');
+
+    const summary = await runPipeline(deps, {});
+    expect(summary.outcome).toBe('exhausted');
+    expect(summary.videoPath).toBeNull();
+    expect(ttsSpy).toHaveBeenCalledTimes(0);
+    expect(alertSpy).toHaveBeenCalledWith(expect.objectContaining({ level: 'error', stage: 'factcheck' }));
+  });
+
+  it(
+    'writes script/factcheck/props JSON and sets durationMs = last caption endMs + tailMs',
+    async () => {
+      const runsDir = path.join(tmp, 'runs-ok');
+      const config = loadConfig({ root: repoRoot, env: { ELI5_RUNS_DIR: runsDir } });
+      const deps = buildContainer({ config, logger: silent, env: {} });
+
+      const summary = await runPipeline(deps, { topicOverride: 'Why do cats purr?' });
+      expect(summary.outcome).toBe('rendered');
+      expect(summary.jobId).toMatch(/^j_\d{14}_[0-9a-f]{6}$/);
+      const jobDir = path.join(runsDir, summary.jobId);
+      expect(summary.videoPath).toBe(path.join(jobDir, 'video.mp4'));
+      expect(existsSync(summary.videoPath!)).toBe(true);
+
+      for (const f of ['script.json', 'factcheck.json', 'props.json']) expect(existsSync(path.join(jobDir, f))).toBe(true);
+      const props = RenderPropsSchema.parse(JSON.parse(await readFile(path.join(jobDir, 'props.json'), 'utf8')));
+      expect(props.hook).toBe('Why do cats purr?');
+      expect(props.durationMs).toBe(props.captions.at(-1)!.endMs + config.render.tailMs);
+      expect(props.audioFile).toBe('narration.wav');
+      expect(existsSync(path.join(jobDir, 'public', 'narration.wav'))).toBe(true);
+    },
+    300_000,
+  );
 });
