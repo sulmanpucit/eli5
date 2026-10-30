@@ -6,4 +6,5 @@ export * from './schemas/job.js';
 export * from './schemas/topic.js';
 export * from './schemas/config/index.js';
 export * from './captions/pages.js';
+export * from './errors.js';
 export type * from './ports/index.js';
