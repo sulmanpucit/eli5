@@ -1,0 +1,18 @@
+{
+  "id": "msg_01ScriptFixture",
+  "type": "message",
+  "role": "assistant",
+  "model": "claude-haiku-5-5",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"hook\": \"Why is the sky blue?\", \"beats\": [{\"kind\": \"explanation\", \"narration\": \"Sunlight looks white, but it is really every color mixed together, all traveling as waves of different sizes.\", \"diagramCue\": \"white beam splitting into a rainbow of waves\"}, {\"kind\": \"explanation\", \"narration\": \"When that light hits the tiny gas molecules in the air, the short blue waves get bounced around far more than the long red ones.\", \"diagramCue\": \"small molecules scattering blue waves in every direction\"}, {\"kind\": \"analogy\", \"narration\": \"It is like throwing tennis balls and ping pong balls through a forest of thin poles. The light little ones ricochet everywhere.\", \"diagramCue\": null}, {\"kind\": \"twist\", \"narration\": \"Violet scatters even more, but our eyes are less sensitive to it, so blue wins.\", \"diagramCue\": \"eye with blue and violet sensitivity bars\"}], \"analogy\": \"Ping pong balls ricocheting through a forest of thin poles.\", \"loopBackClose\": \"So all that scattered blue light reaches you from every part of the sky. And that is why, when you look up, the sky is blue.\", \"estimatedWords\": 104}"
+    }
+  ],
+  "stop_reason": "end_turn",
+  "stop_sequence": null,
+  "usage": {
+    "input_tokens": 812,
+    "output_tokens": 356
+  }
+}
