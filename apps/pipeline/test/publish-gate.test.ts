@@ -1,0 +1,183 @@
+import { writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { EXIT_CODES } from '../src/exit-codes.js';
+import { runPipeline } from '../src/orchestrator/run.js';
+import { isDryRun, isKillSwitchOn } from '../src/orchestrator/switches.js';
+import { buildBasicMetadata } from '../src/stages/metadata.js';
+import { makeTestDeps, type TestDeps } from './helpers/deps.js';
+
+// The publish gate is about state and switches, not pixels: render.test.ts and e2e cover rendering.
+vi.mock('../src/stages/render.js', () => ({
+  renderVideo: vi.fn(async ({ jobDir }: { jobDir: string }) => {
+    const videoPath = path.join(jobDir, 'video.mp4');
+    await writeFile(videoPath, 'not really an mp4');
+    return { videoPath, bundleMs: 1, renderMs: 1 };
+  }),
+}));
+
+const ENV_KEYS = ['ELI5_KILL_SWITCH', 'ELI5_DRY_RUN'] as const;
+
+describe('publish gate (FND-06)', () => {
+  let t: TestDeps | undefined;
+  const saved: Record<string, string | undefined> = {};
+
+  beforeEach(() => {
+    for (const k of ENV_KEYS) {
+      saved[k] = process.env[k];
+      delete process.env[k];
+    }
+  });
+
+  afterEach(async () => {
+    for (const k of ENV_KEYS) {
+      if (saved[k] === undefined) delete process.env[k];
+      else process.env[k] = saved[k];
+    }
+    await t?.cleanup();
+    t = undefined;
+  });
+
+  it('1: dry-run renders but never publishes (skipped_dry_run, dry_run_complete)', async () => {
+    t = await makeTestDeps();
+    const { deps } = t;
+    const publish = vi.spyOn(deps.publishers.youtube, 'publish');
+    const summary = await runPipeline(deps, { dryRun: true });
+    expect(summary.outcome).toBe('dry_run_complete');
+    expect(publish).toHaveBeenCalledTimes(0);
+    expect((await deps.repo.uploads.get(summary.jobId, 'youtube'))?.status).toBe('skipped_dry_run');
+    expect((await deps.repo.jobs.get(summary.jobId))?.status).toBe('dry_run_complete');
+    expect(summary.uploads).toEqual([
+      { platform: 'youtube', status: 'skipped_dry_run', remoteId: null, url: null, privacyReported: null },
+    ]);
+  });
+
+  it('1b: ELI5_DRY_RUN=1 in config env and pipeline.dryRun both enable dry-run', async () => {
+    t = await makeTestDeps({ env: { ELI5_DRY_RUN: '1' } });
+    expect(t.deps.config.pipeline.dryRun).toBe(true);
+    const summary = await runPipeline(t.deps, {});
+    expect(summary.outcome).toBe('dry_run_complete');
+  });
+
+  it('2: ELI5_KILL_SWITCH=1 at start: renders, never publishes, warns', async () => {
+    process.env.ELI5_KILL_SWITCH = '1';
+    t = await makeTestDeps();
+    const { deps } = t;
+    const publish = vi.spyOn(deps.publishers.youtube, 'publish');
+    const alert = vi.spyOn(deps.notifier, 'alert');
+    const summary = await runPipeline(deps, {});
+    expect(summary.outcome).toBe('blocked_kill_switch');
+    expect(summary.videoPath).toBeTruthy();
+    expect(publish).toHaveBeenCalledTimes(0);
+    expect((await deps.repo.uploads.get(summary.jobId, 'youtube'))?.status).toBe('blocked_kill_switch');
+    expect((await deps.repo.jobs.get(summary.jobId))?.status).toBe('blocked_kill_switch');
+    expect(alert).toHaveBeenCalledWith(expect.objectContaining({ level: 'warn', stage: 'upload' }));
+  });
+
+  it('3: kill switch flipped between render and upload still blocks the publish', async () => {
+    t = await makeTestDeps();
+    const { deps } = t;
+    const publish = vi.spyOn(deps.publishers.youtube, 'publish');
+    const summary = await runPipeline(deps, {
+      beforeUpload: () => {
+        process.env.ELI5_KILL_SWITCH = '1';
+      },
+    });
+    expect(summary.outcome).toBe('blocked_kill_switch');
+    expect(publish).toHaveBeenCalledTimes(0);
+    expect((await deps.repo.uploads.get(summary.jobId, 'youtube'))?.status).toBe('blocked_kill_switch');
+  });
+
+  it('4: an unparseable kill switch value fails closed', async () => {
+    t = await makeTestDeps();
+    const cfg = t.deps.config;
+    for (const v of ['maybe', 'yes', 'off', 'TRUE', '2']) expect(isKillSwitchOn(cfg, { ELI5_KILL_SWITCH: v })).toBe(true);
+    for (const v of [undefined, '', '0', 'false']) expect(isKillSwitchOn(cfg, { ELI5_KILL_SWITCH: v })).toBe(false);
+    expect(isKillSwitchOn({ ...cfg, publishing: { enabled: false } }, {})).toBe(true);
+    expect(isDryRun(cfg, {}, false)).toBe(false);
+    expect(isDryRun(cfg, {}, true)).toBe(true);
+    expect(isDryRun(cfg, { ELI5_DRY_RUN: 'true' })).toBe(true);
+
+    process.env.ELI5_KILL_SWITCH = 'maybe';
+    const publish = vi.spyOn(t.deps.publishers.youtube, 'publish');
+    const summary = await runPipeline(t.deps, {});
+    expect(summary.outcome).toBe('blocked_kill_switch');
+    expect(publish).toHaveBeenCalledTimes(0);
+  });
+
+  it('5: normal path writes uploading before publish and posted + remoteId right after', async () => {
+    t = await makeTestDeps();
+    const { deps } = t;
+    const yt = deps.publishers.youtube;
+    const original = yt.publish.bind(yt);
+    const seen: unknown[] = [];
+    vi.spyOn(yt, 'publish').mockImplementation(async (input) => {
+      seen.push(await deps.repo.uploads.get(input.jobId, 'youtube'));
+      return original(input);
+    });
+
+    const summary = await runPipeline(deps, {});
+    expect(summary.outcome).toBe('published');
+    expect(seen).toEqual([expect.objectContaining({ status: 'uploading', attempts: 1 })]);
+    const row = await deps.repo.uploads.get(summary.jobId, 'youtube');
+    expect(row).toMatchObject({
+      status: 'posted',
+      remoteId: `fake_${summary.jobId}`,
+      url: `https://example.invalid/${summary.jobId}`,
+      privacyReported: 'private',
+      madeForKidsReported: false,
+      attempts: 1,
+    });
+    expect((await deps.repo.jobs.get(summary.jobId))?.status).toBe('published');
+    expect(summary.uploads[0]).toMatchObject({ platform: 'youtube', status: 'posted', remoteId: `fake_${summary.jobId}` });
+  });
+
+  it('6: re-running a job whose upload is already posted never re-publishes', async () => {
+    t = await makeTestDeps();
+    const { deps } = t;
+    const publish = vi.spyOn(deps.publishers.youtube, 'publish');
+    const first = await runPipeline(deps, {});
+    expect(first.outcome).toBe('published');
+    expect(publish).toHaveBeenCalledTimes(1);
+
+    const again = await runPipeline(deps, { jobId: first.jobId });
+    expect(again.jobId).toBe(first.jobId);
+    expect(again.outcome).toBe('published');
+    expect(publish).toHaveBeenCalledTimes(1);
+    expect((await deps.repo.uploads.get(first.jobId, 'youtube'))?.attempts).toBe(1);
+  });
+
+  it('7: a publish error marks the upload failed (message only) and the job failed, exit 1', async () => {
+    t = await makeTestDeps();
+    const { deps } = t;
+    const err = Object.assign(new Error('quota exceeded'), { request: { headers: { authorization: 'Bearer x' } } });
+    vi.spyOn(deps.publishers.youtube, 'publish').mockRejectedValue(err);
+    const alert = vi.spyOn(deps.notifier, 'alert');
+
+    const summary = await runPipeline(deps, {});
+    expect(summary.outcome).toBe('failed');
+    expect(EXIT_CODES[summary.outcome]).toBe(1);
+    const row = await deps.repo.uploads.get(summary.jobId, 'youtube');
+    expect(row).toMatchObject({ status: 'failed', lastError: 'quota exceeded', attempts: 1 });
+    expect((await deps.repo.jobs.get(summary.jobId))?.status).toBe('failed');
+    expect(alert).toHaveBeenCalledWith(expect.objectContaining({ level: 'error', stage: 'upload' }));
+  });
+});
+
+describe('buildBasicMetadata', () => {
+  it('uses the question as title, strips < and >, and adds #Shorts', () => {
+    const script = {
+      hook: 'Why is <b>the sky</b> blue?',
+      beats: [{ kind: 'explanation' as const, narration: 'Light > dark.', diagramCue: null }],
+      analogy: 'a',
+      loopBackClose: 'c',
+      estimatedWords: 5,
+    };
+    const md = buildBasicMetadata(script, { id: 's', question: 'Why <is> the sky blue?' + 'x'.repeat(200), category: 'science-nature', source: 'seed' }, 'Chan');
+    expect(md.title.length).toBeLessThanOrEqual(90);
+    expect(md.title).not.toMatch(/[<>]/);
+    expect(md.description).not.toMatch(/[<>]/);
+    expect(md.description).toContain('#Shorts #ELI5');
+    expect(md.tags).toEqual(['eli5', 'explained', 'science-nature']);
+  });
+});
