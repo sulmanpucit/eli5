@@ -161,8 +161,8 @@ describe('runPipeline', () => {
       const runsDir = config.paths.runsDir;
 
       const summary = await runPipeline(deps, { topicOverride: 'Why do cats purr?' });
-      expect(summary.outcome).toBe('rendered');
-      expect(await deps.repo.jobs.get(summary.jobId)).toMatchObject({ status: 'rendered' });
+      expect(summary.outcome).toBe('published');
+      expect(await deps.repo.jobs.get(summary.jobId)).toMatchObject({ status: 'published' });
       const job = await deps.repo.jobs.get(summary.jobId);
       expect((await deps.repo.topics.get(job!.topicId!))).toMatchObject({ status: 'used', source: 'cli' });
       expect(summary.jobId).toMatch(/^j_\d{14}_[0-9a-f]{6}$/);

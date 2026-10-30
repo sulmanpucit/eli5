@@ -43,3 +43,20 @@ render:
     windowMs: 1600
     minWords: 3
     maxWords: 5
+
+publisher:
+  youtube:
+    # fake records the call and returns a fake id. ELI5_YOUTUBE_PROVIDER overrides it.
+    provider: fake
+
+pipeline:
+  # FND-06: render everything but never publish. ELI5_DRY_RUN=1 or --dry-run also enable it.
+  dryRun: false
+  # D-11: at most 3 topics per run. D-10: one revision after a failed fact-check.
+  maxTopicsPerRun: 3
+  maxRevisions: 1
+
+publishing:
+  # FND-06 kill switch (config form). ELI5_KILL_SWITCH=1 blocks every publisher call; any value other
+  # than unset, '', '0' or 'false' is treated as ON (fail closed).
+  enabled: true

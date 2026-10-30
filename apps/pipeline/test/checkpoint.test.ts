@@ -101,7 +101,7 @@ describe('resume (FND-03)', () => {
 
       const summary = await runPipeline(second.deps, {});
       expect(summary.jobId).toBe(jobId);
-      expect(summary.outcome).toBe('rendered');
+      expect(summary.outcome).toBe('published');
       expect(writeSpy).toHaveBeenCalledTimes(0);
       expect(fcSpy).toHaveBeenCalledTimes(0);
       expect(ttsSpy).toHaveBeenCalledTimes(0);

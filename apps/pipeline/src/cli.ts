@@ -1,36 +1,30 @@
 import { parseArgs } from 'node:util';
-import type { RunOutcome } from '@eli5/core';
 import { loadConfig } from './config.js';
 import { buildContainer } from './container.js';
 import { openDb } from './db/client.js';
+import { EXIT_CODES } from './exit-codes.js';
 import { createLogger } from './logger.js';
 import { runPipeline } from './orchestrator/run.js';
+import { isDryRun, isKillSwitchOn } from './orchestrator/switches.js';
 import { findRepoRoot } from './repo-root.js';
 
 const USAGE = `Usage: pnpm eli5 <command> [options]
 
 Commands:
-  run [--topic "<question>"] [--job <id>]
+  run [--topic "<question>"] [--job <id>] [--dry-run]
                                Produce one video (fake adapters by default). Resumes the
                                latest unfinished job, or the job given by --job.
+                               --dry-run renders but never publishes.
   db migrate                   Apply pending database migrations and exit
 `;
 
-const EXIT_CODES: Record<RunOutcome, number> = {
-  rendered: 0,
-  published: 0,
-  dry_run_complete: 0,
-  blocked_kill_switch: 0,
-  exhausted: 2,
-  failed: 1,
-};
 
 async function main(argv: string[]): Promise<number> {
   const { positionals, values } = parseArgs({
     args: argv,
     allowPositionals: true,
     strict: true,
-    options: { topic: { type: 'string' }, job: { type: 'string' }, help: { type: 'boolean', short: 'h' } },
+    options: { topic: { type: 'string' }, job: { type: 'string' }, 'dry-run': { type: 'boolean' }, help: { type: 'boolean', short: 'h' } },
   });
   const [command, sub] = positionals;
   const isRun = command === 'run' && sub === undefined;
@@ -55,7 +49,14 @@ async function main(argv: string[]): Promise<number> {
   logger.info(
     {
       channel: config.channel.name,
-      providers: { topics: config.topics.provider, llm: config.llm.provider, tts: config.tts.provider },
+      providers: {
+        topics: config.topics.provider,
+        llm: config.llm.provider,
+        tts: config.tts.provider,
+        'publisher.youtube': config.publisher.youtube.provider,
+      },
+      dryRun: isDryRun(config, process.env, values['dry-run'] ?? false),
+      killSwitch: isKillSwitchOn(config),
       runsDir: config.paths.runsDir,
     },
     'eli5 run starting',
@@ -64,7 +65,11 @@ async function main(argv: string[]): Promise<number> {
   const deps = await buildContainer({ config, logger, env: process.env });
   let summary;
   try {
-    summary = await runPipeline(deps, { topicOverride: values.topic ?? null, jobId: values.job ?? null });
+    summary = await runPipeline(deps, {
+      topicOverride: values.topic ?? null,
+      jobId: values.job ?? null,
+      dryRun: values['dry-run'] ?? false,
+    });
   } finally {
     deps.closeDb();
   }

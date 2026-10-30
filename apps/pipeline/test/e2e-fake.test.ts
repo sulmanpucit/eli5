@@ -50,14 +50,23 @@ describe('e2e: pnpm eli5 run with fakes', () => {
         DATABASE_URL: `file:${path.join(tmp, 'state.db')}`,
       };
       // No real keys: strip anything that could select a real provider.
-      for (const k of ['ANTHROPIC_API_KEY', 'TURSO_DATABASE_URL', 'TURSO_AUTH_TOKEN', 'ELI5_CONFIG_FILE']) delete env[k];
+      for (const k of [
+        'ANTHROPIC_API_KEY',
+        'TURSO_DATABASE_URL',
+        'TURSO_AUTH_TOKEN',
+        'ELI5_CONFIG_FILE',
+        'ELI5_DRY_RUN',
+        'ELI5_KILL_SWITCH',
+      ])
+        delete env[k];
 
       const res = await runCli(['run'], env);
       expect(res.code, `stderr:\n${res.stderr.slice(-4000)}`).toBe(0);
 
       const lines = res.stdout.trim().split('\n').filter(Boolean);
       const summary = RunSummarySchema.parse(JSON.parse(lines.at(-1) ?? 'null'));
-      expect(summary.outcome).toBe('rendered');
+      // The default config ends at the fake publisher (Plan 03); 'rendered' stays acceptable.
+      expect(['published', 'rendered']).toContain(summary.outcome);
       expect(summary.videoPath).toBeTruthy();
       expect(existsSync(summary.videoPath!)).toBe(true);
 

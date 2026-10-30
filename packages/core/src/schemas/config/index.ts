@@ -1,10 +1,12 @@
 import { z } from 'zod';
 import { ThemeSchema } from '../render-props.js';
 import { LlmConfigSchema } from './llm.js';
+import { PublisherConfigSchema } from './publisher.js';
 import { TopicsConfigSchema } from './topics.js';
 import { TtsConfigSchema } from './tts.js';
 
 export * from './llm.js';
+export * from './publisher.js';
 export * from './topics.js';
 export * from './tts.js';
 
@@ -43,6 +45,19 @@ export const DbConfigSchema = z.object({
   authToken: z.string().min(1).optional(),
 });
 
+/** Run-level controls. D-10: one revision per topic. D-11: at most 3 topics per run. */
+export const PipelineConfigSchema = z.object({
+  /** FND-06: render everything, never call a publisher. ELI5_DRY_RUN / --dry-run also enable it. */
+  dryRun: z.boolean().default(false),
+  maxTopicsPerRun: z.number().int().positive().default(3),
+  maxRevisions: z.number().int().nonnegative().default(1),
+});
+
+/** FND-06: publishing.enabled false is the config form of the kill switch (ELI5_KILL_SWITCH=1 is the env form). */
+export const PublishingConfigSchema = z.object({
+  enabled: z.boolean().default(true),
+});
+
 export const AppConfigSchema = z.object({
   db: DbConfigSchema.prefault({}),
   channel: ChannelConfigSchema.prefault({}),
@@ -51,5 +66,8 @@ export const AppConfigSchema = z.object({
   llm: LlmConfigSchema.prefault({ provider: 'fake' }),
   tts: TtsConfigSchema.prefault({ provider: 'fake' }),
   render: RenderConfigSchema.prefault({}),
+  publisher: PublisherConfigSchema.prefault({}),
+  pipeline: PipelineConfigSchema.prefault({}),
+  publishing: PublishingConfigSchema.prefault({}),
 });
 export type AppConfig = z.infer<typeof AppConfigSchema>;

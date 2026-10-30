@@ -23,7 +23,22 @@ export const ENV_OVERRIDES: Record<string, string> = {
   DATABASE_URL: 'db.url',
   TURSO_DATABASE_URL: 'db.url',
   TURSO_AUTH_TOKEN: 'db.authToken',
+  ELI5_DRY_RUN: 'pipeline.dryRun',
+  ELI5_YOUTUBE_PROVIDER: 'publisher.youtube.provider',
+  // Read once Plan 05 adds publisher.youtube.privacy; zod strips it until then.
+  ELI5_YOUTUBE_PRIVACY: 'publisher.youtube.privacy',
 };
+
+/** Config paths whose env value is a boolean: '1'/'true' → true, '0'/'false' → false (else zod rejects it). */
+const BOOLEAN_PATHS = new Set(['pipeline.dryRun']);
+
+function coerceEnv(dotted: string, value: string): unknown {
+  if (!BOOLEAN_PATHS.has(dotted)) return value;
+  const v = value.trim().toLowerCase();
+  if (v === '1' || v === 'true') return true;
+  if (v === '0' || v === 'false') return false;
+  return value;
+}
 
 type Plain = Record<string, unknown>;
 
@@ -87,7 +102,7 @@ export function loadConfig({ root, env = process.env }: LoadConfigOptions): AppC
   raw = deepMerge(raw, readYaml(path.join(root, 'config', 'local.yaml')));
   for (const [envName, dotted] of Object.entries(ENV_OVERRIDES)) {
     const v = env[envName];
-    if (v !== undefined && v !== '') setByPath(raw, dotted, v);
+    if (v !== undefined && v !== '') setByPath(raw, dotted, coerceEnv(dotted, v));
   }
 
   const result = AppConfigSchema.safeParse(raw);
