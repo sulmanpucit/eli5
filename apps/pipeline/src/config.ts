@@ -25,7 +25,6 @@ export const ENV_OVERRIDES: Record<string, string> = {
   TURSO_AUTH_TOKEN: 'db.authToken',
   ELI5_DRY_RUN: 'pipeline.dryRun',
   ELI5_YOUTUBE_PROVIDER: 'publisher.youtube.provider',
-  // Read once Plan 05 adds publisher.youtube.privacy; zod strips it until then.
   ELI5_YOUTUBE_PRIVACY: 'publisher.youtube.privacy',
 };
 
