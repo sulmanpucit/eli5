@@ -145,7 +145,7 @@ describe('runPipeline', () => {
     expect(summary.videoPath).toBeNull();
     expect(ttsSpy).toHaveBeenCalledTimes(0);
     expect(alertSpy).toHaveBeenCalledWith(expect.objectContaining({ level: 'error', stage: 'factcheck' }));
-    expect(await deps.repo.jobs.get(summary.jobId)).toMatchObject({ status: 'exhausted', topicId: 'sci-001' });
+    expect(await deps.repo.jobs.get(summary.jobId)).toMatchObject({ status: 'exhausted', topicId: 'life-001' }); // last of the 3 topics tried (D-11)
     const topic = await deps.repo.topics.get('sci-001');
     expect(topic?.status).toBe('rejected');
     expect(topic?.rejectReason).toContain('misleading');

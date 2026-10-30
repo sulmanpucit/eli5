@@ -1,29 +1,18 @@
 import { randomBytes } from 'node:crypto';
 import { access, mkdir } from 'node:fs/promises';
 import path from 'node:path';
-import {
-  CaptionSchema,
-  FactCheckSchema,
-  RenderPropsSchema,
-  ScriptSchema,
-  TopicSchema,
-  factCheckPasses,
-  failingClaims,
-  type Claim,
-  type RunSummary,
-} from '@eli5/core';
+import { CaptionSchema, RenderPropsSchema, type RunSummary } from '@eli5/core';
 import { z } from 'zod';
 import type { Deps } from '../container.js';
 import type { JobRow } from '../db/schema.js';
-import { factCheckScript } from '../stages/factcheck.js';
 import { buildBasicMetadata } from '../stages/metadata.js';
 import { buildRenderProps } from '../stages/props.js';
 import { renderVideo } from '../stages/render.js';
-import { writeScript } from '../stages/script.js';
 import { synthesizeNarration } from '../stages/tts.js';
 import { UploadFailedError, toUploadSummary, uploadStage } from '../stages/upload.js';
 import { runStage, sha256File, type JobCtx } from './checkpoint.js';
 import { isKillSwitchOn } from './switches.js';
+import { runTopicLoop } from './topic-loop.js';
 import type { JobStatus, UploadStatus } from '../db/schema.js';
 
 export interface RunOptions {
@@ -52,14 +41,6 @@ export class SimulatedCrash extends Error {
 export function newJobId(now: Date = new Date()): string {
   const stamp = now.toISOString().replace(/[-:T]/g, '').slice(0, 14);
   return `j_${stamp}_${randomBytes(3).toString('hex')}`;
-}
-
-/** Compact, bounded reason stored on the rejected topic row. */
-function rejectReason(claims: Claim[]): string {
-  return claims
-    .map((c) => `[${c.label}] ${c.claim} :: ${c.reason}`)
-    .join(' | ')
-    .slice(0, 2000);
 }
 
 async function exists(file: string): Promise<boolean> {
@@ -99,9 +80,9 @@ async function openJob(deps: Deps, opts: RunOptions): Promise<{ job: JobRow; res
 }
 
 /**
- * topic.t1 → script.t1 → factcheck.t1 (code-computed gate) → tts → props → render, each a
- * checkpointed stage. A killed run resumes the same job and skips every finished stage (FND-03).
- * The stage keys carry the topic attempt (t1) so Plan 04's loop can add t2/t3 and rev1.
+ * Topic loop (topic.tN → script.tN[.revR] → factcheck.tN[.revR], verdict in code) → tts → props →
+ * render → upload, each a checkpointed stage. A killed run resumes the same job and skips every
+ * finished stage (FND-03).
  */
 export async function runPipeline(deps: Deps, opts: RunOptions = {}): Promise<RunSummary> {
   const { logger, notifier, repo, config } = deps;
@@ -119,42 +100,22 @@ export async function runPipeline(deps: Deps, opts: RunOptions = {}): Promise<Ru
     if (opts.crashAfter === stage) throw new SimulatedCrash(`simulated crash after ${stage}`);
   };
 
-  const topic = await runStage(ctx, 'topic.t1', TopicSchema, async () => ({
-    value: await deps.topics.next({ override: opts.topicOverride ?? null }),
-  }));
-  await repo.topics.markInProgress(topic, jobId);
-  await repo.jobs.setTopic(jobId, topic.id);
-  log.info({ stage: 'topic', topicId: topic.id, source: topic.source, question: topic.question }, 'topic selected');
-  crashCheck('topic.t1');
-
-  const script = await runStage(ctx, 'script.t1', ScriptSchema, async () => {
-    const res = await writeScript(deps, topic);
-    return { value: res.output, meta: res };
-  });
-  log.info({ stage: 'script', words: script.estimatedWords }, 'script ready');
-  crashCheck('script.t1');
-
-  // Only the verifier's claims are stored; the verdict is recomputed in code on every load (D-09).
-  const factCheck = await runStage(ctx, 'factcheck.t1', FactCheckSchema, async () => {
-    const fc = await factCheckScript(deps, topic, script);
-    return { value: fc.factCheck, meta: fc.result };
-  });
-  crashCheck('factcheck.t1');
-  if (!factCheckPasses(factCheck)) {
-    // D-09 / D-11: a failing script never reaches TTS. D-12: rejected with the reason, never retried.
-    const failing = failingClaims(factCheck);
-    await repo.topics.markRejected(topic.id, rejectReason(failing));
-    await repo.jobs.setStatus(jobId, 'exhausted', 'fact-check failed');
-    log.warn({ stage: 'factcheck', failing: failing.length, claims: factCheck.claims.length }, 'fact-check failed');
+  // D-09..D-12: write → verify (verdict in code) → one revision → up to maxTopicsPerRun topics.
+  const loop = await runTopicLoop(deps, ctx, { topicOverride: opts.topicOverride ?? null, crashCheck });
+  if (loop.status === 'exhausted') {
+    const n = loop.rejected.length;
+    await repo.jobs.setStatus(jobId, 'exhausted', `all ${n} topics failed fact-check`);
+    log.warn({ stage: 'factcheck', rejected: loop.rejected }, 'all topics failed fact-check');
     await notifier.alert({
       level: 'error',
       stage: 'factcheck',
       jobId,
-      message: `Fact-check failed (${failing.length} failing claim(s)) for topic ${topic.id}; nothing rendered.`,
+      message: `All ${n} topics failed fact-check; slot skipped`,
     });
     return { outcome: 'exhausted', jobId, videoPath: null, timings: null, uploads: [] };
   }
-  log.info({ stage: 'factcheck', claims: factCheck.claims.length }, 'fact-check passed');
+  const { topic, script } = loop;
+  log.info({ stage: 'factcheck', attempt: loop.attempt, topicId: topic.id }, 'script approved');
 
   const tts = await runStage(
     ctx,
