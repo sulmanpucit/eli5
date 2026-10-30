@@ -1,0 +1,108 @@
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { parseEnv } from 'node:util';
+import { parse as parseYaml } from 'yaml';
+import { AppConfigSchema, type AppConfig } from '@eli5/core';
+import { z } from 'zod';
+
+/** Config could not be loaded or validated. The message names config paths, never values. */
+export class ConfigError extends Error {
+  override name = 'ConfigError';
+}
+
+/**
+ * Single table of env var → dotted config path. Env wins over config/local.yaml, which wins over
+ * config/default.yaml. Later plans add their entries here.
+ */
+export const ENV_OVERRIDES: Record<string, string> = {
+  ELI5_RUNS_DIR: 'paths.runsDir',
+  ELI5_LLM_PROVIDER: 'llm.provider',
+  ELI5_TTS_PROVIDER: 'tts.provider',
+  ELI5_TOPICS_PROVIDER: 'topics.provider',
+};
+
+type Plain = Record<string, unknown>;
+
+function isPlainObject(v: unknown): v is Plain {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+/** Recursive merge of plain objects; arrays and scalars from `override` replace those in `base`. */
+export function deepMerge<T extends Plain>(base: T, override: Plain): T {
+  const out: Plain = { ...base };
+  for (const [k, v] of Object.entries(override)) {
+    const cur = out[k];
+    out[k] = isPlainObject(cur) && isPlainObject(v) ? deepMerge(cur, v) : v;
+  }
+  return out as T;
+}
+
+function setByPath(obj: Plain, dotted: string, value: unknown): void {
+  const keys = dotted.split('.');
+  let node = obj;
+  for (const k of keys.slice(0, -1)) {
+    if (!isPlainObject(node[k])) node[k] = {};
+    node = node[k] as Plain;
+  }
+  node[keys.at(-1)!] = value;
+}
+
+function readYaml(file: string): Plain {
+  if (!existsSync(file)) return {};
+  let parsed: unknown;
+  try {
+    parsed = parseYaml(readFileSync(file, 'utf8'));
+  } catch (e) {
+    throw new ConfigError(`${path.basename(file)} is not valid YAML (${(e as Error).name})`);
+  }
+  if (parsed == null) return {};
+  if (!isPlainObject(parsed)) throw new ConfigError(`${path.basename(file)} must be a mapping at the top level`);
+  return parsed;
+}
+
+/** Load <root>/.env into process.env without overwriting variables that are already set. */
+function loadDotEnv(root: string): void {
+  const file = path.join(root, '.env');
+  if (!existsSync(file)) return;
+  const parsed = parseEnv(readFileSync(file, 'utf8'));
+  for (const [k, v] of Object.entries(parsed)) {
+    if (process.env[k] === undefined) process.env[k] = v;
+  }
+}
+
+export interface LoadConfigOptions {
+  root: string;
+  env?: Readonly<Record<string, string | undefined>>;
+}
+
+export function loadConfig({ root, env = process.env }: LoadConfigOptions): AppConfig {
+  // .env only feeds the real process environment; tests pass an explicit env and stay hermetic.
+  if (env === process.env) loadDotEnv(root);
+
+  let raw = readYaml(path.join(root, 'config', 'default.yaml'));
+  raw = deepMerge(raw, readYaml(path.join(root, 'config', 'local.yaml')));
+  for (const [envName, dotted] of Object.entries(ENV_OVERRIDES)) {
+    const v = env[envName];
+    if (v !== undefined && v !== '') setByPath(raw, dotted, v);
+  }
+
+  const result = AppConfigSchema.safeParse(raw);
+  if (!result.success) throw toConfigError(result.error);
+  const cfg = result.data;
+
+  cfg.paths = {
+    runsDir: path.resolve(root, cfg.paths.runsDir),
+    seedsFile: path.resolve(root, cfg.paths.seedsFile),
+    promptsDir: path.resolve(root, cfg.paths.promptsDir),
+  };
+  return cfg;
+}
+
+/** T-01-01: list failing paths and issue codes only, never the offending values. */
+function toConfigError(err: z.ZodError): ConfigError {
+  const lines = err.issues.map((i) => {
+    const p = i.path.length > 0 ? i.path.join('.') : '(root)';
+    return `  - ${p}: ${i.code}`;
+  });
+  return new ConfigError(`invalid configuration:\n${lines.join('\n')}`);
+}

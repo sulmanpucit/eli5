@@ -1,7 +1,7 @@
 import { cp, mkdir } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import { bundle } from '@remotion/bundler';
+import { bundle, type WebpackOverrideFn } from '@remotion/bundler';
 import { ensureBrowser, renderMedia, selectComposition } from '@remotion/renderer';
 import { RenderPropsSchema, type RenderProps } from '@eli5/core';
 import type { Logger } from 'pino';
@@ -10,13 +10,11 @@ const require = createRequire(import.meta.url);
 
 export const COMPOSITION_ID = 'Eli5Short';
 
-type WebpackOverride = NonNullable<Parameters<typeof bundle>[0]['webpackOverride']>;
-
 /**
  * @eli5/core uses nodenext-style `./x.js` specifiers for its TS sources. tsx and Node resolve them,
  * webpack does not, so map `.js` to `.ts`/`.tsx` first (falling back to real `.js` files).
  */
-const withTsExtensionAlias: WebpackOverride = (config) => ({
+const withTsExtensionAlias: WebpackOverrideFn = (config) => ({
   ...config,
   resolve: {
     ...config.resolve,

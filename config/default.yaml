@@ -1,0 +1,39 @@
+# ELI5 Shorts Engine - default configuration (committed, no credentials).
+# Override locally in config/local.yaml (gitignored) or via ELI5_* environment variables.
+# A fresh clone runs end to end with these all-fake providers (FND-01).
+
+channel:
+  # D-01: placeholder. Choose the final channel name before creating any platform accounts.
+  name: ELI5 Channel (placeholder)
+
+paths:
+  # Relative to the repo root (resolved by loadConfig, never against the cwd).
+  runsDir: runs
+  seedsFile: seeds/seeds.json
+  promptsDir: config/prompts
+
+topics:
+  provider: fake
+
+llm:
+  provider: fake
+  failFactCheck: false
+
+tts:
+  provider: fake
+  msPerWord: 400
+
+render:
+  fps: 30
+  tailMs: 1200
+  theme:
+    bgFrom: '#0B1026'
+    bgTo: '#3B1E7A'
+    text: '#FFFFFF'
+    accent: '#FFD400'
+    fontFamily: Inter
+  captions:
+    # D-14: 3-5 words on screen at a time.
+    windowMs: 1600
+    minWords: 3
+    maxWords: 5
