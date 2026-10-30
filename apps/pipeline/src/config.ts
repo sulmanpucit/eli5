@@ -11,8 +11,8 @@ export class ConfigError extends Error {
 }
 
 /**
- * Single table of env var → dotted config path. Env wins over config/local.yaml, which wins over
- * config/default.yaml. Later plans add their entries here.
+ * Single table of env var → dotted config path. Env wins over the overlay (config/local.yaml, or the
+ * file named by ELI5_CONFIG_FILE), which wins over config/default.yaml. Later plans add their entries here.
  */
 export const ENV_OVERRIDES: Record<string, string> = {
   ELI5_RUNS_DIR: 'paths.runsDir',
@@ -98,7 +98,7 @@ export function loadConfig({ root, env = process.env }: LoadConfigOptions): AppC
   if (env === process.env) loadDotEnv(root);
 
   let raw = readYaml(path.join(root, 'config', 'default.yaml'));
-  raw = deepMerge(raw, readYaml(path.join(root, 'config', 'local.yaml')));
+  raw = deepMerge(raw, readYaml(overlayPath(root, env)));
   for (const [envName, dotted] of Object.entries(ENV_OVERRIDES)) {
     const v = env[envName];
     if (v !== undefined && v !== '') setByPath(raw, dotted, coerceEnv(dotted, v));
@@ -115,6 +115,20 @@ export function loadConfig({ root, env = process.env }: LoadConfigOptions): AppC
   };
   cfg.db.url = resolveDbUrl(root, cfg.db.url);
   return cfg;
+}
+
+/**
+ * The overlay merged on top of config/default.yaml. ELI5_CONFIG_FILE (absolute, or relative to the
+ * repo root) replaces config/local.yaml; it is how a Docker real run gets the host's overlay, since
+ * config/local.yaml is excluded from the image. A missing ELI5_CONFIG_FILE is an error, never a
+ * silent fall-back to the fake defaults.
+ */
+export function overlayPath(root: string, env: Readonly<Record<string, string | undefined>>): string {
+  const override = env.ELI5_CONFIG_FILE;
+  if (override === undefined || override === '') return path.join(root, 'config', 'local.yaml');
+  const file = path.resolve(root, override);
+  if (!existsSync(file)) throw new ConfigError('ELI5_CONFIG_FILE points at a file that does not exist');
+  return file;
 }
 
 /** A relative `file:` URL is resolved against the repo root (never the cwd). Other URLs pass through. */

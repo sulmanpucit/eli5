@@ -1,0 +1,180 @@
+#!/usr/bin/env bash
+# Docker smoke test for the ELI5 pipeline image (FND-07).
+#
+#   bash scripts/docker-smoke.sh              fake mode: build, run with fake adapters, check the MP4
+#   bash scripts/docker-smoke.sh --dry-run    same, but `run --dry-run` (never publishes)
+#   bash scripts/docker-smoke.sh --fresh      drop the runs/data volumes first (no resume of old jobs)
+#   ENV_FILE=.env bash scripts/docker-smoke.sh
+#                                             real mode: copies config/local.yaml into a named volume,
+#                                             passes ELI5_CONFIG_FILE + --env-file, and fails on any
+#                                             fake provider or fake_ upload id
+#   PLATFORM=linux/amd64 bash scripts/docker-smoke.sh
+#                                             CI parity build (slow under emulation on Apple Silicon)
+#
+# Named volumes only: Docker Desktop denies bind mounts of /Applications/MAMP/htdocs (RESEARCH
+# Pitfall 7), so files move in and out with `docker cp` through a short-lived helper container.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+IMAGE="${IMAGE:-eli5:dev}"
+RUNS_VOL=eli5-smoke-runs
+DATA_VOL=eli5-smoke-data
+CONFIG_VOL=eli5-smoke-config
+OUT_DIR=.smoke
+
+DRY_RUN=0
+FRESH=0
+for arg in "$@"; do
+  case "$arg" in
+    --dry-run) DRY_RUN=1 ;;
+    --fresh) FRESH=1 ;;
+    *) echo "docker-smoke: unknown argument '$arg'" >&2; exit 64 ;;
+  esac
+done
+
+REAL=0
+if [ -n "${ENV_FILE:-}" ]; then
+  REAL=1
+  if [ ! -f "$ENV_FILE" ]; then
+    echo "docker-smoke: ENV_FILE='$ENV_FILE' does not exist (real mode needs an env file with the secrets)" >&2
+    exit 1
+  fi
+  if [ ! -f config/local.yaml ]; then
+    echo "docker-smoke: real mode (ENV_FILE set) needs config/local.yaml; copy config/real.example.yaml to it first" >&2
+    exit 1
+  fi
+fi
+
+HELPER=""
+cleanup() {
+  if [ -n "$HELPER" ]; then docker rm -f "$HELPER" >/dev/null 2>&1 || true; fi
+}
+trap cleanup EXIT
+
+start_helper() { # $1 = extra -v args
+  HELPER="eli5-smoke-helper-$$-$RANDOM"
+  # shellcheck disable=SC2086
+  docker run -d --name "$HELPER" $1 --entrypoint sleep "$IMAGE" infinity >/dev/null
+}
+stop_helper() {
+  docker rm -f "$HELPER" >/dev/null
+  HELPER=""
+}
+
+# JSON helper: runs node from the image so the host needs nothing but Docker.
+json() { # $1 = JS expression over `j` (parsed stdin); prints the result
+  docker run --rm -i --entrypoint node "$IMAGE" -e '
+    let s = ""; process.stdin.on("data", (d) => (s += d)).on("end", () => {
+      const j = JSON.parse(s); const r = ('"$1"');
+      process.stdout.write(typeof r === "string" ? r : JSON.stringify(r));
+    });'
+}
+
+# 1. Build ---------------------------------------------------------------------------------------
+BUILD_ARGS=(-t "$IMAGE")
+if [ -n "${PLATFORM:-}" ]; then BUILD_ARGS+=(--platform "$PLATFORM"); fi
+echo "docker-smoke: building $IMAGE ${PLATFORM:+($PLATFORM)}" >&2
+BUILD_START=$(date +%s)
+docker build "${BUILD_ARGS[@]}" . >&2
+BUILD_S=$(( $(date +%s) - BUILD_START ))
+IMAGE_SIZE=$(docker image inspect "$IMAGE" --format '{{.Size}}')
+
+if [ "$FRESH" = 1 ]; then
+  docker volume rm -f "$RUNS_VOL" "$DATA_VOL" >/dev/null
+fi
+
+# 2. Real mode: ship config/local.yaml into a named volume ------------------------------------------
+RUN_ARGS=(--rm -v "$RUNS_VOL:/app/runs" -v "$DATA_VOL:/app/.data")
+if [ -n "${PLATFORM:-}" ]; then RUN_ARGS+=(--platform "$PLATFORM"); fi
+if [ "$REAL" = 1 ]; then
+  start_helper "-v $CONFIG_VOL:/app/config-local"
+  docker cp config/local.yaml "$HELPER:/app/config-local/local.yaml"
+  stop_helper
+  RUN_ARGS+=(--env-file "$ENV_FILE" -v "$CONFIG_VOL:/app/config-local:ro" -e ELI5_CONFIG_FILE=/app/config-local/local.yaml)
+fi
+
+# 3. Run -----------------------------------------------------------------------------------------
+RUN_CMD=(run)
+if [ "$DRY_RUN" = 1 ]; then RUN_CMD+=(--dry-run); fi
+mkdir -p "$OUT_DIR"
+STDERR_LOG="$OUT_DIR/last-run.stderr.log"
+echo "docker-smoke: running '${RUN_CMD[*]}' (mode: $([ "$REAL" = 1 ] && echo real || echo fake))" >&2
+set +e
+STDOUT=$(docker run "${RUN_ARGS[@]}" "$IMAGE" "${RUN_CMD[@]}" 2>"$STDERR_LOG")
+RC=$?
+set -e
+cat "$STDERR_LOG" >&2
+if [ "$RC" -ne 0 ]; then
+  echo "docker-smoke: container exited with $RC" >&2
+  exit "$RC"
+fi
+SUMMARY=$(printf '%s\n' "$STDOUT" | tail -n 1)
+
+OUTCOME=$(printf '%s' "$SUMMARY" | json 'j.outcome')
+JOB_ID=$(printf '%s' "$SUMMARY" | json 'j.jobId')
+VIDEO_PATH=$(printf '%s' "$SUMMARY" | json 'j.videoPath ?? ""')
+BUNDLE_MS=$(printf '%s' "$SUMMARY" | json 'String(j.timings?.bundleMs ?? "n/a")')
+RENDER_MS=$(printf '%s' "$SUMMARY" | json 'String(j.timings?.renderMs ?? "n/a")')
+if [ -z "$VIDEO_PATH" ]; then
+  echo "docker-smoke: run finished with outcome '$OUTCOME' and no videoPath" >&2
+  exit 1
+fi
+
+# 4. Real-mode guards (T-01-38): never report success for a run that silently used fakes ----------
+if [ "$REAL" = 1 ]; then
+  EXPECTED=published
+  if [ "$DRY_RUN" = 1 ]; then EXPECTED=dry_run_complete; fi
+  if [ "$OUTCOME" != "$EXPECTED" ]; then
+    echo "docker-smoke: real mode expected outcome '$EXPECTED', got '$OUTCOME'" >&2
+    exit 1
+  fi
+  FAKE_IDS=$(printf '%s' "$SUMMARY" | json '(j.uploads ?? []).filter((u) => String(u.remoteId ?? "").startsWith("fake_")).length')
+  if [ "$FAKE_IDS" != "0" ]; then
+    echo "docker-smoke: real mode produced $FAKE_IDS upload(s) with a fake_ remoteId" >&2
+    exit 1
+  fi
+  STARTUP=$(grep -m1 '"eli5 run starting"' "$STDERR_LOG" || true)
+  if [ -z "$STARTUP" ]; then
+    echo "docker-smoke: startup log line with effective providers not found" >&2
+    exit 1
+  fi
+  FAKES=$(printf '%s' "$STARTUP" | json '["llm","tts","publisher.youtube"].filter((k) => j.providers?.[k] === "fake").join(",")')
+  if [ -n "$FAKES" ]; then
+    echo "docker-smoke: real mode is using fake provider(s): $FAKES" >&2
+    exit 1
+  fi
+fi
+
+# 5. Extract + probe -----------------------------------------------------------------------------
+start_helper "-v $RUNS_VOL:/app/runs"
+PROBE=$(docker exec "$HELPER" ffprobe -v error -show_entries stream=codec_type,codec_name,width,height -of json "$VIDEO_PATH")
+docker cp "$HELPER:$VIDEO_PATH" "$OUT_DIR/$JOB_ID.mp4" >/dev/null
+stop_helper
+
+CHECK=$(printf '%s' "$PROBE" | json '(() => {
+  const v = j.streams.find((s) => s.codec_type === "video");
+  const a = j.streams.find((s) => s.codec_type === "audio");
+  const errs = [];
+  if (!v) errs.push("no video stream");
+  else {
+    if (v.width !== 1080 || v.height !== 1920) errs.push(`size ${v.width}x${v.height}`);
+    if (v.codec_name !== "h264") errs.push(`video codec ${v.codec_name}`);
+  }
+  if (!a) errs.push("no audio stream");
+  else if (a.codec_name !== "aac") errs.push(`audio codec ${a.codec_name}`);
+  return errs.join("; ");
+})()')
+if [ -n "$CHECK" ]; then
+  echo "docker-smoke: MP4 check failed: $CHECK" >&2
+  exit 1
+fi
+
+SIZE_MB=$(( IMAGE_SIZE / 1024 / 1024 ))
+if [ "$REAL" = 1 ]; then
+  REMOTE=$(printf '%s' "$SUMMARY" | json '(j.uploads ?? []).map((u) => `${u.platform}:${u.remoteId}`).join(",") || "none (dry run)"')
+  echo "DOCKER REAL OK outcome=$OUTCOME remoteId=$REMOTE bundleMs=$BUNDLE_MS renderMs=$RENDER_MS"
+else
+  echo "DOCKER SMOKE OK outcome=$OUTCOME video=$OUT_DIR/$JOB_ID.mp4 1080x1920 h264+aac"
+fi
+echo "bundleMs=$BUNDLE_MS renderMs=$RENDER_MS buildS=$BUILD_S imageMB=$SIZE_MB"

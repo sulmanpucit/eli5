@@ -1,0 +1,13 @@
+# T-01-27: nothing secret or bulky enters the build context.
+**/node_modules
+runs/
+.data/
+.env
+.env.*
+!.env.example
+config/local.yaml
+.git
+.smoke/
+.planning/
+**/.DS_Store
+*.tmp
