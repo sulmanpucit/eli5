@@ -10,7 +10,9 @@ import { findRepoRoot } from './repo-root.js';
 const USAGE = `Usage: pnpm eli5 <command> [options]
 
 Commands:
-  run [--topic "<question>"]   Produce one video (fake adapters by default)
+  run [--topic "<question>"] [--job <id>]
+                               Produce one video (fake adapters by default). Resumes the
+                               latest unfinished job, or the job given by --job.
   db migrate                   Apply pending database migrations and exit
 `;
 
@@ -28,7 +30,7 @@ async function main(argv: string[]): Promise<number> {
     args: argv,
     allowPositionals: true,
     strict: true,
-    options: { topic: { type: 'string' }, help: { type: 'boolean', short: 'h' } },
+    options: { topic: { type: 'string' }, job: { type: 'string' }, help: { type: 'boolean', short: 'h' } },
   });
   const [command, sub] = positionals;
   const isRun = command === 'run' && sub === undefined;
@@ -62,7 +64,7 @@ async function main(argv: string[]): Promise<number> {
   const deps = await buildContainer({ config, logger, env: process.env });
   let summary;
   try {
-    summary = await runPipeline(deps, { topicOverride: values.topic ?? null });
+    summary = await runPipeline(deps, { topicOverride: values.topic ?? null, jobId: values.job ?? null });
   } finally {
     deps.closeDb();
   }

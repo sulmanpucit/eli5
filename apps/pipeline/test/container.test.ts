@@ -153,7 +153,7 @@ describe('runPipeline', () => {
   });
 
   it(
-    'writes script/factcheck/props JSON and sets durationMs = last caption endMs + tailMs',
+    'writes checkpointed stage artifacts and sets durationMs = last caption endMs + tailMs',
     async () => {
       const t = await makeTestDeps({ tmp });
       const { deps } = t;
@@ -170,7 +170,7 @@ describe('runPipeline', () => {
       expect(summary.videoPath).toBe(path.join(jobDir, 'video.mp4'));
       expect(existsSync(summary.videoPath!)).toBe(true);
 
-      for (const f of ['script.json', 'factcheck.json', 'props.json']) expect(existsSync(path.join(jobDir, f))).toBe(true);
+      for (const f of ['topic.t1.json', 'script.t1.json', 'factcheck.t1.json', 'tts.json', 'props.json', 'render.json']) expect(existsSync(path.join(jobDir, f))).toBe(true);
       const props = RenderPropsSchema.parse(JSON.parse(await readFile(path.join(jobDir, 'props.json'), 'utf8')));
       expect(props.hook).toBe('Why do cats purr?');
       expect(props.durationMs).toBe(props.captions.at(-1)!.endMs + config.render.tailMs);
