@@ -1,0 +1,37 @@
+# ELI5 Shorts Engine - real-provider overlay (committed, NO secrets).
+#
+#   cp config/real.example.yaml config/local.yaml      # host runs (config/local.yaml is gitignored)
+#   ELI5_CONFIG_FILE=config/real.example.yaml           # or point at it directly
+#
+# Merged on top of config/default.yaml. Secrets come only from the environment (.env / --env-file /
+# GitHub Actions secrets), see .env.example and docs/SETUP.md.
+
+channel:
+  # D-01: the final channel name, identical on the Google consent screen, YouTube, TikTok and Meta.
+  name: ELI5 Channel (placeholder)
+
+topics:
+  provider: seed-file
+
+llm:
+  # Needs ANTHROPIC_API_KEY. Haiku writes, Sonnet fact-checks (no sampling params exist on purpose).
+  provider: anthropic
+  writerModel: claude-haiku-5-5
+  verifierModel: claude-sonnet-5-5
+
+tts:
+  # Free neural voice (unofficial endpoint). If it breaks, set provider: fake to keep runs going.
+  provider: edge
+  voice: en-US-AndrewMultilingualNeural
+
+publisher:
+  youtube:
+    # Needs GOOGLE_OAUTH_CLIENT_ID/SECRET, TOKEN_ENC_KEY and a token from `pnpm eli5 oauth youtube`.
+    provider: youtube
+    # D-15: private until the operator decides otherwise (ELI5_YOUTUBE_PRIVACY overrides per run).
+    privacy: private
+    # D-19: AI-content disclosure sent on every upload; flip to false if you decide it does not apply.
+    containsSyntheticMedia: true
+
+pipeline:
+  dryRun: false

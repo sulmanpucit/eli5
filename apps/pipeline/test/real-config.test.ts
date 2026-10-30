@@ -1,0 +1,101 @@
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { parse as parseYaml } from 'yaml';
+import { AppConfigSchema } from '@eli5/core';
+import { ConfigError, deepMerge, loadConfig } from '../src/config.js';
+
+const repoRoot = fileURLToPath(new URL('../../../', import.meta.url)).replace(/\/$/, '');
+const readYaml = (rel: string): Record<string, unknown> =>
+  parseYaml(readFileSync(path.join(repoRoot, rel), 'utf8')) as Record<string, unknown>;
+
+function expectRealProviders(cfg: ReturnType<typeof AppConfigSchema.parse>): void {
+  expect(cfg.topics.provider).toBe('seed-file');
+  expect(cfg.llm.provider).toBe('anthropic');
+  expect(cfg.tts.provider).toBe('edge');
+  expect(cfg.publisher.youtube.provider).toBe('youtube');
+  if (cfg.llm.provider === 'anthropic') {
+    expect(cfg.llm.writerModel).toBe('claude-haiku-5-5');
+    expect(cfg.llm.verifierModel).toBe('claude-sonnet-5-5');
+  }
+  if (cfg.publisher.youtube.provider === 'youtube') {
+    expect(cfg.publisher.youtube.privacy).toBe('private');
+    expect(cfg.publisher.youtube.containsSyntheticMedia).toBe(true);
+  }
+  expect(cfg.pipeline.dryRun).toBe(false);
+}
+
+describe('config/real.example.yaml', () => {
+  it('merged over config/default.yaml validates with every adapter on its real provider', () => {
+    const merged = deepMerge(readYaml('config/default.yaml'), readYaml('config/real.example.yaml'));
+    expectRealProviders(AppConfigSchema.parse(merged));
+  });
+
+  it('contains no secret-looking values', () => {
+    const text = readFileSync(path.join(repoRoot, 'config/real.example.yaml'), 'utf8');
+    expect(text).not.toMatch(/sk-ant-|apiKey:|secret:|token:/i);
+  });
+});
+
+describe('ELI5_CONFIG_FILE overlay (Docker real mode)', () => {
+  it('loads the named file instead of config/local.yaml', () => {
+    const cfg = loadConfig({ root: repoRoot, env: { ELI5_CONFIG_FILE: 'config/real.example.yaml' } });
+    expectRealProviders(cfg);
+  });
+
+  it('accepts an absolute path, and env overrides still win over it', () => {
+    const cfg = loadConfig({
+      root: repoRoot,
+      env: { ELI5_CONFIG_FILE: path.join(repoRoot, 'config/real.example.yaml'), ELI5_TTS_PROVIDER: 'fake' },
+    });
+    expect(cfg.llm.provider).toBe('anthropic');
+    expect(cfg.tts.provider).toBe('fake');
+  });
+
+  it('throws a ConfigError naming ELI5_CONFIG_FILE when the file is missing', () => {
+    const load = () => loadConfig({ root: repoRoot, env: { ELI5_CONFIG_FILE: 'config/does-not-exist.yaml' } });
+    expect(load).toThrow(ConfigError);
+    expect(load).toThrow(/ELI5_CONFIG_FILE/);
+  });
+});
+
+describe('.env.example', () => {
+  const envExample = readFileSync(path.join(repoRoot, '.env.example'), 'utf8');
+  const listed = new Set(
+    envExample
+      .split('\n')
+      .map((l) => /^([A-Z][A-Z0-9_]*)=/.exec(l)?.[1])
+      .filter((n): n is string => n !== undefined),
+  );
+
+  function sourceFiles(dir: string): string[] {
+    return readdirSync(dir).flatMap((name) => {
+      const p = path.join(dir, name);
+      return statSync(p).isDirectory() ? sourceFiles(p) : p.endsWith('.ts') ? [p] : [];
+    });
+  }
+
+  it('commits names only, never values', () => {
+    expect(envExample).not.toMatch(/^[A-Z_]+=.+/m);
+  });
+
+  it('lists every env var read in apps/pipeline/src', () => {
+    const srcDir = path.join(repoRoot, 'apps/pipeline/src');
+    const used = new Set<string>();
+    for (const file of sourceFiles(srcDir)) {
+      const text = readFileSync(file, 'utf8');
+      for (const m of text.matchAll(/\benv(?:\.([A-Z][A-Z0-9_]+)|\[['"]([A-Z][A-Z0-9_]+)['"]\])/g)) {
+        used.add((m[1] ?? m[2])!);
+      }
+    }
+    // ENV_OVERRIDES keys are read via a loop (env[envName]), so add them explicitly.
+    const configSrc = readFileSync(path.join(srcDir, 'config.ts'), 'utf8');
+    const table = /ENV_OVERRIDES[^{]*\{([\s\S]*?)\};/.exec(configSrc)?.[1] ?? '';
+    for (const m of table.matchAll(/^\s*([A-Z][A-Z0-9_]+):/gm)) used.add(m[1]!);
+
+    expect(used.size).toBeGreaterThan(10);
+    const missing = [...used].filter((n) => !listed.has(n)).sort();
+    expect(missing).toEqual([]);
+  });
+});
