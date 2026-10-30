@@ -185,7 +185,10 @@ describe('YouTube publisher (PUB-01, D-15, D-19)', () => {
         },
       }),
     );
-    const err = await pub.publish({ jobId: 'j1', videoPath, metadata: METADATA }).catch((e: unknown) => e as Error);
+    const err = (await pub.publish({ jobId: 'j1', videoPath, metadata: METADATA }).then(
+      () => new Error('expected publish to fail'),
+      (e: unknown) => e as Error,
+    )) as Error;
     expect(err).toBeInstanceOf(Error);
     expect(err.message).toMatch(/YouTube API error 403/);
     const dump = JSON.stringify({ message: err.message, ...Object.fromEntries(Object.entries(err)) }) + String(err.stack);
