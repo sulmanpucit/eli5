@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: Completed 01-03-PLAN.md
-last_updated: "2026-10-30T00:21:21.417Z"
+stopped_at: Completed 01-04-PLAN.md
+last_updated: "2026-10-30T00:49:02.159Z"
 last_activity: 2026-10-30
 progress:
   total_phases: 6
   completed_phases: 0
   total_plans: 7
-  completed_plans: 3
+  completed_plans: 4
   percent: 0
 ---
 
@@ -26,7 +26,7 @@ See: .planning/PROJECT.md (updated 2026-10-29)
 ## Current Position
 
 Phase: 01 (walking-skeleton-and-long-lead-setup) — EXECUTING
-Plan: 4 of 7
+Plan: 5 of 7
 Status: Ready to execute
 Last activity: 2026-10-30
 
@@ -55,6 +55,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 01 P01 | 10min | 2 tasks | 37 files |
 | Phase 01 P02 | 12 min | 3 tasks | 35 files |
 | Phase 01 P03 | 16 min | 3 tasks | 35 files |
+| Phase 01 P04 | 25 min | 3 tasks | 23 files |
 
 ## Accumulated Context
 
@@ -73,6 +74,8 @@ Recent decisions affecting current work:
 - [Phase 01]: Webpack resolve.extensionAlias maps .js to .ts for @eli5/core in render bundle and Remotion Studio
 - [Phase 01]: Kill switch is read from process.env at call time, checked twice per upload, and any unparseable value means ON
 - [Phase 01]: Non-upload stage errors leave the job running so the next run resumes it; upload failures mark the job failed
+- [Phase 01]: LlmOutputError/TtsError live in @eli5/core; verifier errors are checkpointed as failed checks, writer errors reject the topic
+- [Phase 01]: Default Edge voice en-US-AndrewMultilingualNeural; Anthropic writer claude-haiku-5-5 (low), verifier claude-sonnet-5-5 (high)
 
 ### Pending Todos
 
@@ -93,6 +96,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-10-30T00:21:21.414Z
-Stopped at: Completed 01-03-PLAN.md
+Last session: 2026-10-30T00:49:02.156Z
+Stopped at: Completed 01-04-PLAN.md
 Resume file: None

@@ -21,8 +21,8 @@
 
 - [ ] **CONT-01**: Pipeline picks a new topic from an LLM-generated topic bank plus a committed seed list, never repeating a used topic (exact or near-duplicate)
 - [ ] **CONT-02**: Topics touching medical, legal, financial-advice, political, NSFW or tragedy subjects are rejected before any script is written
-- [ ] **CONT-03**: LLM (`claude-haiku-5-5` by default) writes an original structured script: hook, simple explanation, analogy, diagram-scene cues, closing line
-- [ ] **CONT-04**: A different, stronger model (`claude-sonnet-5-5` by default) fact-checks every claim; scripts below the accuracy/safety threshold are discarded and another topic is tried (bounded retries)
+- [x] **CONT-03**: LLM (`claude-haiku-5-5` by default) writes an original structured script: hook, simple explanation, analogy, diagram-scene cues, closing line
+- [x] **CONT-04**: A different, stronger model (`claude-sonnet-5-5` by default) fact-checks every claim; scripts below the accuracy/safety threshold are discarded and another topic is tried (bounded retries)
 - [ ] **CONT-05**: Pipeline generates per-platform metadata: title, description, hashtags within each platform's limits
 - [ ] **CONT-06**: Scripts vary in structure (hook type, analogy style, scene order) so consecutive videos aren't templated clones
 
@@ -127,8 +127,8 @@
 | FND-07 | Phase 1 | Pending |
 | CONT-01 | Phase 2 | Pending |
 | CONT-02 | Phase 2 | Pending |
-| CONT-03 | Phase 1 | Pending |
-| CONT-04 | Phase 1 | Pending |
+| CONT-03 | Phase 1 | Complete |
+| CONT-04 | Phase 1 | Complete |
 | CONT-05 | Phase 2 | Pending |
 | CONT-06 | Phase 2 | Pending |
 | AUD-01 | Phase 2 | Pending |
