@@ -1,0 +1,68 @@
+import { OAuth2Client } from 'google-auth-library';
+import type { TokenStore } from '@eli5/core';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  YOUTUBE_SCOPES,
+  buildAuthUrl,
+  handleCallback,
+  persistYoutubeTokens,
+  requireGoogleOAuthClient,
+} from '../src/oauth/youtube-helper.js';
+import { MissingRefreshTokenError, OAuthStateError } from '../src/security/errors.js';
+import { ConfigError } from '../src/config.js';
+
+function memoryStore(): TokenStore & { save: ReturnType<typeof vi.fn> } {
+  return { get: vi.fn(async () => null), save: vi.fn(async () => undefined) };
+}
+
+describe('YouTube OAuth helper (SET-02)', () => {
+  it('1: handleCallback returns the code for a matching state and rejects anything else', () => {
+    expect(handleCallback('/?code=4%2Fabc&state=s123', 's123')).toBe('4/abc');
+    expect(() => handleCallback('/?code=abc&state=other', 's123')).toThrow(OAuthStateError);
+    expect(() => handleCallback('/?code=abc', 's123')).toThrow(OAuthStateError);
+    expect(() => handleCallback('/?error=access_denied&state=s123', 's123')).toThrow(/access_denied/);
+    expect(() => handleCallback('/?state=s123', 's123')).toThrow(OAuthStateError);
+  });
+
+  it('2: tokens without a refresh_token throw MissingRefreshTokenError with recovery steps', async () => {
+    const store = memoryStore();
+    const p = persistYoutubeTokens({ tokens: { access_token: 'a' }, channelId: 'UC1', tokenStore: store, scopes: [...YOUTUBE_SCOPES] });
+    await expect(p).rejects.toBeInstanceOf(MissingRefreshTokenError);
+    await expect(p).rejects.toThrow(/myaccount\.google\.com\/permissions/);
+    expect(store.save).not.toHaveBeenCalled();
+  });
+
+  it('3: tokens with a refresh_token are saved under youtube/<channelId>', async () => {
+    const store = memoryStore();
+    const tokens = { access_token: 'a', refresh_token: 'r', expiry_date: 1 };
+    await persistYoutubeTokens({ tokens, channelId: 'UC1', tokenStore: store, scopes: [...YOUTUBE_SCOPES] });
+    expect(store.save).toHaveBeenCalledWith('youtube', 'UC1', tokens, [...YOUTUBE_SCOPES]);
+  });
+
+  it('4: the auth URL is offline + consent + PKCE S256 + state + loopback redirect + exactly two scopes', async () => {
+    const oauth = new OAuth2Client({ clientId: 'dummy.apps.googleusercontent.com', clientSecret: 'dummy', redirectUri: 'http://127.0.0.1:54321' });
+    const { codeChallenge } = await oauth.generateCodeVerifierAsync();
+    const url = new URL(buildAuthUrl(oauth, { state: 'st-1', codeChallenge: codeChallenge! }));
+    const q = url.searchParams;
+    expect(q.get('access_type')).toBe('offline');
+    expect(q.get('prompt')).toBe('consent');
+    expect(q.get('code_challenge_method')).toBe('S256');
+    expect(q.get('code_challenge')).toBe(codeChallenge);
+    expect(q.get('state')).toBe('st-1');
+    expect(q.get('redirect_uri')?.startsWith('http://127.0.0.1:')).toBe(true);
+    expect(q.get('scope')?.split(' ').sort()).toEqual([
+      'https://www.googleapis.com/auth/youtube.readonly',
+      'https://www.googleapis.com/auth/youtube.upload',
+    ]);
+  });
+
+  it('requireGoogleOAuthClient names the missing variable only', () => {
+    expect(() => requireGoogleOAuthClient({ GOOGLE_OAUTH_CLIENT_SECRET: 'x' })).toThrow(ConfigError);
+    expect(() => requireGoogleOAuthClient({ GOOGLE_OAUTH_CLIENT_SECRET: 'x' })).toThrow(/GOOGLE_OAUTH_CLIENT_ID/);
+    expect(() => requireGoogleOAuthClient({ GOOGLE_OAUTH_CLIENT_ID: 'x' })).toThrow(/GOOGLE_OAUTH_CLIENT_SECRET/);
+    expect(requireGoogleOAuthClient({ GOOGLE_OAUTH_CLIENT_ID: 'i', GOOGLE_OAUTH_CLIENT_SECRET: 's' })).toEqual({
+      clientId: 'i',
+      clientSecret: 's',
+    });
+  });
+});
