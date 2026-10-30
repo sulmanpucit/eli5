@@ -6,6 +6,21 @@ export const FakeLlmConfigSchema = z.object({
   failFactCheck: z.boolean().default(false),
 });
 
-/** LLM config. Later plans add the anthropic variant to this union. */
-export const LlmConfigSchema = z.discriminatedUnion('provider', [FakeLlmConfigSchema]);
+export const LlmEffortSchema = z.enum(['low', 'medium', 'high']);
+
+/**
+ * CONT-03 / CONT-04: Haiku writes, a stronger Sonnet verifies. Model ids are config values, never
+ * hard-coded in the adapter. No sampling parameters exist here on purpose (API 2026-10-21 rejects them).
+ */
+export const AnthropicLlmConfigSchema = z.object({
+  provider: z.literal('anthropic'),
+  writerModel: z.string().min(1).default('claude-haiku-5-5'),
+  verifierModel: z.string().min(1).default('claude-sonnet-5-5'),
+  writerEffort: LlmEffortSchema.default('low'),
+  verifierEffort: LlmEffortSchema.default('high'),
+  maxTokens: z.number().int().min(1024).default(8000),
+});
+
+/** LLM config: fake (default, offline) or anthropic. */
+export const LlmConfigSchema = z.discriminatedUnion('provider', [FakeLlmConfigSchema, AnthropicLlmConfigSchema]);
 export type LlmConfig = z.infer<typeof LlmConfigSchema>;

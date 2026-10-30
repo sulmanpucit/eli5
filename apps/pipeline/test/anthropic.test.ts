@@ -25,7 +25,7 @@ interface Captured {
 
 /** fetch mock: answers every request with `response` and records the parsed request body. */
 function mockFetch(response: Record<string, unknown>, captured: Captured[]): typeof fetch {
-  return (async (input: RequestInfo | URL, init?: RequestInit) => {
+  return (async (input: string | URL | Request, init?: RequestInit) => {
     captured.push({ url: String(input instanceof Request ? input.url : input), body: JSON.parse(String(init?.body)) });
     return new Response(JSON.stringify(response), {
       status: 200,
