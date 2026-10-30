@@ -1,0 +1,22 @@
+{
+  "kind": "youtube#video",
+  "etag": "fixture-etag",
+  "id": "dQw4w9WgXcQ",
+  "snippet": {
+    "publishedAt": "2026-10-30T06:00:00Z",
+    "channelId": "UC_fixture_channel",
+    "title": "Why is the sky blue? #Shorts",
+    "description": "A five-year-old's guide to sunlight and air.",
+    "categoryId": "27",
+    "tags": ["eli5", "science"]
+  },
+  "status": {
+    "uploadStatus": "uploaded",
+    "privacyStatus": "private",
+    "license": "youtube",
+    "embeddable": true,
+    "publicStatsViewable": true,
+    "selfDeclaredMadeForKids": false,
+    "containsSyntheticMedia": true
+  }
+}
