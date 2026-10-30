@@ -13,7 +13,7 @@
 - [x] **FND-02**: Every external service (topic source, LLM, TTS, stock media, music, uploaders, notifier) sits behind an interface and the implementation is chosen in config
 - [x] **FND-03**: Each pipeline stage checkpoints its output so a failed run can resume from the last completed stage without redoing paid steps
 - [x] **FND-04**: Pipeline state (topics, jobs, per-platform post status, metadata log) lives in Turso (libSQL), with a local `file:` DB for dev/tests
-- [ ] **FND-05**: OAuth tokens are stored AES-GCM-encrypted in the state DB and refreshed or rotated automatically
+- [x] **FND-05**: OAuth tokens are stored AES-GCM-encrypted in the state DB and refreshed or rotated automatically
 - [x] **FND-06**: Operator can switch on dry-run mode (everything except upload) and a kill switch (halts all publishing) with one config/secret flip
 - [ ] **FND-07**: Pipeline runs in a Docker image (Node 24, Chrome Headless Shell, fonts) that works the same locally, in GitHub Actions and on a VPS
 
@@ -45,7 +45,7 @@
 
 ### Publishing (PUB)
 
-- [ ] **PUB-01**: Video uploads to YouTube Shorts via YouTube Data API v3 with `selfDeclaredMadeForKids=false` and configured visibility
+- [x] **PUB-01**: Video uploads to YouTube Shorts via YouTube Data API v3 with `selfDeclaredMadeForKids=false` and configured visibility
 - [ ] **PUB-02**: Video uploads to TikTok via Content Posting API (FILE_UPLOAD), respecting `creator_info` constraints; works in SELF_ONLY mode before audit and public after
 - [ ] **PUB-03**: Video uploads to Instagram Reels via Meta Graph API resumable upload
 - [ ] **PUB-04**: Video uploads to Facebook Page Reels via the Reels publishing API
@@ -73,7 +73,7 @@
 ### Setup (SET)
 
 - [ ] **SET-01**: Step-by-step setup guide covers creating accounts/dev apps: Google Cloud OAuth app set to "In production", TikTok developer app + scopes + sandbox (audit submission deferred to Phase 6 with SET-03), Meta app (FB Page + IG Business) connected to own accounts + token test (app review not required for own accounts), Turso, Telegram/Discord bot, GitHub secrets
-- [ ] **SET-02**: A one-time local OAuth helper CLI lets the operator authorize each platform and stores encrypted tokens in the DB
+- [x] **SET-02**: A one-time local OAuth helper CLI lets the operator authorize each platform and stores encrypted tokens in the DB
 - [ ] **SET-03**: Minimal hosted consent/privacy page that meets TikTok audit UX requirements (privacy level choice, content disclosure)
 
 ## v2 Requirements
@@ -122,7 +122,7 @@
 | FND-02 | Phase 1 | Complete |
 | FND-03 | Phase 1 | Complete |
 | FND-04 | Phase 1 | Complete |
-| FND-05 | Phase 1 | Pending |
+| FND-05 | Phase 1 | Complete |
 | FND-06 | Phase 1 | Complete |
 | FND-07 | Phase 1 | Pending |
 | CONT-01 | Phase 2 | Pending |
@@ -142,7 +142,7 @@
 | VID-04 | Phase 3 | Pending |
 | VID-05 | Phase 3 | Pending |
 | VID-06 | Phase 3 | Pending |
-| PUB-01 | Phase 1 | Pending |
+| PUB-01 | Phase 1 | Complete |
 | PUB-02 | Phase 6 | Pending |
 | PUB-03 | Phase 6 | Pending |
 | PUB-04 | Phase 6 | Pending |
@@ -161,7 +161,7 @@
 | MON-02 | Phase 5 | Pending |
 | MON-03 | Phase 5 | Pending |
 | SET-01 | Phase 1 | Pending |
-| SET-02 | Phase 1 | Pending |
+| SET-02 | Phase 1 | Complete |
 | SET-03 | Phase 6 | Pending |
 
 **Coverage:**

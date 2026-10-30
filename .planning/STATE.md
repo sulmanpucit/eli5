@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: Completed 01-04-PLAN.md
-last_updated: "2026-10-30T00:49:02.159Z"
+stopped_at: Completed 01-05-PLAN.md
+last_updated: "2026-10-30T00:56:42.127Z"
 last_activity: 2026-10-30
 progress:
   total_phases: 6
   completed_phases: 0
   total_plans: 7
-  completed_plans: 4
+  completed_plans: 5
   percent: 0
 ---
 
@@ -26,7 +26,7 @@ See: .planning/PROJECT.md (updated 2026-10-29)
 ## Current Position
 
 Phase: 01 (walking-skeleton-and-long-lead-setup) — EXECUTING
-Plan: 5 of 7
+Plan: 6 of 7
 Status: Ready to execute
 Last activity: 2026-10-30
 
@@ -56,6 +56,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase 01 P02 | 12 min | 3 tasks | 35 files |
 | Phase 01 P03 | 16 min | 3 tasks | 35 files |
 | Phase 01 P04 | 25 min | 3 tasks | 23 files |
+| Phase 01 P05 | 8 min | 3 tasks | 14 files |
 
 ## Accumulated Context
 
@@ -76,6 +77,8 @@ Recent decisions affecting current work:
 - [Phase 01]: Non-upload stage errors leave the job running so the next run resumes it; upload failures mark the job failed
 - [Phase 01]: LlmOutputError/TtsError live in @eli5/core; verifier errors are checkpointed as failed checks, writer errors reject the topic
 - [Phase 01]: Default Edge voice en-US-AndrewMultilingualNeural; Anthropic writer claude-haiku-5-5 (low), verifier claude-sonnet-5-5 (high)
+- [Phase 01]: Plan 01-05: YouTube title trimmed to 92 chars so ' #Shorts' always survives the 100-char limit
+- [Phase 01]: Plan 01-05: privacy mismatch on read-back is a warn, not a failure (video already exists)
 
 ### Pending Todos
 
@@ -96,6 +99,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-10-30T00:49:02.156Z
-Stopped at: Completed 01-04-PLAN.md
+Last session: 2026-10-30T00:56:42.123Z
+Stopped at: Completed 01-05-PLAN.md
 Resume file: None
