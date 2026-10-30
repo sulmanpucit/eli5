@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: Phase 1 context gathered
-last_updated: "2026-10-29T23:52:44.292Z"
-last_activity: 2026-10-29
+stopped_at: Completed 01-02-PLAN.md
+last_updated: "2026-10-30T00:06:20.099Z"
+last_activity: 2026-10-30
 progress:
   total_phases: 6
   completed_phases: 0
   total_plans: 7
-  completed_plans: 1
+  completed_plans: 2
   percent: 0
 ---
 
@@ -26,9 +26,9 @@ See: .planning/PROJECT.md (updated 2026-10-29)
 ## Current Position
 
 Phase: 01 (walking-skeleton-and-long-lead-setup) — EXECUTING
-Plan: 2 of 7
+Plan: 3 of 7
 Status: Ready to execute
-Last activity: 2026-10-29
+Last activity: 2026-10-30
 
 Progress: [░░░░░░░░░░] 0%
 
@@ -53,6 +53,7 @@ Progress: [░░░░░░░░░░] 0%
 
 *Updated after each plan completion*
 | Phase 01 P01 | 10min | 2 tasks | 37 files |
+| Phase 01 P02 | 12 min | 3 tasks | 35 files |
 
 ## Accumulated Context
 
@@ -67,6 +68,8 @@ Recent decisions affecting current work:
 - [Phase 01]: msedge-tts install script denied via allowBuilds; only esbuild runs install scripts
 - [Phase 01]: RenderProps.audioFile schema rejects URLs, absolute paths and '..' (T-01-03)
 - [Phase 01]: AppConfig nested defaults use zod 4 .prefault() so sub-schema defaults apply from {}
+- [Phase 01]: Root eli5 script runs tsx apps/pipeline/src/cli.ts directly (pnpm --filter exec collapsed exit codes to 1)
+- [Phase 01]: Webpack resolve.extensionAlias maps .js to .ts for @eli5/core in render bundle and Remotion Studio
 
 ### Pending Todos
 
@@ -87,6 +90,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-10-29T23:52:31.496Z
-Stopped at: Phase 1 context gathered
+Last session: 2026-10-30T00:06:20.096Z
+Stopped at: Completed 01-02-PLAN.md
 Resume file: None

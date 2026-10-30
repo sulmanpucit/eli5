@@ -9,7 +9,7 @@
 
 ### Foundation (FND)
 
-- [ ] **FND-01**: Operator can run the full pipeline locally with one CLI command (`pnpm eli5 run`; `pnpm pipeline` is a reserved pnpm 11+ command) using fake adapters and no API keys
+- [x] **FND-01**: Operator can run the full pipeline locally with one CLI command (`pnpm eli5 run`; `pnpm pipeline` is a reserved pnpm 11+ command) using fake adapters and no API keys
 - [x] **FND-02**: Every external service (topic source, LLM, TTS, stock media, music, uploaders, notifier) sits behind an interface and the implementation is chosen in config
 - [ ] **FND-03**: Each pipeline stage checkpoints its output so a failed run can resume from the last completed stage without redoing paid steps
 - [ ] **FND-04**: Pipeline state (topics, jobs, per-platform post status, metadata log) lives in Turso (libSQL), with a local `file:` DB for dev/tests
@@ -118,7 +118,7 @@
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| FND-01 | Phase 1 | Pending |
+| FND-01 | Phase 1 | Complete |
 | FND-02 | Phase 1 | Complete |
 | FND-03 | Phase 1 | Pending |
 | FND-04 | Phase 1 | Pending |
