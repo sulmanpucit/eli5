@@ -98,7 +98,10 @@ export function loadConfig({ root, env = process.env }: LoadConfigOptions): AppC
   if (env === process.env) loadDotEnv(root);
 
   let raw = readYaml(path.join(root, 'config', 'default.yaml'));
-  raw = deepMerge(raw, readYaml(overlayPath(root, env)));
+  // An explicit env (tests) skips the implicit config/local.yaml, so a developer's real-mode overlay
+  // never leaks into hermetic runs. An explicit ELI5_CONFIG_FILE still applies.
+  const useOverlay = env === process.env || (env.ELI5_CONFIG_FILE ?? '') !== '';
+  if (useOverlay) raw = deepMerge(raw, readYaml(overlayPath(root, env)));
   for (const [envName, dotted] of Object.entries(ENV_OVERRIDES)) {
     const v = env[envName];
     if (v !== undefined && v !== '') setByPath(raw, dotted, coerceEnv(dotted, v));

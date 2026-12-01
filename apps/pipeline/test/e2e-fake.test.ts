@@ -49,16 +49,13 @@ describe('e2e: pnpm eli5 run with fakes', () => {
         ELI5_RUNS_DIR: path.join(tmp, 'runs'),
         DATABASE_URL: `file:${path.join(tmp, 'state.db')}`,
       };
-      // No real keys: strip anything that could select a real provider.
-      for (const k of [
-        'ANTHROPIC_API_KEY',
-        'TURSO_DATABASE_URL',
-        'TURSO_AUTH_TOKEN',
-        'ELI5_CONFIG_FILE',
-        'ELI5_DRY_RUN',
-        'ELI5_KILL_SWITCH',
-      ])
-        delete env[k];
+      // No real keys or real-mode overlay. Blank (not delete) the secrets: the CLI loads .env into any
+      // variable that is still undefined, and an empty value is ignored by the env overrides. The
+      // overlay points at default.yaml so a developer's config/local.yaml is never merged in.
+      for (const k of ['ANTHROPIC_API_KEY', 'TURSO_DATABASE_URL', 'TURSO_AUTH_TOKEN', 'GOOGLE_OAUTH_CLIENT_ID', 'GOOGLE_OAUTH_CLIENT_SECRET'])
+        env[k] = '';
+      for (const k of ['ELI5_DRY_RUN', 'ELI5_KILL_SWITCH']) delete env[k];
+      env.ELI5_CONFIG_FILE = 'config/default.yaml';
 
       const res = await runCli(['run'], env);
       expect(res.code, `stderr:\n${res.stderr.slice(-4000)}`).toBe(0);

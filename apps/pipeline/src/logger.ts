@@ -15,8 +15,9 @@ export const REDACT_PATHS = [
   'authorization',
 ];
 
-/** Structured JSON logs to stderr, so stdout stays reserved for the RunSummary line. */
-export function createLogger(level: string = process.env.ELI5_LOG_LEVEL ?? 'info'): Logger {
+/** Structured JSON logs to stderr, so stdout stays reserved for the RunSummary line.
+ *  `||` (not `??`): .env.example ships `ELI5_LOG_LEVEL=` empty, and pino rejects an empty level. */
+export function createLogger(level: string = process.env.ELI5_LOG_LEVEL || 'info'): Logger {
   return pino(
     {
       level,

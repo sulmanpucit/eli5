@@ -99,3 +99,24 @@ describe('.env.example', () => {
     expect(missing).toEqual([]);
   });
 });
+
+describe('hermetic config for tests (explicit env)', () => {
+  it('ignores an implicit config/local.yaml when an explicit env is passed', async () => {
+    const { mkdtemp, mkdir, copyFile, rm } = await import('node:fs/promises');
+    const os = await import('node:os');
+    const root = await mkdtemp(path.join(os.tmpdir(), 'eli5-cfg-'));
+    try {
+      await mkdir(path.join(root, 'config'));
+      await copyFile(path.join(repoRoot, 'config/default.yaml'), path.join(root, 'config/default.yaml'));
+      await copyFile(path.join(repoRoot, 'config/real.example.yaml'), path.join(root, 'config/local.yaml'));
+      const cfg = loadConfig({ root, env: {} });
+      expect(cfg.llm.provider).toBe('fake');
+      expect(cfg.publisher.youtube.provider).toBe('fake');
+      // An explicit ELI5_CONFIG_FILE still applies.
+      const real = loadConfig({ root, env: { ELI5_CONFIG_FILE: 'config/local.yaml', ANTHROPIC_API_KEY: 'x' } });
+      expect(real.publisher.youtube.provider).toBe('youtube');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});
