@@ -93,8 +93,9 @@ None yet.
 ### Blockers/Concerns
 
 - [Phase 6]: Blocked by the TikTok app audit and Meta app review. Both must be submitted during Phase 1.
-- [Phase 1]: YouTube docs conflict on whether uploads from unverified apps are forced private. Test with an early unlisted upload.
-- [Phase 2]: Edge-TTS may be blocked from GitHub runner IPs. The Azure F0 fallback covers this.
+- [Phase 1 -> Phase 4]: Unverified-app privacy still open. Two live uploads requested private and YouTube read back privacyStatus=private, madeForKids=false (vzQbme4Ox7I host, 88PdeGxipSc Docker). The unlisted test was deferred by the owner (2026-12-01) until the new visuals ship; run `ELI5_YOUTUBE_PRIVACY=unlisted pnpm eli5 run` before Phase 4 public publishing. The two private test videos may be deleted in Studio.
+- [Phase 2]: Edge-TTS is flaky, not just possibly blocked: 2 of 4 real-provider runs on 2026-12-01 failed with "Stream closed before the synthesis completed (no turn.end)" (host e2e leak run and the first Docker run); the resumed run succeeded. The Azure F0 fallback (TTS chain) is required before unattended daily runs.
+- [Phase 3]: Render cost. 2026-12-01 real runs: host macOS 12-core rendered 79.6 s (2,388 frames) in 63 s; Docker (native arm64, 8 CPUs, no GPU) rendered 64.7 s (1,941 frames) in 318 s plus 33 s bundle, about 6 fps for the plain gradient look. Linux headless Chrome without a GPU is about 5x slower; a 2-vCPU Actions runner will be slower still and animated scenes heavier. Benchmark with `--cpus=2` and apply the perf rules in .planning/research/video-quality/architecture.md (jpeg frames, no text-shadow/filters, concurrency) before committing to GitHub Actions.
 - [Phase 6]: TikTok Creator Rewards eligibility for AI-voiced content is unverified. Hold `is_aigc` until checked.
 
 ## Deferred Items
