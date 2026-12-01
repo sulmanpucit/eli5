@@ -102,7 +102,10 @@ None yet.
 
 | Category | Item | Status | Deferred At |
 |----------|------|--------|-------------|
-| *(none)* | | | |
+| Setup | TikTok developer app + sandbox (SETUP.md step 6) | Deferred by owner: YouTube only for now | Phase 1 / 2026-12-01 |
+| Setup | Meta app, IG/FB connection (SETUP.md step 7) | Deferred by owner: YouTube only for now | Phase 1 / 2026-12-01 |
+| Setup | Telegram/Discord notifications (SETUP.md step 8) | Deferred by owner | Phase 1 / 2026-12-01 |
+| Test | Unlisted YouTube upload privacy test | Deferred until new visuals ship; required before Phase 4 | Phase 1 / 2026-12-01 |
 
 ## Session Continuity
 
