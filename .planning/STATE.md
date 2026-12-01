@@ -78,6 +78,9 @@ Recent decisions affecting current work:
 - [Phase 01]: Non-upload stage errors leave the job running so the next run resumes it; upload failures mark the job failed
 - [Phase 01]: LlmOutputError/TtsError live in @eli5/core; verifier errors are checkpointed as failed checks, writer errors reject the topic
 - [Phase 01]: Default Edge voice en-US-AndrewMultilingualNeural; Anthropic writer claude-haiku-5-5 (low), verifier claude-sonnet-5-5 (high)
+- [Phase 01 / 2026-12-01]: Owner rejected the Phase 1 gradient+captions look after the first private upload. Direction approved: original flat-vector, mascot-led ("Pip") animated scenes, word-synced, palette/caption/layout varied per video (research: .planning/research/video-quality/, prototype branch worktree-agent-afe41b2d4a54b7cd9).
+- [Phase 01 / 2026-12-01]: Narration = simple words (grade ~2-4 vocabulary, banned-jargon list, everyday analogies) in an adult/teen curious tone, NOT addressed to children; channel stays "not made for kids" (D-02 kept).
+- [Phase 01 / 2026-12-01]: Sequencing: finish Phase 1 (unlisted test deferred), then script rewrite + animated-scene build come next, before anything else. Uploads stay private until the new look ships.
 - [Phase 01]: Plan 01-05: YouTube title trimmed to 92 chars so ' #Shorts' always survives the 100-char limit
 - [Phase 01]: Plan 01-05: privacy mismatch on read-back is a warn, not a failure (video already exists)
 - [Phase 01]: Docker image installs and runs as non-root node (pnpm 12 writes 0600 workspace state); Chrome baked into /app/node_modules/.remotion
