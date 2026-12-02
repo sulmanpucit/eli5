@@ -177,8 +177,15 @@ describe('runPipeline', () => {
       const config = deps.config;
       const runsDir = config.paths.runsDir;
 
+      const publish = vi.spyOn(deps.publishers.youtube, 'publish');
       const summary = await runPipeline(deps, { topicOverride: 'Why do cats purr?' });
       expect(summary.outcome).toBe('published');
+      // AUD-04 / CONT-05: the upload gets the mixed video.mp4 and D-18 metadata.
+      const sent = publish.mock.calls[0]![0];
+      expect(path.basename(sent.videoPath)).toBe('video.mp4');
+      expect(sent.metadata.title).toBe('Why do cats purr?');
+      expect(sent.metadata.description).toContain('Narration voice is AI-generated.');
+      expect(sent.metadata.description.endsWith('#Shorts #ELI5 #Explained')).toBe(true);
       expect(await deps.repo.jobs.get(summary.jobId)).toMatchObject({ status: 'published' });
       const job = await deps.repo.jobs.get(summary.jobId);
       expect((await deps.repo.topics.get(job!.topicId!))).toMatchObject({ status: 'used', source: 'cli' });
@@ -187,7 +194,7 @@ describe('runPipeline', () => {
       expect(summary.videoPath).toBe(path.join(jobDir, 'video.mp4'));
       expect(existsSync(summary.videoPath!)).toBe(true);
 
-      for (const f of ['topic.c1.json', 'dedupe.c1.json', 'safety.c1.json', 'variation.t1.json', 'script.t1.json', 'lint.t1.json', 'factcheck.t1.json', 'tts.t1.v1.json', 'speed.t1.v1.json', 'props.json', 'render.json']) expect(existsSync(path.join(jobDir, f))).toBe(true);
+      for (const f of ['topic.c1.json', 'dedupe.c1.json', 'safety.c1.json', 'variation.t1.json', 'script.t1.json', 'lint.t1.json', 'factcheck.t1.json', 'tts.t1.v1.json', 'speed.t1.v1.json', 'props.json', 'render.json', 'mix.json', 'video.voice.mp4']) expect(existsSync(path.join(jobDir, f))).toBe(true);
       const props = RenderPropsSchema.parse(JSON.parse(await readFile(path.join(jobDir, 'props.json'), 'utf8')));
       // The fake writer always narrates the sky-blue script; the hook text is its first beat.
       expect(props.hook).toBe('Why is the sky blue? Not green. Not pink. Blue.');

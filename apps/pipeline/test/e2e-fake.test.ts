@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { RunSummarySchema } from '@eli5/core';
 import { openDb } from '../src/db/client.js';
 import { createRepo } from '../src/db/repo.js';
+import { measureLoudness } from '../src/audio/ffmpeg.js';
 import { probe } from './helpers/ffprobe.js';
 
 const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
@@ -110,11 +111,22 @@ describe('e2e: pnpm eli5 run with fakes', () => {
       expect(existsSync(path.join(jobDir, 'lint.t1.json'))).toBe(true);
       expect(existsSync(path.join(jobDir, 'tts.t1.v1.json'))).toBe(true);
       expect(existsSync(path.join(jobDir, 'speed.t1.v1.json'))).toBe(true);
+      // AUD-04: the voice-only master is kept next to the mixed, mastered video.mp4 that is published.
+      expect(path.basename(summary.videoPath!)).toBe('video.mp4');
+      expect(existsSync(path.join(jobDir, 'video.voice.mp4'))).toBe(true);
+      expect(existsSync(path.join(jobDir, 'mix.json'))).toBe(true);
+      const voiceInfo = await probe(path.join(jobDir, 'video.voice.mp4'));
+      expect(Math.abs((voiceInfo.durationSec ?? 0) - (info.durationSec ?? 0))).toBeLessThan(0.2);
+      expect(info.sampleRate).toBe(48000);
+      const loud = await measureLoudness(summary.videoPath!);
+      expect(Math.abs(loud.integratedLufs + 14)).toBeLessThanOrEqual(0.5);
+      expect(loud.truePeakDb).toBeLessThanOrEqual(-1.0);
       const { db, close } = await openDb({ url: `file:${path.join(tmp, 'state.db')}` });
       try {
         const row = await createRepo(db).variations.get(summary.jobId);
         expect(row).not.toBeNull();
         expect(row!.structure).toMatch(/^[A-D]-/);
+        expect(row!.musicTrackId).toBe('fake-bed');
       } finally {
         close();
       }

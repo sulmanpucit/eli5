@@ -45,6 +45,8 @@ describe('renderVideo', () => {
           theme: ThemeSchema.parse({}),
         },
       });
+      // The render writes the voice-only master; the mix stage writes video.mp4 next to it.
+      expect(res.videoPath).toBe(path.join(jobDir, 'video.voice.mp4'));
       expect(existsSync(res.videoPath)).toBe(true);
       expect(res.bundleMs).toBeGreaterThanOrEqual(0);
       expect(res.renderMs).toBeGreaterThan(0);

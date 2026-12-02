@@ -165,3 +165,105 @@ export async function probeTags(file: string): Promise<Record<string, string>> {
   const tags = (JSON.parse(stdout) as { format?: { tags?: Record<string, unknown> } }).format?.tags ?? {};
   return Object.fromEntries(Object.entries(tags).map(([k, v]) => [k.toLowerCase(), String(v)]));
 }
+
+/** D-16: music gain so the bed sits `underDb` below the voice: voiceLufs - underDb - musicLufs. */
+export function musicGainDb(voiceLufs: number, musicLufs: number, underDb: number): number {
+  return Math.round((voiceLufs - underDb - musicLufs) * 10) / 10;
+}
+
+export interface MixSettings {
+  fadeInSec: number;
+  fadeOutSec: number;
+  targetLufs: number;
+  limiterDb: number;
+  lufsTolerance: number;
+}
+
+export interface MixMusicInput {
+  /** Voice-only render (video.voice.mp4); only its video stream is used (copied). */
+  video: string;
+  /** Narration WAV (the voice input; never the AAC inside the video). null = silent video. */
+  narration: string | null;
+  track: { file: string; startSec: number; gainDb: number } | null;
+  /** Probed video duration; the output audio is exactly this long. */
+  durationSec: number;
+  mix: MixSettings;
+  /** Final MP4 (written to <out>.tmp.mp4, then renamed). */
+  out: string;
+}
+
+export interface MixMusicResult extends LoudnessResult {
+  /** Mastering passes used (1 or 2). */
+  passes: number;
+  masterGainDb: number;
+}
+
+const fmt = (n: number): string => String(Math.round(n * 1000) / 1000);
+
+function assertNum(name: string, n: number): void {
+  if (!Number.isFinite(n)) throw new RangeError(`invalid ${name}: ${n}`);
+}
+
+/**
+ * AUD-04 / D-16 / D-19 (RESEARCH Pattern 10, Pitfalls 6-8). T-02-19: execFile argument arrays only;
+ * every number in a filter string is validated first.
+ *   Pass 1 (premaster): voice padded to D, split as sidechain key; the bed trimmed to D, gained, faded
+ *     in/out and sidechain-ducked under the voice; amix without normalization.
+ *   Pass 2 (master): gain to targetLufs, 4x-oversampled alimiter at limiterDb (auto-level OFF), back to
+ *     48 kHz. Re-run once with a corrected gain when the result misses targetLufs by > lufsTolerance.
+ *   Mux: the video stream is copied, audio AAC 192k 48 kHz, +faststart.
+ */
+export async function mixMusic({ video, narration, track, durationSec: D, mix, out }: MixMusicInput): Promise<MixMusicResult> {
+  for (const [k, v] of Object.entries({ D, ...mix, startSec: track?.startSec ?? 0, gainDb: track?.gainDb ?? 0 })) assertNum(k, v);
+  if (D <= 0) throw new RangeError(`invalid duration ${D}`);
+  const premaster = `${out}.premaster.wav`;
+  const master = `${out}.master.wav`;
+  const tmpMp4 = `${out}.tmp.mp4`;
+  const q = ['-y', '-hide_banner', '-loglevel', 'error'];
+  try {
+    const voiceIn = narration ? ['-i', narration] : ['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=mono'];
+    const voice = `[0:a]aresample=48000,apad=whole_dur=${fmt(D)},atrim=0:${fmt(D)}`;
+    let args: string[];
+    if (track) {
+      const fadeOutStart = Math.max(0, D - mix.fadeOutSec);
+      const graph = [
+        `${voice},asplit=2[v][vk]`,
+        `[1:a]aresample=48000,atrim=0:${fmt(D)},asetpts=N/SR/TB,volume=${fmt(track.gainDb)}dB,` +
+          `afade=t=in:d=${fmt(mix.fadeInSec)},afade=t=out:st=${fmt(fadeOutStart)}:d=${fmt(mix.fadeOutSec)}[m]`,
+        '[m][vk]sidechaincompress=threshold=0.03:ratio=4:attack=30:release=500:makeup=1[md]',
+        '[v][md]amix=inputs=2:normalize=0:duration=first[a]',
+      ].join(';');
+      args = [...q, ...voiceIn, '-ss', fmt(track.startSec), '-i', track.file, '-filter_complex', graph];
+    } else {
+      args = [...q, ...voiceIn, '-filter_complex', `${voice}[a]`];
+    }
+    await run('ffmpeg', [...args, '-map', '[a]', '-t', fmt(D), '-c:a', 'pcm_s16le', '-ar', '48000', premaster]);
+
+    const pre = await measureLoudness(premaster);
+    const limit = fmt(Math.pow(10, mix.limiterDb / 20));
+    // Silence (or near-silence) is not gained up.
+    let gain = Number.isFinite(pre.integratedLufs) && pre.integratedLufs > -60 ? mix.targetLufs - pre.integratedLufs : 0;
+    let passes = 0;
+    let measured: LoudnessResult = pre;
+    for (;;) {
+      passes++;
+      const filter = `volume=${fmt(gain)}dB,aresample=192000,alimiter=limit=${limit}:attack=5:release=50:level=0,aresample=48000`;
+      await run('ffmpeg', [...q, '-i', premaster, '-af', filter, '-c:a', 'pcm_s16le', '-ar', '48000', master]);
+      measured = await measureLoudness(master);
+      const miss = mix.targetLufs - measured.integratedLufs;
+      if (passes >= 2 || !Number.isFinite(miss) || Math.abs(miss) <= mix.lufsTolerance || gain === 0) break;
+      gain += miss;
+    }
+
+    await run('ffmpeg', [
+      ...q, '-i', video, '-i', master,
+      '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000',
+      '-movflags', '+faststart', tmpMp4,
+    ]);
+    await rename(tmpMp4, out);
+    const final = await measureLoudness(out);
+    return { ...final, passes, masterGainDb: Math.round(gain * 10) / 10 };
+  } finally {
+    await Promise.all([premaster, master, tmpMp4].map((f) => rm(f, { force: true })));
+  }
+}

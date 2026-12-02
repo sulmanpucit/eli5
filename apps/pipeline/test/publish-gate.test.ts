@@ -11,11 +11,39 @@ import { skyBlue } from './helpers/scripts.js';
 // The publish gate is about state and switches, not pixels: render.test.ts and e2e cover rendering.
 vi.mock('../src/stages/render.js', () => ({
   renderVideo: vi.fn(async ({ jobDir }: { jobDir: string }) => {
-    const videoPath = path.join(jobDir, 'video.mp4');
+    const videoPath = path.join(jobDir, 'video.voice.mp4');
     await writeFile(videoPath, 'not really an mp4');
     return { videoPath, bundleMs: 1, renderMs: 1 };
   }),
 }));
+
+// No real media here: the mix copies the voice-only stand-in to video.mp4 with no track (mix.test.ts covers audio).
+vi.mock('../src/stages/mix.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/stages/mix.js')>();
+  const { copyFile } = await import('node:fs/promises');
+  const { sha256File } = await import('../src/orchestrator/checkpoint.js');
+  return {
+    ...actual,
+    chooseTrack: vi.fn(async () => null),
+    mixVideo: vi.fn(async (_deps: unknown, { jobDir, voiceVideoPath }: { jobDir: string; voiceVideoPath: string }) => {
+      const videoPath = path.join(jobDir, 'video.mp4');
+      await copyFile(voiceVideoPath, videoPath);
+      return {
+        videoPath,
+        videoSha256: await sha256File(videoPath),
+        trackId: null,
+        attributionRequired: false,
+        creditLine: null,
+        gainDb: null,
+        voiceLufs: null,
+        integratedLufs: -14,
+        truePeakDb: -1.5,
+        passes: 1,
+        mixMs: 1,
+      };
+    }),
+  };
+});
 
 const ENV_KEYS = ['ELI5_KILL_SWITCH', 'ELI5_DRY_RUN'] as const;
 

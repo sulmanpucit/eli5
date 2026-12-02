@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNotNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, ne } from 'drizzle-orm';
 import type { Topic, Variation } from '@eli5/core';
 import type { Db } from './client.js';
 import {
@@ -254,11 +254,16 @@ export function createRepo(db: Db) {
       async recent(n: number): Promise<JobVariationRow[]> {
         return db.select().from(jobVariations).orderBy(desc(jobVariations.createdAt)).limit(n).all();
       },
-      async lastMusicTrackId(): Promise<string | null> {
+      /** D-16: the most recent job's music track, ignoring `excludeJobId` (the job being mixed, so a resume is stable). */
+      async lastMusicTrackId(excludeJobId?: string): Promise<string | null> {
         const row = await db
           .select({ id: jobVariations.musicTrackId })
           .from(jobVariations)
-          .where(isNotNull(jobVariations.musicTrackId))
+          .where(
+            excludeJobId === undefined
+              ? isNotNull(jobVariations.musicTrackId)
+              : and(isNotNull(jobVariations.musicTrackId), ne(jobVariations.jobId, excludeJobId)),
+          )
           .orderBy(desc(jobVariations.createdAt))
           .get();
         return row?.id ?? null;

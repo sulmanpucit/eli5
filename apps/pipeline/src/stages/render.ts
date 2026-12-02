@@ -9,6 +9,8 @@ import type { Logger } from 'pino';
 const require = createRequire(import.meta.url);
 
 export const COMPOSITION_ID = 'Eli5Short';
+/** Voice-only render output; the music mix (stages/mix.ts) writes the published video.mp4 next to it. */
+export const VOICE_VIDEO_FILE = 'video.voice.mp4';
 
 /**
  * @eli5/core uses nodenext-style `./x.js` specifiers for its TS sources. tsx and Node resolve them,
@@ -40,14 +42,15 @@ export interface RenderVideoResult {
 
 /**
  * RESEARCH Pattern 5: bundle the @eli5/video entry with a per-job publicDir, then render
- * Eli5Short to <jobDir>/video.mp4 (H.264 + AAC). Props are re-validated here (T-01-03).
+ * Eli5Short to <jobDir>/video.voice.mp4 (H.264 + AAC, voice only). Props are re-validated here (T-01-03).
  */
 export async function renderVideo({ jobDir, props, logger }: RenderVideoInput): Promise<RenderVideoResult> {
   const inputProps = RenderPropsSchema.parse(props);
   const entryPoint = require.resolve('@eli5/video');
   const videoDir = path.dirname(require.resolve('@eli5/video/package.json'));
   const publicDir = path.join(jobDir, 'public');
-  const outputLocation = path.join(jobDir, 'video.mp4');
+  // The voice-only master (kept for Phase 6 per-platform remixes); the mix stage writes video.mp4.
+  const outputLocation = path.join(jobDir, VOICE_VIDEO_FILE);
 
   await mkdir(publicDir, { recursive: true });
   // Fonts and other static assets of the composition (the job's publicDir replaces apps/video/public).

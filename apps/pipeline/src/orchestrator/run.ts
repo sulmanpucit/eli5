@@ -6,6 +6,7 @@ import { z } from 'zod';
 import type { Deps } from '../container.js';
 import type { JobRow } from '../db/schema.js';
 import { buildMetadata } from '../stages/metadata.js';
+import { MixArtifactSchema, chooseTrack, mixInputSha, mixVideo } from '../stages/mix.js';
 import { buildRenderProps } from '../stages/props.js';
 import { renderVideo } from '../stages/render.js';
 import { UploadFailedError, toUploadSummary, uploadStage } from '../stages/upload.js';
@@ -74,7 +75,7 @@ async function openJob(deps: Deps, opts: RunOptions): Promise<{ job: JobRow; res
 /**
  * Topic loop (topic.cN → dedupe.cN → safety.cN → variation.tN → script/lint/factcheck → tts.tN.vK → speed.tN.vK
  * → duration check, see topic-loop.ts) → props →
- * render → upload, each a checkpointed stage. A killed run resumes the same job and skips every
+ * render → mix → upload, each a checkpointed stage. A killed run resumes the same job and skips every
  * finished stage (FND-03).
  */
 export async function runPipeline(deps: Deps, opts: RunOptions = {}): Promise<RunSummary> {
@@ -190,20 +191,49 @@ export async function runPipeline(deps: Deps, opts: RunOptions = {}): Promise<Ru
     },
     {
       inputSha: sha256Json(props),
-      isValid: async (r) => (await exists(r.videoPath)) && (await sha256File(r.videoPath)) === r.videoSha256,
+      // A pre-mix artifact (video.mp4) re-renders so the mix never overwrites its own input.
+      isValid: async (r) =>
+        path.basename(r.videoPath) === 'video.voice.mp4' && (await exists(r.videoPath)) && (await sha256File(r.videoPath)) === r.videoSha256,
     },
   );
   await repo.jobs.setStatus(jobId, 'rendered');
   // WR-03: the topic stays in_progress until the upload outcome is known (marked after the upload).
   crashCheck('render');
 
+  // AUD-04 / D-16 / D-19: music bed ducked under the voice, mastered to -14 LUFS; upload uses the mix.
+  const track = await chooseTrack(deps, jobId, rendered.videoPath);
+  const mixed = await runStage(
+    ctx,
+    'mix',
+    MixArtifactSchema,
+    async () => {
+      const m = await mixVideo(deps, {
+        jobDir,
+        jobId,
+        voiceVideoPath: rendered.videoPath,
+        narrationPath: props.audioFile === null ? null : path.join(jobDir, 'public', props.audioFile),
+        track,
+        logger: log,
+      });
+      return {
+        value: m,
+        meta: { meta: { trackId: m.trackId, gainDb: m.gainDb, voiceLufs: m.voiceLufs, integratedLufs: m.integratedLufs, truePeakDb: m.truePeakDb, passes: m.passes } },
+      };
+    },
+    {
+      inputSha: mixInputSha({ videoSha: rendered.videoSha256, mix: config.audio.mix, musicProvider: config.music.provider, track }),
+      isValid: async (m) => (await exists(m.videoPath)) && (await sha256File(m.videoPath)) === m.videoSha256,
+    },
+  );
+  crashCheck('mix');
+
   const timings = { bundleMs: rendered.bundleMs, renderMs: rendered.renderMs };
-  const metadata = buildMetadata(script, topic, null);
+  const metadata = buildMetadata(script, topic, mixed);
   await opts.beforeUpload?.();
 
   let upload;
   try {
-    upload = await uploadStage(deps, job, rendered, metadata, { dryRun: opts.dryRun ?? false, logger: log });
+    upload = await uploadStage(deps, job, mixed, metadata, { dryRun: opts.dryRun ?? false, logger: log });
   } catch (e) {
     if (!(e instanceof UploadFailedError)) throw e;
     // A failed upload keeps burning the topic (unchanged; retry semantics are CR-01, Phase 2).
@@ -211,7 +241,7 @@ export async function runPipeline(deps: Deps, opts: RunOptions = {}): Promise<Ru
     await repo.jobs.setStatus(jobId, 'failed', `upload failed: ${e.message}`.slice(0, 1000));
     log.error({ stage: 'upload', error: e.message }, 'upload failed');
     await notifier.alert({ level: 'error', stage: 'upload', jobId, message: `YouTube upload failed: ${e.message}` });
-    return { outcome: 'failed', jobId, videoPath: rendered.videoPath, timings, uploads: [toUploadSummary(e.upload)] };
+    return { outcome: 'failed', jobId, videoPath: mixed.videoPath, timings, uploads: [toUploadSummary(e.upload)] };
   }
 
   // WR-03: a dry run or kill-switch block hands the topic back so the seed is not consumed.
@@ -223,7 +253,7 @@ export async function runPipeline(deps: Deps, opts: RunOptions = {}): Promise<Ru
   return {
     outcome: status,
     jobId,
-    videoPath: rendered.videoPath,
+    videoPath: mixed.videoPath,
     timings,
     uploads: [toUploadSummary(upload)],
   };
