@@ -33,8 +33,10 @@ export function createSeedFileTopicSource({ seedsFile, repo }: SeedFileTopicSour
       }
       const seeds = await readSeeds(seedsFile);
       const status = await repo.topics.getStatusMap();
+      // CR-02: a seed's question may already be stored under another id (an earlier --topic run).
+      const byQuestion = await repo.topics.getStatusByQuestion();
       const seed = seeds.find((s) => {
-        const st = status.get(s.id);
+        const st = status.get(s.id) ?? byQuestion.get(s.question);
         return st === undefined || st === 'new';
       });
       if (!seed) throw new TopicsExhaustedError(`all ${seeds.length} seeds are used or rejected`);

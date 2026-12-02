@@ -38,15 +38,31 @@ export function createRepo(db: Db) {
         const rows = await db.select({ id: topics.id, status: topics.status }).from(topics);
         return new Map(rows.map((r) => [r.id, r.status]));
       },
+      /** Status keyed by question text (CR-02: a seed may already be stored under a cli-<sha> id). */
+      async getStatusByQuestion(): Promise<Map<string, TopicStatus>> {
+        const rows = await db.select({ question: topics.question, status: topics.status }).from(topics);
+        return new Map(rows.map((r) => [r.question, r.status]));
+      },
       async get(id: string) {
         return (await db.select().from(topics).where(eq(topics.id, id)).get()) ?? null;
       },
-      async markInProgress(topic: Topic, jobId: string): Promise<void> {
+      /**
+       * Mark a topic in progress and return it with its canonical id. CR-02: when the question is
+       * already stored under another id (e.g. an earlier `--topic` run), that row is reused instead of
+       * inserting a duplicate that would violate the unique question constraint.
+       */
+      async markInProgress(topic: Topic, jobId: string): Promise<Topic> {
         const ts = now();
+        const byQuestion = await db.select({ id: topics.id }).from(topics).where(eq(topics.question, topic.question)).get();
+        if (byQuestion && byQuestion.id !== topic.id) {
+          await db.update(topics).set({ status: 'in_progress', jobId, updatedAt: ts }).where(eq(topics.id, byQuestion.id));
+          return { ...topic, id: byQuestion.id };
+        }
         await db
           .insert(topics)
           .values({ ...topic, status: 'in_progress', jobId, updatedAt: ts })
           .onConflictDoUpdate({ target: topics.id, set: { status: 'in_progress', jobId, updatedAt: ts } });
+        return topic;
       },
       async markUsed(id: string): Promise<void> {
         await db.update(topics).set({ status: 'used', updatedAt: now() }).where(eq(topics.id, id));

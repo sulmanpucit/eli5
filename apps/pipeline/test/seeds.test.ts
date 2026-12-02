@@ -77,6 +77,31 @@ describe('seed-file TopicSource (D-08)', () => {
     expect((await t.deps.repo.topics.get(topic.id))?.source).toBe('cli');
   });
 
+  it('CR-02: a seed whose question was already used via --topic is skipped, not re-picked', async () => {
+    t = await makeTestDeps();
+    const { deps } = t;
+    const cli = await deps.topics.next({ override: seeds[0]!.question });
+    expect(cli.id).toMatch(/^cli-/);
+    await deps.repo.jobs.create({ id: 'j1', dir: t.tmp });
+    expect((await deps.repo.topics.markInProgress(cli, 'j1')).id).toBe(cli.id);
+    await deps.repo.topics.markUsed(cli.id);
+    expect((await deps.topics.next({})).id).toBe(seeds[1]!.id);
+  });
+
+  it('CR-02: markInProgress reuses the stored row when the question exists under another id', async () => {
+    t = await makeTestDeps();
+    const { deps } = t;
+    const cli = await deps.topics.next({ override: seeds[0]!.question });
+    await deps.repo.jobs.create({ id: 'j1', dir: t.tmp });
+    // A checkpointed seed topic with the same question (the wedged-job case) must not throw UNIQUE.
+    const seedTopic = { ...seeds[0]!, source: 'seed' as const };
+    const canonical = await deps.repo.topics.markInProgress(seedTopic, 'j1');
+    expect(canonical.id).toBe(cli.id);
+    expect(canonical.question).toBe(seeds[0]!.question);
+    expect((await deps.repo.topics.get(cli.id))?.status).toBe('in_progress');
+    expect(await deps.repo.topics.get(seeds[0]!.id)).toBeNull();
+  });
+
   it('throws TopicsExhaustedError when every seed is used', async () => {
     t = await makeTestDeps();
     const { deps } = t;

@@ -77,7 +77,8 @@ export async function runTopicLoop(deps: Deps, ctx: JobCtx, opts: TopicLoopOptio
       }
       throw e;
     }
-    await repo.topics.markInProgress(topic, ctx.jobId);
+    // CR-02: the canonical id (an existing row with the same question wins over the seed id).
+    topic = await repo.topics.markInProgress(topic, ctx.jobId);
     await repo.jobs.setTopic(ctx.jobId, topic.id);
     log.info({ stage: 'topic', attempt: t, topicId: topic.id, source: topic.source, question: topic.question }, 'topic selected');
     crash(`topic.t${t}`);

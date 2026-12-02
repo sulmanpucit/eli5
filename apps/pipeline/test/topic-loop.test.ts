@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -5,7 +6,7 @@ import { LlmOutputError, type Claim, type FactCheck, type LlmClient, type Script
 import type { JobCtx } from '../src/orchestrator/checkpoint.js';
 import { SimulatedCrash, runPipeline } from '../src/orchestrator/run.js';
 import { runTopicLoop } from '../src/orchestrator/topic-loop.js';
-import { makeTestDeps, silent, type TestDeps } from './helpers/deps.js';
+import { makeTestDeps, repoRoot, silent, type TestDeps } from './helpers/deps.js';
 
 // The topic loop is about state, not pixels: render.test.ts and e2e cover rendering.
 vi.mock('../src/stages/render.js', () => ({
@@ -214,6 +215,20 @@ describe('runPipeline with the topic loop', () => {
     expect((await t.deps.repo.jobs.get(summary.jobId))?.status).toBe('exhausted');
     const statuses = await t.deps.repo.topics.getStatusMap();
     expect([...statuses.values()].filter((s) => s === 'rejected')).toHaveLength(3);
+  });
+
+  it('CR-02: a --topic run whose question is also a seed does not wedge later runs', async () => {
+    t = await makeTestDeps();
+    t.deps.llm = stubLlm([]);
+    const seeds = JSON.parse(readFileSync(path.join(repoRoot, 'seeds', 'seeds.json'), 'utf8')) as Array<{ id: string; question: string }>;
+    const first = await runPipeline(t.deps, { topicOverride: seeds[0]!.question });
+    expect(first.outcome).toBe('published');
+    const firstTopic = (await t.deps.repo.jobs.get(first.jobId))?.topicId;
+    expect(firstTopic).toMatch(/^cli-/);
+
+    const second = await runPipeline(t.deps, {});
+    expect(second.outcome).toBe('published');
+    expect((await t.deps.repo.jobs.get(second.jobId))?.topicId).toBe(seeds[1]!.id);
   });
 
   it('7: a crash after factcheck.t2 resumes at script.t2.rev1 without repeating earlier calls', async () => {
