@@ -120,7 +120,7 @@ describe('buildContainer', () => {
     expect(res.captions).toHaveLength(6);
     expect(res.captions[0]!.text).toBe('Why');
     for (const c of res.captions.slice(1)) expect(c.text.startsWith(' ')).toBe(true);
-    expect(res.captions[1]).toMatchObject({ startMs: 400, endMs: 800, timestampMs: 600, confidence: null });
+    expect(res.captions[1]).toMatchObject({ startMs: 340, endMs: 680, timestampMs: 510, confidence: null });
   });
 });
 
@@ -171,11 +171,14 @@ describe('runPipeline', () => {
       expect(summary.videoPath).toBe(path.join(jobDir, 'video.mp4'));
       expect(existsSync(summary.videoPath!)).toBe(true);
 
-      for (const f of ['topic.c1.json', 'dedupe.c1.json', 'safety.c1.json', 'variation.t1.json', 'script.t1.json', 'lint.t1.json', 'factcheck.t1.json', 'tts.json', 'props.json', 'render.json']) expect(existsSync(path.join(jobDir, f))).toBe(true);
+      for (const f of ['topic.c1.json', 'dedupe.c1.json', 'safety.c1.json', 'variation.t1.json', 'script.t1.json', 'lint.t1.json', 'factcheck.t1.json', 'tts.t1.v1.json', 'speed.t1.v1.json', 'props.json', 'render.json']) expect(existsSync(path.join(jobDir, f))).toBe(true);
       const props = RenderPropsSchema.parse(JSON.parse(await readFile(path.join(jobDir, 'props.json'), 'utf8')));
       // The fake writer always narrates the sky-blue script; the hook text is its first beat.
       expect(props.hook).toBe('Why is the sky blue? Not green. Not pink. Blue.');
       expect(props.durationMs).toBe(props.captions.at(-1)!.endMs + config.render.tailMs);
+      // D-05: props carry the sped-up captions (raw take / audio.speed.factor).
+      const tts = JSON.parse(await readFile(path.join(jobDir, 'tts.t1.v1.json'), 'utf8')) as { captions: Array<{ endMs: number }> };
+      expect(props.captions.at(-1)!.endMs).toBeCloseTo(tts.captions.at(-1)!.endMs / config.audio.speed.factor, 6);
       expect(props.audioFile).toBe('narration.wav');
       expect(existsSync(path.join(jobDir, 'public', 'narration.wav'))).toBe(true);
       deps.closeDb();

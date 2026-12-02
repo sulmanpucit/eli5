@@ -1,3 +1,5 @@
+import os from 'node:os';
+import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { loadConfig } from './config.js';
 import { buildContainer } from './container.js';
@@ -14,6 +16,7 @@ import { checkSeeds } from './seeds-check.js';
 import { requireGoogleOAuthClient, runYoutubeOAuth } from './oauth/youtube-helper.js';
 import { loadEncryptionKey } from './security/crypto.js';
 import { createTokenStore } from './security/token-store.js';
+import { makeVoiceSamples, parseEngines, parseFactors } from './voice-sample.js';
 
 const USAGE = `Usage: pnpm eli5 <command> [options]
 
@@ -26,6 +29,10 @@ Commands:
   seeds check [--llm]          Report duplicate / near-duplicate seed pairs, safety prefilter hits
                                and kid-directed wording in seeds/seeds.json as JSON. Offline;
                                --llm also asks the configured LLM about near-duplicate pairs.
+  voice-sample --input <audio> [--factors 1.00,1.05,1.07] [--engines atempo,rubberband] [--out <dir>]
+                               D-05: write labelled sped-up samples (chris-<engine>-<factor>.wav) of an
+                               existing narration. Offline, no paid call. Engines missing from the local
+                               ffmpeg are listed as skipped with their filter string.
   oauth youtube                One-time, host-only YouTube authorization (loopback + PKCE).
                                Needs GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET and
                                TOKEN_ENC_KEY. Stores the encrypted refresh token in the DB.
@@ -42,6 +49,10 @@ async function main(argv: string[]): Promise<number> {
       job: { type: 'string' },
       'dry-run': { type: 'boolean' },
       llm: { type: 'boolean' },
+      input: { type: 'string' },
+      factors: { type: 'string' },
+      engines: { type: 'string' },
+      out: { type: 'string' },
       help: { type: 'boolean', short: 'h' },
     },
   });
@@ -50,9 +61,25 @@ async function main(argv: string[]): Promise<number> {
   const isMigrate = command === 'db' && sub === 'migrate';
   const isOauthYoutube = command === 'oauth' && sub === 'youtube';
   const isSeedsCheck = command === 'seeds' && sub === 'check';
-  if (values.help || (!isRun && !isMigrate && !isOauthYoutube && !isSeedsCheck)) {
+  const isVoiceSample = command === 'voice-sample' && sub === undefined;
+  if (values.help || (!isRun && !isMigrate && !isOauthYoutube && !isSeedsCheck && !isVoiceSample)) {
     process.stderr.write(USAGE);
     return values.help ? 0 : 64;
+  }
+
+  if (isVoiceSample) {
+    if (!values.input) {
+      process.stderr.write('voice-sample needs --input <audio file>\n');
+      return 64;
+    }
+    const report = await makeVoiceSamples({
+      input: path.resolve(values.input),
+      factors: parseFactors(values.factors ?? '1.00,1.05,1.07'),
+      engines: parseEngines(values.engines ?? 'atempo,rubberband'),
+      outDir: path.resolve(values.out ?? path.join(os.homedir(), 'Desktop', 'TinyBigQuestions-speed-samples')),
+    });
+    process.stdout.write(JSON.stringify(report, null, 2) + '\n');
+    return 0;
   }
 
   const root = findRepoRoot();

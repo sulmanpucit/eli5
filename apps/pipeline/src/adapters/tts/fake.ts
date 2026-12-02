@@ -13,13 +13,16 @@ const FADE_MS = 15;
 const AMPLITUDE = 0.25 * 32767;
 
 /**
- * Deterministic fake narration: msPerWord per word, a soft 220 Hz blip at each word start so the
+ * Deterministic fake narration: msPerWord per word (slowTakes: the first N takes slower), a soft 220 Hz blip at each word start so the
  * video is audibly synced, and Caption[] with the leading-space rule (Pitfall 10).
  */
 export function createFakeTtsProvider(cfg: FakeTtsConfig): TtsProvider {
-  const msPerWord = cfg.msPerWord;
+  let takes = 0;
   return {
     async synthesize({ text, outDir }): Promise<TtsResult> {
+      takes++;
+      // Duration-loop test hook: the first slowTakes takes are "too long".
+      const msPerWord = takes <= cfg.slowTakes ? Math.round(cfg.msPerWord * cfg.slowFactor) : cfg.msPerWord;
       const words = text.split(/\s+/).filter(Boolean);
       const captions: Caption[] = words.map((w, i) => {
         const startMs = i * msPerWord;

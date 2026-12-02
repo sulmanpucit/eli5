@@ -1,16 +1,15 @@
 import { randomBytes } from 'node:crypto';
 import { access, mkdir } from 'node:fs/promises';
 import path from 'node:path';
-import { CaptionSchema, RenderPropsSchema, TopicsExhaustedError, type RunSummary } from '@eli5/core';
+import { RenderPropsSchema, TopicsExhaustedError, type RunSummary } from '@eli5/core';
 import { z } from 'zod';
 import type { Deps } from '../container.js';
 import type { JobRow } from '../db/schema.js';
 import { buildBasicMetadata } from '../stages/metadata.js';
 import { buildRenderProps } from '../stages/props.js';
 import { renderVideo } from '../stages/render.js';
-import { synthesizeNarration, ttsStageMeta } from '../stages/tts.js';
 import { UploadFailedError, toUploadSummary, uploadStage } from '../stages/upload.js';
-import { runStage, sha256File, type JobCtx } from './checkpoint.js';
+import { runStage, sha256File, sha256Json, type JobCtx } from './checkpoint.js';
 import { isKillSwitchOn } from './switches.js';
 import { runTopicLoop, type TopicLoopResult } from './topic-loop.js';
 import type { JobStatus, UploadStatus } from '../db/schema.js';
@@ -50,16 +49,6 @@ async function exists(file: string): Promise<boolean> {
   );
 }
 
-export const TtsArtifactSchema = z.object({
-  audioFile: z.string().min(1),
-  captions: z.array(CaptionSchema).min(1),
-  provider: z.string(),
-  voice: z.string(),
-  chars: z.number().optional(),
-  estimatedCostUsd: z.number().optional(),
-  requestId: z.string().optional(),
-});
-
 export const RenderArtifactSchema = z.object({
   videoPath: z.string(),
   videoSha256: z.string(),
@@ -83,7 +72,8 @@ async function openJob(deps: Deps, opts: RunOptions): Promise<{ job: JobRow; res
 }
 
 /**
- * Topic loop (topic.cN → dedupe.cN → safety.cN → variation.tN → script.tN[.revR] → factcheck.tN[.revR], verdict in code) → tts → props →
+ * Topic loop (topic.cN → dedupe.cN → safety.cN → variation.tN → script/lint/factcheck → tts.tN.vK → speed.tN.vK
+ * → duration check, see topic-loop.ts) → props →
  * render → upload, each a checkpointed stage. A killed run resumes the same job and skips every
  * finished stage (FND-03).
  */
@@ -140,9 +130,24 @@ export async function runPipeline(deps: Deps, opts: RunOptions = {}): Promise<Ru
     });
   }
 
+  if (loop.status === 'tts_failed') {
+    // D-03: the voice failed after its retries. Skip the slot, hand the topic back, alert; no other voice.
+    const msg = loop.error.message;
+    await repo.topics.markNew(loop.topic.id);
+    await repo.jobs.setStatus(jobId, 'failed', `tts: ${msg}`.slice(0, 1000));
+    log.error({ stage: 'tts', kind: loop.error.kind, error: msg }, 'voice generation failed; slot skipped');
+    await notifier.alert({
+      level: 'error',
+      stage: 'tts',
+      jobId,
+      message: `Voice generation failed after retries; slot skipped (${loop.error.kind}): ${msg}`.slice(0, 1000),
+    });
+    return { outcome: 'failed', jobId, videoPath: null, timings: null, uploads: [] };
+  }
+
   if (loop.status === 'exhausted') {
     const counts = exhaustedCounts(loop);
-    const detail = `${counts.factcheck} fact-check, ${counts.lint} lint, ${counts.writer} writer error, ${counts.unsafe} unsafe, ${counts.duplicate} duplicate`;
+    const detail = `${counts.factcheck} fact-check, ${counts.lint} lint, ${counts.writer} writer error, ${counts.length} length, ${counts.ttsPolicy} voice refused, ${counts.unsafe} unsafe, ${counts.duplicate} duplicate`;
     await repo.jobs.setStatus(jobId, 'exhausted', `no topic passed (${detail})`);
     log.warn({ stage: 'factcheck', rejected: loop.rejected, unsafe: loop.unsafe, duplicates: loop.duplicates }, 'no topic passed');
     await notifier.alert({
@@ -156,25 +161,22 @@ export async function runPipeline(deps: Deps, opts: RunOptions = {}): Promise<Ru
   const { topic, script } = loop;
   log.info({ stage: 'factcheck', attempt: loop.attempt, topicId: topic.id }, 'script approved');
 
-  const tts = await runStage(
-    ctx,
-    'tts',
-    TtsArtifactSchema,
-    async () => {
-      const res = await synthesizeNarration(deps, script, jobDir);
-      return { value: res, meta: ttsStageMeta(res, script) };
-    },
-    { isValid: (v) => exists(path.join(jobDir, v.audioFile)) },
+  const speed = loop.speed;
+  log.info(
+    { stage: 'tts', provider: loop.tts.provider, voice: loop.tts.voice, words: speed.captions.length, factor: speed.factor, durationMs: speed.durationMs },
+    'narration ready',
   );
-  log.info({ stage: 'tts', provider: tts.provider, voice: tts.voice, words: tts.captions.length }, 'narration ready');
-  crashCheck('tts');
 
   const props = await runStage(
     ctx,
     'props',
     RenderPropsSchema,
-    async () => ({ value: await buildRenderProps(deps, script, tts, jobDir) }),
-    { isValid: async (p) => p.audioFile === null || exists(path.join(jobDir, 'public', p.audioFile)) },
+    async () => ({ value: await buildRenderProps(deps, script, speed, jobDir) }),
+    {
+      // WR-04: a different winning take (or speed factor) rebuilds the props.
+      inputSha: sha256Json(speed),
+      isValid: async (p) => p.audioFile === null || exists(path.join(jobDir, 'public', p.audioFile)),
+    },
   );
   crashCheck('props');
 
@@ -187,6 +189,7 @@ export async function runPipeline(deps: Deps, opts: RunOptions = {}): Promise<Ru
       return { value: { ...r, videoSha256: await sha256File(r.videoPath) } };
     },
     {
+      inputSha: sha256Json(props),
       isValid: async (r) => (await exists(r.videoPath)) && (await sha256File(r.videoPath)) === r.videoSha256,
     },
   );
@@ -230,10 +233,14 @@ export async function runPipeline(deps: Deps, opts: RunOptions = {}): Promise<Ru
 export function exhaustedCounts(loop: Extract<TopicLoopResult, { status: 'exhausted' }>) {
   const lint = loop.rejected.filter((r) => r.reason.startsWith('lint:')).length;
   const writer = loop.rejected.filter((r) => r.reason.startsWith('writer_error')).length;
+  const length = loop.rejected.filter((r) => r.reason.startsWith('length_out_of_range')).length;
+  const ttsPolicy = loop.rejected.filter((r) => r.reason.startsWith('tts_content_policy')).length;
   return {
-    factcheck: loop.rejected.length - lint - writer,
+    factcheck: loop.rejected.length - lint - writer - length - ttsPolicy,
     lint,
     writer,
+    length,
+    ttsPolicy,
     unsafe: loop.unsafe.length,
     duplicate: loop.duplicates.length,
   };

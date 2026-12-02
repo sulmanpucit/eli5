@@ -39,7 +39,8 @@ llm:
 
 tts:
   provider: fake
-  msPerWord: 400
+  # About the sped-up Chris pace, so the fake 220-word script lands near 72 s (Pitfall 2).
+  msPerWord: 340
 
 render:
   fps: 30

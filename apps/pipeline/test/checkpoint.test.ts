@@ -114,15 +114,15 @@ describe('resume (FND-03)', () => {
   });
 
   it(
-    'a run killed after tts resumes the same job without calling the LLM or TTS again',
+    'a run killed after tts + speed resumes the same job without calling the LLM or TTS again',
     async () => {
       t = await makeTestDeps();
       const first = t.deps;
-      await expect(runPipeline(first, { crashAfter: 'tts' })).rejects.toBeInstanceOf(SimulatedCrash);
+      await expect(runPipeline(first, { crashAfter: 'speed.t1.v1' })).rejects.toBeInstanceOf(SimulatedCrash);
       const running = await first.repo.jobs.findRunning();
       expect(running).not.toBeNull();
       const jobId = running!.id;
-      for (const s of ['topic.c1', 'dedupe.c1', 'safety.c1', 'variation.t1', 'script.t1', 'lint.t1', 'factcheck.t1', 'tts']) {
+      for (const s of ['topic.c1', 'dedupe.c1', 'safety.c1', 'variation.t1', 'script.t1', 'lint.t1', 'factcheck.t1', 'tts.t1.v1', 'speed.t1.v1']) {
         expect((await first.repo.stages.get(jobId, s))?.status).toBe('done');
       }
       expect(await first.repo.stages.get(jobId, 'render')).toBeNull();
@@ -157,9 +157,9 @@ describe('resume (FND-03)', () => {
 
     const writeSpy = vi.spyOn(deps.llm, 'writeScript');
     // Stop again after tts so the test does not need to render.
-    await expect(runPipeline(deps, { jobId, crashAfter: 'tts' })).rejects.toBeInstanceOf(SimulatedCrash);
+    await expect(runPipeline(deps, { jobId, crashAfter: 'tts.t1.v1' })).rejects.toBeInstanceOf(SimulatedCrash);
     expect(writeSpy).toHaveBeenCalledTimes(0);
-    expect((await deps.repo.stages.get(jobId, 'tts'))?.status).toBe('done');
+    expect((await deps.repo.stages.get(jobId, 'tts.t1.v1'))?.status).toBe('done');
 
     await expect(runPipeline(deps, { jobId: 'j_nope' })).rejects.toBeInstanceOf(JobNotFoundError);
   });
@@ -183,7 +183,7 @@ describe('resume (FND-03)', () => {
 
     const writeSpy = vi.spyOn(deps.llm, 'writeScript');
     const fcSpy = vi.spyOn(deps.llm, 'factCheck');
-    await expect(runPipeline(deps, { crashAfter: 'tts' })).rejects.toBeInstanceOf(SimulatedCrash);
+    await expect(runPipeline(deps, { crashAfter: 'tts.t1.v1' })).rejects.toBeInstanceOf(SimulatedCrash);
     expect(writeSpy).toHaveBeenCalledTimes(0);
     expect(fcSpy).toHaveBeenCalledTimes(1);
     expect(fcSpy.mock.calls[0]![0].script).toEqual(script);
@@ -198,12 +198,28 @@ describe('resume (FND-03)', () => {
   it('re-runs tts when its audio file is missing on resume', async () => {
     t = await makeTestDeps();
     const { deps } = t;
-    await expect(runPipeline(deps, { crashAfter: 'tts' })).rejects.toBeInstanceOf(SimulatedCrash);
+    await expect(runPipeline(deps, { crashAfter: 'tts.t1.v1' })).rejects.toBeInstanceOf(SimulatedCrash);
     const job = (await deps.repo.jobs.findRunning())!;
     const { rm } = await import('node:fs/promises');
-    await rm(path.join(job.dir, 'narration.wav'));
+    await rm(path.join(job.dir, 'takes', 't1.v1', 'narration.wav'));
     const ttsSpy = vi.spyOn(deps.tts, 'synthesize');
-    await expect(runPipeline(deps, { crashAfter: 'tts' })).rejects.toBeInstanceOf(SimulatedCrash);
+    await expect(runPipeline(deps, { crashAfter: 'tts.t1.v1' })).rejects.toBeInstanceOf(SimulatedCrash);
     expect(ttsSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('Pitfall 9: a changed speed factor re-runs only the speed stage on resume', async () => {
+    t = await makeTestDeps();
+    const { deps } = t;
+    await expect(runPipeline(deps, { crashAfter: 'speed.t1.v1' })).rejects.toBeInstanceOf(SimulatedCrash);
+    const job = (await deps.repo.jobs.findRunning())!;
+    const before = await deps.repo.stages.get(job.id, 'speed.t1.v1');
+    deps.config.audio.speed.factor = 1.05;
+    const ttsSpy = vi.spyOn(deps.tts, 'synthesize');
+    await expect(runPipeline(deps, { crashAfter: 'speed.t1.v1' })).rejects.toBeInstanceOf(SimulatedCrash);
+    expect(ttsSpy).toHaveBeenCalledTimes(0);
+    const after = await deps.repo.stages.get(job.id, 'speed.t1.v1');
+    expect(after?.inputSha).not.toBe(before?.inputSha);
+    const art = JSON.parse(await readFile(path.join(job.dir, 'speed.t1.v1.json'), 'utf8')) as { factor: number };
+    expect(art.factor).toBe(1.05);
   });
 });

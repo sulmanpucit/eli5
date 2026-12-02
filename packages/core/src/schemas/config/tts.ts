@@ -2,8 +2,11 @@ import { z } from 'zod';
 
 export const FakeTtsConfigSchema = z.object({
   provider: z.literal('fake'),
-  /** Synthetic speech rate for the fake provider. */
-  msPerWord: z.number().int().positive().default(400),
+  /** Synthetic speech rate (Pitfall 2: 340 ms/word keeps the 220-word fixture inside 62-88 s after the speed-up). */
+  msPerWord: z.number().int().positive().default(340),
+  /** Test hook for the duration loop: the first N takes of an adapter instance speak slowFactor times slower. */
+  slowTakes: z.number().int().nonnegative().default(0),
+  slowFactor: z.number().positive().default(1.5),
 });
 
 /**

@@ -12,6 +12,7 @@ export * from './captions/fold.js';
 export * from './captions/align.js';
 export * from './script/readability.js';
 export * from './script/targets.js';
+export * from './script/duration.js';
 export * from './script/lint.js';
 export * from './script/variation-pick.js';
 export * from './topics/similarity.js';

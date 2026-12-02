@@ -135,7 +135,7 @@ describe('runTopicLoop (D-09..D-12)', () => {
     expect(res.status).toBe('passed');
     if (res.status !== 'passed') return;
     expect(res.attempt).toBe('t1');
-    expect(order).toEqual(['topic.c1', 'dedupe.c1', 'safety.c1', 'variation.t1', 'script.t1', 'lint.t1', 'script.t1.lint1', 'lint.t1.lint1', 'factcheck.t1']);
+    expect(order).toEqual(['topic.c1', 'dedupe.c1', 'safety.c1', 'variation.t1', 'script.t1', 'lint.t1', 'script.t1.lint1', 'lint.t1.lint1', 'factcheck.t1', 'tts.t1.v1', 'speed.t1.v1']);
     const second = llm.writeScript.mock.calls[1]![0] as WriteScriptInput;
     expect(second.previous).toEqual(withMolecule(second));
     expect(second.feedback.lint).toContain('molecule');
@@ -195,6 +195,8 @@ describe('runTopicLoop (D-09..D-12)', () => {
       'script.t1.rev1',
       'lint.t1.rev1',
       'factcheck.t1.rev1',
+      'tts.t1.v1',
+      'speed.t1.v1',
     ]);
   });
 

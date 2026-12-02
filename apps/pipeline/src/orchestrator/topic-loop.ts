@@ -7,6 +7,10 @@ import {
   ScriptSchema,
   TopicSchema,
   TopicsExhaustedError,
+  TtsError,
+  checkDuration,
+  lengthFeedback,
+  type DurationDecision,
   VariationSchema,
   countWords,
   factCheckPasses,
@@ -20,7 +24,11 @@ import {
   type Topic,
   type WriteScriptFeedback,
 } from '@eli5/core';
+import { access, copyFile } from 'node:fs/promises';
+import path from 'node:path';
 import type { Deps } from '../container.js';
+import { SpeedArtifactSchema, speedUp, type SpeedArtifact } from '../stages/speed.js';
+import { TtsArtifactSchema, synthesizeText, ttsStageMeta, type TtsArtifact } from '../stages/tts.js';
 import { checkDuplicate } from '../stages/dedupe.js';
 import { factCheckScript } from '../stages/factcheck.js';
 import { runLint } from '../stages/lint.js';
@@ -45,11 +53,15 @@ export interface TopicGateReport {
 
 export type TopicLoopResult = TopicGateReport &
   (
-    | { status: 'passed'; topic: Topic; script: Script; factCheck: FactCheck; attempt: string }
+    | { status: 'passed'; topic: Topic; script: Script; factCheck: FactCheck; attempt: string; tts: TtsArtifact; speed: SpeedArtifact }
     | { status: 'exhausted'; rejected: Array<{ topicId: string; reason: string }> }
+    /** D-03: the voice provider failed after its retries; the run skips the slot and hands the topic back. */
+    | { status: 'tts_failed'; topic: Topic; error: TtsError }
   );
 
 const MAX_REASON = 1000;
+/** The winning take's sped-up narration, inside the job dir (props stages it into public/). */
+export const FINAL_NARRATION = 'narration.wav';
 
 /**
  * D-10: one line per failing claim (beat, claim, label, reason, fix) plus the verifier summary,
@@ -90,8 +102,12 @@ export function lintRejectionReason(issues: readonly LintIssue[]): string {
  * Topics come from the candidate gate (topic.cN -> dedupe.cN -> safety.cN; see nextTopic), so an unsafe
  * or duplicate topic never reaches a script.* stage.
  * Every step is a checkpointed stage (topic.cN, dedupe.cN, safety.cN, variation.tN, script.<key>, lint.<key>,
- * script.<key>.lintL, lint.<key>.lintL, factcheck.<key>, with key tN or tN.revR), so a killed run
+ * script.<key>.lintL, lint.<key>.lintL, factcheck.<key>, with key tN, tN.revR or tN.lenL), so a killed run
  * resumes mid-loop without repeating LLM calls.
+ * AUD-01..03 / D-08: an approved script is voiced (tts.tN.vK), sped up (speed.tN.vK) and checked against
+ * the 62-88 s window: tempo nudge (speed.tN.vK.n1), else a length revision (tN.lenL, linted and
+ * fact-checked again, then re-voiced), else the topic is rejected `length_out_of_range`. A TtsError of
+ * kind content_policy rejects the topic; any other TtsError returns `tts_failed` (D-03: slot skipped).
  */
 export async function runTopicLoop(deps: Deps, ctx: JobCtx, opts: TopicLoopOptions): Promise<TopicLoopResult> {
   const { config, repo } = deps;
@@ -234,13 +250,18 @@ export async function runTopicLoop(deps: Deps, ctx: JobCtx, opts: TopicLoopOptio
       return res;
     };
 
-    let previous: Script | null = null;
-    let factFeedback: string | null = null;
-    for (let rev = 0; rev <= maxRevisions; rev++) {
-      const key = rev === 0 ? `t${t}` : `t${t}.rev${rev}`;
+    type Draft =
+      | { kind: 'passed'; script: Script; factCheck: FactCheck; key: string }
+      | { kind: 'fact_failed'; script: Script; factCheck: FactCheck }
+      | { kind: 'stopped' };
 
-      let script = await write(key, previous, { fact: factFeedback });
-      if (!script) break;
+    /**
+     * One draft under `key`: write (or revise) → lint with up to maxLintRevisions targeted revisions →
+     * fact-check (verdict in code). Any text change is linted and fact-checked again (WR-04).
+     */
+    const draft = async (key: string, prev: Script | null, feedback: Partial<WriteScriptFeedback>): Promise<Draft> => {
+      let script = await write(key, prev, feedback);
+      if (!script) return { kind: 'stopped' };
       let checked = await lint(key, script);
       for (let l = 1; !checked.passed && l <= maxLintRevisions; l++) {
         const lintKey = `${key}.lint${l}`;
@@ -253,7 +274,7 @@ export async function runTopicLoop(deps: Deps, ctx: JobCtx, opts: TopicLoopOptio
         // A writer error inside the lint loop already set reason; otherwise report the lint codes.
         if (!reason.startsWith('writer_error')) reason = lintRejectionReason(checked.issues);
         log.warn({ stage: 'lint', attempt: key, reason }, 'lint errors remain after revisions');
-        break;
+        return { kind: 'stopped' };
       }
 
       // Only the verifier's claims are stored; the verdict is recomputed in code on every load (D-09).
@@ -279,21 +300,165 @@ export async function runTopicLoop(deps: Deps, ctx: JobCtx, opts: TopicLoopOptio
 
       if (factCheckPasses(fc)) {
         log.info({ stage: 'factcheck', attempt: key, claims: fc.claims.length }, 'fact-check passed');
-        return { status: 'passed', topic, script, factCheck: fc, attempt: key, ...gate };
+        return { kind: 'passed', script, factCheck: fc, key };
       }
-      log.warn(
-        { stage: 'factcheck', attempt: key, claims: fc.claims.length, failing: failingClaims(fc).length },
-        'fact-check failed',
-      );
-      previous = script;
-      factFeedback = buildFeedback(fc);
+      log.warn({ stage: 'factcheck', attempt: key, claims: fc.claims.length, failing: failingClaims(fc).length }, 'fact-check failed');
       reason = rejectionReason(fc);
+      return { kind: 'fact_failed', script, factCheck: fc };
+    };
+
+    let approved: Extract<Draft, { kind: 'passed' }> | null = null;
+    let previous: Script | null = null;
+    let factFeedback: string | null = null;
+    for (let rev = 0; rev <= maxRevisions; rev++) {
+      const key = rev === 0 ? `t${t}` : `t${t}.rev${rev}`;
+      const d = await draft(key, previous, { fact: factFeedback });
+      if (d.kind === 'stopped') break;
+      if (d.kind === 'passed') {
+        approved = d;
+        break;
+      }
+      previous = d.script;
+      factFeedback = buildFeedback(d.factCheck);
+    }
+
+    // AUD-01..03 / D-08: voice the approved script, speed it up and hold it to the 62-88 s window
+    // (tempo nudge, then at most pipeline.duration.lengthRevisions length revisions, else reject).
+    let take = 0;
+    for (let lengthRev = 0; approved; ) {
+      take++;
+      let voiced: VoiceResult;
+      try {
+        voiced = await voice(deps, ctx, { t, take, script: approved.script, crash });
+      } catch (e) {
+        if (!(e instanceof TtsError)) throw e;
+        if (e.kind === 'content_policy') {
+          // The text itself was refused: a script problem, so the topic is rejected and the loop goes on.
+          reason = `tts_content_policy: ${e.message}`;
+          log.warn({ stage: 'tts', attempt: `t${t}.v${take}`, kind: e.kind }, 'voice provider refused the text');
+          break;
+        }
+        // D-03: any other TTS failure skips the slot; no other voice is ever used.
+        return { status: 'tts_failed', topic, error: e, ...gate };
+      }
+      if (voiced.kind === 'ok') {
+        return { status: 'passed', topic, script: approved.script, factCheck: approved.factCheck, attempt: approved.key, tts: voiced.tts, speed: voiced.speed, ...gate };
+      }
+      if (lengthRev >= config.pipeline.duration.lengthRevisions) {
+        reason = `length_out_of_range: ${(voiced.durationMs / 1000).toFixed(1)} s`;
+        log.warn({ stage: 'duration', attempt: `t${t}.v${take}`, durationMs: voiced.durationMs }, 'video length still outside the window');
+        break;
+      }
+      lengthRev++;
+      const lenKey = `t${t}.len${lengthRev}`;
+      const length = lengthFeedback(voiced.decision, voiced.durationMs, config.pipeline.duration.windowMs);
+      log.info({ stage: 'duration', attempt: lenKey, direction: voiced.decision.direction, words: voiced.decision.words }, 'length revision');
+      const d = await draft(lenKey, approved.script, { length });
+      if (d.kind !== 'passed') break;
+      approved = d;
     }
 
     await repo.topics.markRejected(topic.id, reason.slice(0, MAX_REASON));
     rejected.push({ topicId: topic.id, reason });
-    log.warn({ stage: 'factcheck', topicId: topic.id, reason }, 'topic rejected');
+    log.warn({ stage: 'topic', topicId: topic.id, reason }, 'topic rejected');
   }
 
   return { status: 'exhausted', rejected, ...gate };
+}
+
+type VoiceResult =
+  | { kind: 'ok'; tts: TtsArtifact; speed: SpeedArtifact }
+  | { kind: 'revise'; decision: Extract<DurationDecision, { kind: 'revise' }>; durationMs: number };
+
+/** What identifies a take's voice (part of the tts inputSha, T-02-17). */
+function voiceIdentity(cfg: Deps['config']['tts']): { provider: string; voice: string; model: string | null } {
+  switch (cfg.provider) {
+    case 'fal':
+      return { provider: 'fal', voice: cfg.voice, model: cfg.model };
+    case 'edge':
+      return { provider: 'edge', voice: cfg.voice, model: null };
+    default:
+      return { provider: 'fake', voice: 'fake-blip', model: `msPerWord=${cfg.msPerWord}` };
+  }
+}
+
+async function exists(file: string): Promise<boolean> {
+  return access(file).then(
+    () => true,
+    () => false,
+  );
+}
+
+/**
+ * One take: tts.tN.vK (narration through the TtsProvider into takes/tN.vK/) → speed.tN.vK (ffmpeg
+ * time-stretch + caption scaling) → checkDuration. A take slightly outside the window gets one tempo
+ * nudge (speed.tN.vK.n1). The winning take is copied to narration.wav.
+ */
+async function voice(
+  deps: Deps,
+  ctx: JobCtx,
+  args: { t: number; take: number; script: Script; crash: (stage: string) => void },
+): Promise<VoiceResult> {
+  const { config } = deps;
+  const { t, take, script, crash } = args;
+  const takeKey = `t${t}.v${take}`;
+  const narration = scriptToNarration(script);
+  const words = countWords(narration);
+  const outDir = path.join(ctx.dir, 'takes', takeKey);
+
+  const tts = await runStage(
+    ctx,
+    `tts.${takeKey}`,
+    TtsArtifactSchema,
+    async () => {
+      const res = await synthesizeText(deps, narration, outDir);
+      const value = { ...res, audioFile: path.relative(ctx.dir, path.join(outDir, res.audioFile)) };
+      return { value, meta: ttsStageMeta(res, script) };
+    },
+    {
+      inputSha: sha256Json({ narration, ...voiceIdentity(config.tts) }),
+      isValid: (v) => exists(path.join(ctx.dir, v.audioFile)),
+    },
+  );
+  ctx.logger.info(
+    { stage: 'tts', attempt: takeKey, provider: tts.provider, voice: tts.voice, words: tts.captions.length, estimatedCostUsd: tts.estimatedCostUsd ?? null, requestId: tts.requestId ?? null },
+    'narration ready',
+  );
+  crash(`tts.${takeKey}`);
+
+  const { factor: baseFactor, engine, nudgeBand } = config.audio.speed;
+  const ttsSha = sha256Json(tts);
+  const speedStage = async (key: string, factor: number): Promise<SpeedArtifact> => {
+    const sp = await runStage(
+      ctx,
+      `speed.${key}`,
+      SpeedArtifactSchema,
+      async () => {
+        const value = await speedUp(deps, { jobDir: ctx.dir, tts, factor, engine, outFile: `narration.${key}.wav` });
+        return { value, meta: { provider: engine, meta: { factor, engine, words, durationMs: value.durationMs } } };
+      },
+      { inputSha: sha256Json({ ttsSha, factor, engine }), isValid: (v) => exists(path.join(ctx.dir, v.audioFile)) },
+    );
+    ctx.logger.info({ stage: 'speed', attempt: key, factor, engine, durationMs: sp.durationMs }, 'narration sped up');
+    crash(`speed.${key}`);
+    return sp;
+  };
+
+  const durationCfg = { ...config.pipeline.duration, tailMs: config.render.tailMs };
+  let speed = await speedStage(takeKey, baseFactor);
+  let decision = checkDuration(speed.durationMs, durationCfg, { factor: baseFactor, baseFactor, nudgeBand });
+  if (decision.kind === 'nudge') {
+    // One free tempo nudge per take (no re-voice), then the window is checked again without nudging.
+    speed = await speedStage(`${takeKey}.n1`, decision.factor);
+    decision = checkDuration(speed.durationMs, durationCfg, { factor: decision.factor, baseFactor, nudgeBand: 0 });
+  }
+  if (decision.kind === 'revise') {
+    ctx.logger.warn({ stage: 'duration', attempt: takeKey, durationMs: speed.durationMs, direction: decision.direction, words: decision.words }, 'video length outside the window');
+    return { kind: 'revise', decision, durationMs: speed.durationMs };
+  }
+  if (decision.kind === 'nudge') throw new Error('unreachable: second nudge');
+
+  await copyFile(path.join(ctx.dir, speed.audioFile), path.join(ctx.dir, FINAL_NARRATION));
+  ctx.logger.info({ stage: 'duration', attempt: takeKey, durationMs: speed.durationMs, factor: speed.factor }, 'video length inside the window');
+  return { kind: 'ok', tts, speed: { ...speed, audioFile: FINAL_NARRATION } };
 }

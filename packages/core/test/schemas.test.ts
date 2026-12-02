@@ -141,7 +141,7 @@ describe('AppConfigSchema', () => {
   it('applies fake provider defaults', () => {
     const cfg = AppConfigSchema.parse({});
     if (cfg.llm.provider === 'fake') expect(cfg.llm.failFactCheck).toBe(false);
-    if (cfg.tts.provider === 'fake') expect(cfg.tts.msPerWord).toBe(400);
+    if (cfg.tts.provider === 'fake') expect(cfg.tts.msPerWord).toBe(340);
   });
 
   it('rejects an unknown llm provider (T-01-01)', () => {
