@@ -1,0 +1,22 @@
+# CONT-06 / D-07: per-video variety chosen in code (packages/core pickVariation). The same
+# structure + hook style + analogy world never repeats within the last 5 jobs, and the structure + hook
+# style pair never repeats back to back. lintScript checks the script against the chosen structure.
+
+# Role sequences. A role may span consecutive beats (e.g. two picture beats); exactly one reveal.
+structures:
+  A-classic: [hook, picture, question, reveal, wow, callback, close]
+  B-myth-first: [hook, wrong_guess, question, reveal, wow, close]
+  C-zoom: [hook, picture, reveal, wow, callback, close]
+  D-what-if: [hook, picture, question, reveal, callback, close]
+
+hookStyles:
+  - contrast          # "Why is the sky blue? Not green. Not pink. Blue."
+  - surprising_claim  # "Your body is mostly empty space."
+  - what_if           # "What if the moon vanished tonight?"
+  - you_centric       # "You do this twenty times a day without noticing."
+  - wrong_answer      # opens on the common wrong answer (B-myth-first only)
+
+analogyWorlds: [kitchen, sports, playground, traffic, music, animals, toys_games, weather, shopping]
+
+incompatible:
+  - { hookStyle: wrong_answer, onlyWith: B-myth-first }

@@ -12,7 +12,8 @@ export async function buildRenderProps(deps: Deps, script: Script, tts: TtsResul
   if (!last) throw new Error('TTS returned no captions');
 
   const props = RenderPropsSchema.parse({
-    hook: script.hook,
+    // D-09: no on-screen summary text; the hook beat's narration is the title text.
+    hook: script.beats[0]?.narration ?? '',
     audioFile: tts.audioFile,
     captions: tts.captions,
     durationMs: last.endMs + deps.config.render.tailMs,

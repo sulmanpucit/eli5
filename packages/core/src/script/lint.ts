@@ -286,7 +286,7 @@ export function lintFeedback(issues: readonly LintIssue[]): string {
   return issues
     .map((i) => {
       const where = i.beatId ? ` beat ${i.beatId}` : ' script';
-      const say = i.say ? ` (say: ${i.say})` : '';
+      const say = i.say && !i.message.includes(i.say) ? ` (say: ${i.say})` : '';
       return `- [${i.code}]${where}: ${i.message}${say}`;
     })
     .join('\n');

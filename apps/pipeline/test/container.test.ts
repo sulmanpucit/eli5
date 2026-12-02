@@ -8,6 +8,7 @@ import { RenderPropsSchema } from '@eli5/core';
 import { ConfigError, loadConfig } from '../src/config.js';
 import { runPipeline } from '../src/orchestrator/run.js';
 import { makeTestDeps } from './helpers/deps.js';
+import { writerInput } from './helpers/scripts.js';
 
 const repoRoot = fileURLToPath(new URL('../../../', import.meta.url)).replace(/\/$/, '');
 
@@ -82,15 +83,15 @@ describe('buildContainer', () => {
     expect(cli.category).toBe('cli');
     expect(cli.id).toMatch(/^cli-[0-9a-f]{8}$/);
 
-    const script = await deps.llm.writeScript({ question: topic.question, category: topic.category, feedback: null });
+    const script = await deps.llm.writeScript(writerInput({ question: topic.question, category: topic.category }));
     expect(script.provider).toBe('fake');
-    expect(script.output.hook).toBe(topic.question);
-    expect(script.output.beats.map((b) => b.kind)).toEqual(['explanation', 'analogy', 'twist']);
+    expect(script.output.beats[0]!.narration.startsWith(topic.question)).toBe(true);
+    expect(script.output.beats.map((b) => b.role)).toEqual(['hook', 'picture', 'picture', 'question', 'reveal', 'wow', 'callback', 'close']);
 
     const fc = await deps.llm.factCheck({ question: topic.question, script: script.output });
     expect(fc.output.claims.length).toBeGreaterThan(0);
     expect(fc.output.claims.every((c) => c.label === 'accurate')).toBe(true);
-    expect(fc.promptVersion).toBe('fake-v1');
+    expect(fc.promptVersion).toBe('fake-v2');
 
     await expect(deps.notifier.alert({ level: 'info', stage: 'test', message: 'hello' })).resolves.toBeUndefined();
     deps.closeDb();
@@ -99,7 +100,7 @@ describe('buildContainer', () => {
   it('fake LLM returns a misleading claim when failFactCheck is set', async () => {
     const t = await makeTestDeps({ config: (c) => (c.llm = { provider: 'fake', failFactCheck: true }) });
     const { deps } = t;
-    const script = await deps.llm.writeScript({ question: 'Q?', category: 'c', feedback: null });
+    const script = await deps.llm.writeScript(writerInput({ question: 'Q?', category: 'c' }));
     const fc = await deps.llm.factCheck({ question: 'Q?', script: script.output });
     expect(fc.output.claims.some((c) => c.label === 'misleading')).toBe(true);
     await t.cleanup();
@@ -170,9 +171,10 @@ describe('runPipeline', () => {
       expect(summary.videoPath).toBe(path.join(jobDir, 'video.mp4'));
       expect(existsSync(summary.videoPath!)).toBe(true);
 
-      for (const f of ['topic.t1.json', 'script.t1.json', 'factcheck.t1.json', 'tts.json', 'props.json', 'render.json']) expect(existsSync(path.join(jobDir, f))).toBe(true);
+      for (const f of ['topic.t1.json', 'variation.t1.json', 'script.t1.json', 'lint.t1.json', 'factcheck.t1.json', 'tts.json', 'props.json', 'render.json']) expect(existsSync(path.join(jobDir, f))).toBe(true);
       const props = RenderPropsSchema.parse(JSON.parse(await readFile(path.join(jobDir, 'props.json'), 'utf8')));
-      expect(props.hook).toBe('Why do cats purr?');
+      // The fake writer always narrates the sky-blue script; the hook text is its first beat.
+      expect(props.hook).toBe('Why is the sky blue? Not green. Not pink. Blue.');
       expect(props.durationMs).toBe(props.captions.at(-1)!.endMs + config.render.tailMs);
       expect(props.audioFile).toBe('narration.wav');
       expect(existsSync(path.join(jobDir, 'public', 'narration.wav'))).toBe(true);

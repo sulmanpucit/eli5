@@ -3,7 +3,7 @@ import { ConfigError } from '../../config.js';
 import type { AdapterDeps } from '../deps.js';
 import { createAnthropicLlmClient } from './anthropic.js';
 import { createFakeLlmClient } from './fake.js';
-import { loadPrompt } from './prompts.js';
+import { loadJargon, loadPromptTemplate } from './prompts.js';
 
 export function createLlmClient(cfg: AppConfig['llm'], deps: AdapterDeps): LlmClient {
   switch (cfg.provider) {
@@ -16,7 +16,8 @@ export function createLlmClient(cfg: AppConfig['llm'], deps: AdapterDeps): LlmCl
       const promptsDir = deps.config.paths.promptsDir;
       return createAnthropicLlmClient(cfg, {
         apiKey,
-        prompts: { script: loadPrompt(promptsDir, 'script'), factcheck: loadPrompt(promptsDir, 'factcheck') },
+        templates: { script: loadPromptTemplate(promptsDir, 'script'), factcheck: loadPromptTemplate(promptsDir, 'factcheck') },
+        jargon: loadJargon(promptsDir),
         logger: deps.logger,
       });
     }

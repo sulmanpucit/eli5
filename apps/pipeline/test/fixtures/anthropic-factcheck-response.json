@@ -6,7 +6,7 @@
   "content": [
     {
       "type": "text",
-      "text": "{\"claims\": [{\"claim\": \"Sunlight is a mix of all visible colors\", \"label\": \"accurate\", \"reason\": \"White sunlight contains the full visible spectrum.\", \"fix\": null}, {\"claim\": \"Shorter blue wavelengths scatter more than red off air molecules\", \"label\": \"accurate\", \"reason\": \"Rayleigh scattering scales with the inverse fourth power of wavelength.\", \"fix\": null}, {\"claim\": \"Violet scatters more but our eyes are less sensitive to it\", \"label\": \"oversimplified_but_fair\", \"reason\": \"Also partly because sunlight has less violet; acceptable simplification.\", \"fix\": null}], \"summary\": \"All claims are accurate or fair simplifications.\"}"
+      "text": "{\"claims\": [{\"claim\": \"Sunlight is a mix of all visible colors\", \"label\": \"accurate\", \"reason\": \"White sunlight contains the full visible spectrum.\", \"fix\": null, \"beatId\": \"b2\", \"where\": \"narration\"}, {\"claim\": \"Shorter blue wavelengths scatter more than red off air molecules\", \"label\": \"accurate\", \"reason\": \"Rayleigh scattering scales with the inverse fourth power of wavelength.\", \"fix\": null, \"beatId\": \"b5\", \"where\": \"narration\"}, {\"claim\": \"Violet scatters more but our eyes are less sensitive to it\", \"label\": \"oversimplified_but_fair\", \"reason\": \"Also partly because sunlight has less violet; acceptable simplification.\", \"fix\": null, \"beatId\": \"b6\", \"where\": \"narration\"}], \"summary\": \"All claims are accurate or fair simplifications.\"}"
     }
   ],
   "stop_reason": "end_turn",

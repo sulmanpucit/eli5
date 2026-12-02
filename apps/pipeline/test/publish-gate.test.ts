@@ -6,6 +6,7 @@ import { runPipeline } from '../src/orchestrator/run.js';
 import { isDryRun, isKillSwitchOn } from '../src/orchestrator/switches.js';
 import { buildBasicMetadata } from '../src/stages/metadata.js';
 import { makeTestDeps, type TestDeps } from './helpers/deps.js';
+import { skyBlue } from './helpers/scripts.js';
 
 // The publish gate is about state and switches, not pixels: render.test.ts and e2e cover rendering.
 vi.mock('../src/stages/render.js', () => ({
@@ -195,18 +196,13 @@ describe('publish gate (FND-06)', () => {
 
 describe('buildBasicMetadata', () => {
   it('uses the question as title, strips < and >, and adds #Shorts', () => {
-    const script = {
-      hook: 'Why is <b>the sky</b> blue?',
-      beats: [{ kind: 'explanation' as const, narration: 'Light > dark.', diagramCue: null }],
-      analogy: 'a',
-      loopBackClose: 'c',
-      estimatedWords: 5,
-    };
+    const script = { ...skyBlue(), summary: 'Light > dark <b>always</b>.' };
     const md = buildBasicMetadata(script, { id: 's', question: 'Why <is> the sky blue?' + 'x'.repeat(200), category: 'science-nature', source: 'seed' }, 'Chan');
     expect(md.title.length).toBeLessThanOrEqual(90);
     expect(md.title).not.toMatch(/[<>]/);
     expect(md.description).not.toMatch(/[<>]/);
     expect(md.description).toContain('#Shorts #ELI5');
+    expect(md.description.startsWith('Light  dark balways/b.')).toBe(true);
     expect(md.tags).toEqual(['eli5', 'explained', 'science-nature']);
   });
 });

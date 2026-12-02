@@ -1,8 +1,9 @@
-import { and, desc, eq } from 'drizzle-orm';
-import type { Topic } from '@eli5/core';
+import { and, desc, eq, isNotNull } from 'drizzle-orm';
+import type { Topic, Variation } from '@eli5/core';
 import type { Db } from './client.js';
 import {
   jobStages,
+  jobVariations,
   jobs,
   oauthTokens,
   topics,
@@ -10,6 +11,7 @@ import {
   type JobRow,
   type JobStageRow,
   type JobStatus,
+  type JobVariationRow,
   type OauthTokenRow,
   type TopicStatus,
   type UploadRow,
@@ -21,6 +23,10 @@ export interface StageMeta {
   provider?: string | null | undefined;
   model?: string | null | undefined;
   promptVersion?: string | null | undefined;
+  /** WR-04: sha256 of the stage's upstream input (set by runStage, not by stage functions). */
+  inputSha?: string | null | undefined;
+  /** Stage facts stored as JSON (word counts, lint warnings, costs). */
+  meta?: Record<string, unknown> | null | undefined;
 }
 
 export interface StageDone extends StageMeta {
@@ -129,6 +135,8 @@ export function createRepo(db: Db) {
           provider: meta.provider ?? null,
           model: meta.model ?? null,
           promptVersion: meta.promptVersion ?? null,
+          inputSha: null,
+          meta: null,
           startedAt: now(),
           finishedAt: null,
         };
@@ -145,12 +153,50 @@ export function createRepo(db: Db) {
           provider: done.provider ?? null,
           model: done.model ?? null,
           promptVersion: done.promptVersion ?? null,
+          inputSha: done.inputSha ?? null,
+          meta: done.meta == null ? null : JSON.stringify(done.meta),
           finishedAt: now(),
         };
         await db
           .insert(jobStages)
           .values({ jobId, stage, ...set })
           .onConflictDoUpdate({ target: [jobStages.jobId, jobStages.stage], set });
+      },
+    },
+
+    variations: {
+      /** Record the job's pick (upsert on jobId: a later topic attempt in the same job replaces it). */
+      async record(v: Variation & { jobId: string; topicId: string }): Promise<void> {
+        const set = {
+          topicId: v.topicId,
+          structure: v.structure,
+          hookStyle: v.hookStyle,
+          analogyWorld: v.analogyWorld,
+          createdAt: now(),
+        };
+        await db
+          .insert(jobVariations)
+          .values({ jobId: v.jobId, ...set })
+          .onConflictDoUpdate({ target: jobVariations.jobId, set });
+      },
+      async get(jobId: string): Promise<JobVariationRow | null> {
+        return (await db.select().from(jobVariations).where(eq(jobVariations.jobId, jobId)).get()) ?? null;
+      },
+      /** The n most recent picks, newest first (CONT-06 history). */
+      async recent(n: number): Promise<JobVariationRow[]> {
+        return db.select().from(jobVariations).orderBy(desc(jobVariations.createdAt)).limit(n).all();
+      },
+      async lastMusicTrackId(): Promise<string | null> {
+        const row = await db
+          .select({ id: jobVariations.musicTrackId })
+          .from(jobVariations)
+          .where(isNotNull(jobVariations.musicTrackId))
+          .orderBy(desc(jobVariations.createdAt))
+          .get();
+        return row?.id ?? null;
+      },
+      async setMusicTrack(jobId: string, trackId: string): Promise<void> {
+        await db.update(jobVariations).set({ musicTrackId: trackId }).where(eq(jobVariations.jobId, jobId));
       },
     },
 

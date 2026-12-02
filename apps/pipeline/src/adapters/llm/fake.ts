@@ -1,45 +1,41 @@
-import type { FactCheck, LlmClient, LlmResult, Script } from '@eli5/core';
+import type { BeatRole, FactCheck, LlmClient, LlmResult, Script } from '@eli5/core';
 import type { FakeLlmConfigSchema } from '@eli5/core';
 import type { z } from 'zod';
+import { SKY_BLUE_SCRIPT } from './fake-script.js';
 
 type FakeLlmConfig = z.infer<typeof FakeLlmConfigSchema>;
 
-const meta = { provider: 'fake', model: 'fake', promptVersion: 'fake-v1' } as const;
+const meta = { provider: 'fake', model: 'fake', promptVersion: 'fake-v2' } as const;
 
-function countWords(s: string): number {
-  return s.split(/\s+/).filter(Boolean).length;
+/**
+ * The fixture script with its beat roles relabelled to follow `structureRoles`. The fixture has 8
+ * beats and every catalog structure has 6-7 roles: beat 1 stays hook, the last beat stays close, and
+ * the surplus beats repeat the role after the hook (picture or wrong_guess), so the collapsed role
+ * sequence equals the structure and there is exactly one reveal. Narration and visuals are unchanged,
+ * so the result passes lintScript for every catalog structure.
+ */
+export function fakeScriptFor(structureRoles: readonly BeatRole[]): Script {
+  const script = structuredClone(SKY_BLUE_SCRIPT);
+  const n = script.beats.length;
+  const roles = [...structureRoles];
+  if (roles.length < 3 || roles.length > n || roles[0] !== 'hook' || roles.at(-1) !== 'close') {
+    throw new Error(`fake writer cannot fit structure ${roles.join(',')} into ${n} beats`);
+  }
+  const surplus = n - roles.length;
+  const filled: BeatRole[] = [roles[0]!, ...Array<BeatRole>(surplus).fill(roles[1]!), ...roles.slice(1)];
+  script.beats.forEach((b, i) => (b.role = filled[i]!));
+  return script;
 }
 
-/** Deterministic writer + verifier. failFactCheck makes the verifier flag one misleading claim. */
+/**
+ * Deterministic writer + verifier. The writer returns the same lint-passing script for the same
+ * structure (first draft and every revision), so loops converge. failFactCheck makes the verifier flag
+ * one misleading claim on every call.
+ */
 export function createFakeLlmClient(cfg: FakeLlmConfig): LlmClient {
   return {
-    async writeScript({ question }): Promise<LlmResult<Script>> {
-      const beats: Script['beats'] = [
-        {
-          kind: 'explanation',
-          narration: 'Here is the short version that a curious five year old would get.',
-          diagramCue: null,
-        },
-        {
-          kind: 'analogy',
-          narration: 'Think of it like a busy playground where everyone bumps into each other.',
-          diagramCue: null,
-        },
-        {
-          kind: 'twist',
-          narration: 'And the surprising part is that you see it happen every single day.',
-          diagramCue: null,
-        },
-      ];
-      const loopBackClose = `So next time someone asks you, just remember: ${question}`;
-      const script: Script = {
-        hook: question,
-        beats,
-        analogy: 'A busy playground where everyone bumps into each other.',
-        loopBackClose,
-        estimatedWords: countWords([question, ...beats.map((b) => b.narration), loopBackClose].join(' ')),
-      };
-      return { output: script, ...meta };
+    async writeScript({ structureRoles }): Promise<LlmResult<Script>> {
+      return { output: fakeScriptFor(structureRoles), ...meta };
     },
 
     async factCheck({ script }): Promise<LlmResult<FactCheck>> {
@@ -48,13 +44,18 @@ export function createFakeLlmClient(cfg: FakeLlmConfig): LlmClient {
         label: 'accurate',
         reason: 'fake verifier accepts every claim',
         fix: null,
+        beatId: b.id,
+        where: 'narration',
       }));
       if (cfg.failFactCheck) {
+        const first = script.beats[0];
         claims.push({
-          claim: script.beats[0]?.narration ?? script.hook,
+          claim: first?.narration ?? script.summary,
           label: 'misleading',
           reason: 'fake verifier configured to fail (llm.failFactCheck)',
           fix: 'Rewrite the claim with the correct mechanism.',
+          beatId: first?.id ?? null,
+          where: 'narration',
         });
       }
       return { output: { claims, summary: cfg.failFactCheck ? 'fake: failing' : 'fake: all accurate' }, ...meta };

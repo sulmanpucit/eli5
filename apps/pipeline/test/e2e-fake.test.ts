@@ -6,6 +6,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { RunSummarySchema } from '@eli5/core';
+import { openDb } from '../src/db/client.js';
+import { createRepo } from '../src/db/repo.js';
 import { probe } from './helpers/ffprobe.js';
 
 const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
@@ -99,6 +101,19 @@ describe('e2e: pnpm eli5 run with fakes', () => {
       expect(info.videoCodec).toBe('h264');
       expect(info.audioCodec).toBe('aac');
       expect(info.durationSec ?? 0).toBeGreaterThan(3);
+
+      // CONT-06: the job records its variation pick; the new lint stage ran before the fact-check.
+      const jobDir = path.dirname(summary.videoPath!);
+      expect(existsSync(path.join(jobDir, 'variation.t1.json'))).toBe(true);
+      expect(existsSync(path.join(jobDir, 'lint.t1.json'))).toBe(true);
+      const { db, close } = await openDb({ url: `file:${path.join(tmp, 'state.db')}` });
+      try {
+        const row = await createRepo(db).variations.get(summary.jobId);
+        expect(row).not.toBeNull();
+        expect(row!.structure).toMatch(/^[A-D]-/);
+      } finally {
+        close();
+      }
     },
     300_000,
   );

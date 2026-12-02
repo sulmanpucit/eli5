@@ -65,7 +65,7 @@ function setByPath(obj: Plain, dotted: string, value: unknown): void {
   node[keys.at(-1)!] = value;
 }
 
-function readYaml(file: string): Plain {
+export function readYaml(file: string): Plain {
   if (!existsSync(file)) return {};
   let parsed: unknown;
   try {
@@ -122,6 +122,7 @@ export function loadConfig({ root, env = process.env }: LoadConfigOptions): AppC
     runsDir: path.resolve(root, cfg.paths.runsDir),
     seedsFile: path.resolve(root, cfg.paths.seedsFile),
     promptsDir: path.resolve(root, cfg.paths.promptsDir),
+    variationFile: path.resolve(root, cfg.paths.variationFile),
   };
   cfg.db.url = resolveDbUrl(root, cfg.db.url);
   return cfg;

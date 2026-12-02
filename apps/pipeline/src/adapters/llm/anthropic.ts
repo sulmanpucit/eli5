@@ -6,19 +6,24 @@ import {
   ScriptSchema,
   type AnthropicLlmConfigSchema,
   type FactCheck,
+  type JargonConfig,
   type LlmClient,
   type LlmResult,
   type Script,
+  type WriteScriptInput,
 } from '@eli5/core';
 import type { z } from 'zod';
 import type { Logger } from '../../logger.js';
-import type { LoadedPrompt } from './prompts.js';
+import { factcheckPromptVars, renderPrompt, scriptPromptVars, type LoadedPrompt } from './prompts.js';
 
 export type AnthropicLlmConfig = z.infer<typeof AnthropicLlmConfigSchema>;
 
 export interface AnthropicLlmDeps {
   apiKey: string;
-  prompts: { script: LoadedPrompt; factcheck: LoadedPrompt };
+  /** Raw prompt templates (config/prompts/*.md); rendered per call with the jargon lists and targets. */
+  templates: { script: string; factcheck: string };
+  /** D-06: the single word-list source (config/prompts/jargon.yaml). */
+  jargon: JargonConfig;
   logger: Logger;
   /** Injectable fetch (tests mock HTTP with it). */
   fetch?: typeof fetch;
@@ -79,21 +84,13 @@ export function createAnthropicLlmClient(cfg: AnthropicLlmConfig, deps: Anthropi
   }
 
   return {
-    writeScript({ question, category, feedback }): Promise<LlmResult<Script>> {
-      const parts = [`Question: ${question}`, `Category: ${category}`];
-      if (feedback) {
-        parts.push(
-          '',
-          'This is a revision. The fact-checker flagged these problems in your previous script. Fix each listed claim:',
-          feedback,
-        );
-      }
+    writeScript(input): Promise<LlmResult<Script>> {
       return call({
         role: 'writer',
         model: cfg.writerModel,
         effort: cfg.writerEffort,
-        prompt: deps.prompts.script,
-        user: parts.join('\n'),
+        prompt: renderPrompt(deps.templates.script, scriptPromptVars(deps.jargon, input.targetWords)),
+        user: buildWriterMessage(input),
         schema: ScriptSchema,
       });
     },
@@ -104,10 +101,33 @@ export function createAnthropicLlmClient(cfg: AnthropicLlmConfig, deps: Anthropi
         role: 'verifier',
         model: cfg.verifierModel,
         effort: cfg.verifierEffort,
-        prompt: deps.prompts.factcheck,
+        prompt: renderPrompt(deps.templates.factcheck, factcheckPromptVars(deps.jargon)),
         user,
         schema: FactCheckSchema,
       });
     },
   };
+}
+
+/**
+ * WR-05 / RESEARCH Pattern 2: the writer user message. A revision carries the previous script as JSON
+ * plus only the feedback blocks that asked for changes, so the writer edits instead of starting over.
+ */
+export function buildWriterMessage(input: WriteScriptInput): string {
+  const parts = [
+    `Question: ${input.question}`,
+    `Category: ${input.category}`,
+    `Structure: ${input.variation.structure} (${input.structureRoles.join(' -> ')})`,
+    `Hook style: ${input.variation.hookStyle}`,
+    `Analogy world: ${input.variation.analogyWorld}`,
+    `Target words: ${input.targetWords.min}-${input.targetWords.max}`,
+  ];
+  if (input.previous) {
+    parts.push('', 'This is a revision.', 'Previous script (JSON):', JSON.stringify(input.previous, null, 2));
+    const { fact, lint, length } = input.feedback;
+    if (fact) parts.push('', 'Fact-check feedback:', fact);
+    if (lint) parts.push('', 'Lint feedback:', lint);
+    if (length) parts.push('', 'Length feedback:', length);
+  }
+  return parts.join('\n');
 }

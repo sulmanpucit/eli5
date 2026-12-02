@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { LlmOutputError, type Claim, type FactCheck, type LlmClient, type Script } from '@eli5/core';
+import { LlmOutputError, type Claim, type FactCheck, type LlmClient, type Script, type WriteScriptInput } from '@eli5/core';
+import { fakeScriptFor } from '../src/adapters/llm/fake.js';
 import type { JobCtx } from '../src/orchestrator/checkpoint.js';
 import { SimulatedCrash, runPipeline } from '../src/orchestrator/run.js';
 import { runTopicLoop } from '../src/orchestrator/topic-loop.js';
@@ -19,22 +20,8 @@ vi.mock('../src/stages/render.js', () => ({
 
 const meta = { provider: 'stub', model: 'stub-model', promptVersion: 'stub-v1' };
 
-function script(question: string): Script {
-  return {
-    hook: question,
-    beats: [
-      { kind: 'explanation', narration: 'First explanation sentence.', diagramCue: null },
-      { kind: 'analogy', narration: 'It is like a crowded hallway.', diagramCue: 'a hallway' },
-      { kind: 'twist', narration: 'And here is the twist.', diagramCue: null },
-    ],
-    analogy: 'A crowded hallway.',
-    loopBackClose: `Which is why, ${question}`,
-    estimatedWords: 30,
-  };
-}
-
 const good: FactCheck = {
-  claims: [{ claim: 'Sunlight scatters', label: 'accurate', reason: 'Rayleigh scattering', fix: null }],
+  claims: [{ claim: 'Sunlight bounces', label: 'accurate', reason: 'Rayleigh scattering', fix: null, beatId: 'b5', where: 'narration' }],
   summary: 'all good',
 };
 
@@ -44,26 +31,55 @@ function bad(n: number): FactCheck {
     label: 'misleading',
     reason: `Because reason ${n}`,
     fix: `Correct wording ${n}`,
+    beatId: 'b5',
+    where: 'narration',
   };
   return { claims: [good.claims[0]!, c], summary: `summary ${n}` };
 }
 
-type FcStep = FactCheck | Error;
+/** A lint-failing first draft: the reveal beat says "molecule". */
+function withMolecule(input: WriteScriptInput): Script {
+  const s = fakeScriptFor(input.structureRoles);
+  const reveal = s.beats.find((b) => b.role === 'reveal')!;
+  reveal.narration = `${reveal.narration} Each molecule helps.`;
+  return s;
+}
 
-/** Writer always succeeds; verifier returns (or throws) the scripted sequence, then passes. */
-function stubLlm(steps: FcStep[]): LlmClient & {
+type FcStep = FactCheck | Error;
+type WriteStep = (input: WriteScriptInput) => Script;
+
+/**
+ * Writer returns the queued drafts (then the lint-clean fake script for the chosen structure);
+ * verifier returns (or throws) the scripted sequence, then passes.
+ */
+function stubLlm(steps: FcStep[], writes: WriteStep[] = []): LlmClient & {
   writeScript: ReturnType<typeof vi.fn>;
   factCheck: ReturnType<typeof vi.fn>;
 } {
   const queue = [...steps];
+  const wqueue = [...writes];
   return {
-    writeScript: vi.fn(async ({ question }: { question: string }) => ({ output: script(question), ...meta })),
+    writeScript: vi.fn(async (input: WriteScriptInput) => {
+      const next = wqueue.shift();
+      return { output: next ? next(input) : fakeScriptFor(input.structureRoles), ...meta };
+    }),
     factCheck: vi.fn(async () => {
       const next = queue.shift() ?? good;
       if (next instanceof Error) throw next;
       return { output: next, ...meta };
     }),
   };
+}
+
+/** Stage keys in the order runStage started them. */
+function recordStages(deps: TestDeps['deps']): string[] {
+  const order: string[] = [];
+  const orig = deps.repo.stages.markRunning.bind(deps.repo.stages);
+  vi.spyOn(deps.repo.stages, 'markRunning').mockImplementation(async (jobId, stage, m) => {
+    order.push(stage);
+    return orig(jobId, stage, m);
+  });
+  return order;
 }
 
 describe('runTopicLoop (D-09..D-12)', () => {
@@ -90,8 +106,53 @@ describe('runTopicLoop (D-09..D-12)', () => {
     expect(res.attempt).toBe('t1');
     expect(res.topic.id).toBe('sci-001');
     expect(llm.writeScript).toHaveBeenCalledTimes(1);
-    expect(llm.writeScript.mock.calls[0]![0]).toMatchObject({ feedback: null });
+    expect(llm.writeScript.mock.calls[0]![0]).toMatchObject({ previous: null, feedback: { fact: null, lint: null, length: null } });
+    expect(llm.writeScript.mock.calls[0]![0].targetWords).toEqual({ min: 208, max: 232 });
     expect((await t!.deps.repo.topics.get('sci-001'))?.status).toBe('in_progress');
+  });
+
+  it('CONT-06: variation.t1 is recorded in job_variations and passed to the writer', async () => {
+    const llm = stubLlm([]);
+    const ctx = await setup(llm);
+    await runTopicLoop(t!.deps, ctx, { topicOverride: null });
+    const row = await t!.deps.repo.variations.get('j_loop');
+    expect(row).toMatchObject({ topicId: 'sci-001' });
+    const input = llm.writeScript.mock.calls[0]![0] as WriteScriptInput;
+    expect(input.variation).toEqual({ structure: row!.structure, hookStyle: row!.hookStyle, analogyWorld: row!.analogyWorld });
+    expect(input.structureRoles[0]).toBe('hook');
+    expect((await t!.deps.repo.stages.get('j_loop', 'variation.t1'))?.status).toBe('done');
+  });
+
+  it('D-06/WR-05: a lint failure gets a lint revision that receives the previous draft and the lint feedback', async () => {
+    const llm = stubLlm([], [withMolecule]);
+    const ctx = await setup(llm);
+    const order = recordStages(t!.deps);
+    const res = await runTopicLoop(t!.deps, ctx, { topicOverride: null });
+    expect(res.status).toBe('passed');
+    if (res.status !== 'passed') return;
+    expect(res.attempt).toBe('t1');
+    expect(order).toEqual(['topic.t1', 'variation.t1', 'script.t1', 'lint.t1', 'script.t1.lint1', 'lint.t1.lint1', 'factcheck.t1']);
+    const second = llm.writeScript.mock.calls[1]![0] as WriteScriptInput;
+    expect(second.previous).toEqual(withMolecule(second));
+    expect(second.feedback.lint).toContain('molecule');
+    expect(second.feedback.fact).toBeNull();
+    expect(llm.factCheck).toHaveBeenCalledTimes(1);
+  });
+
+  it('a hard lint error left after maxLintRevisions rejects the topic with a lint: reason and no fact-check', async () => {
+    const llm = stubLlm([], [withMolecule, withMolecule, withMolecule]);
+    const ctx = await setup(llm);
+    const order = recordStages(t!.deps);
+    const res = await runTopicLoop(t!.deps, ctx, { topicOverride: null });
+    expect(res.status).toBe('passed');
+    if (res.status !== 'passed') return;
+    expect(res.attempt).toBe('t2');
+    const t1 = await t!.deps.repo.topics.get('sci-001');
+    expect(t1?.status).toBe('rejected');
+    expect(t1?.rejectReason).toMatch(/^lint: .*banned_word/);
+    expect(order.filter((s) => s.startsWith('factcheck.t1'))).toEqual([]);
+    expect(order).toContain('lint.t1.lint2');
+    expect(llm.factCheck).toHaveBeenCalledTimes(1);
   });
 
   it('2: a misleading claim triggers one revision whose feedback names the claim, reason and fix', async () => {
@@ -102,11 +163,33 @@ describe('runTopicLoop (D-09..D-12)', () => {
     if (res.status !== 'passed') return;
     expect(res.attempt).toBe('t1.rev1');
     expect(llm.writeScript).toHaveBeenCalledTimes(2);
-    const feedback = llm.writeScript.mock.calls[1]![0].feedback as string;
+    const rev = llm.writeScript.mock.calls[1]![0] as WriteScriptInput;
+    const feedback = rev.feedback.fact!;
+    expect(feedback).toContain('Beat b5 (narration)');
     expect(feedback).toContain('Wrong claim 1');
     expect(feedback).toContain('Because reason 1');
     expect(feedback).toContain('Correct wording 1');
     expect(feedback).toContain('summary 1');
+    expect(rev.feedback.lint).toBeNull();
+    // WR-05: the revision sees the script that was fact-checked.
+    expect(rev.previous).toEqual(fakeScriptFor(rev.structureRoles));
+  });
+
+  it('a fact-check revision is linted again before its own fact-check', async () => {
+    const llm = stubLlm([bad(1)]);
+    const ctx = await setup(llm);
+    const order = recordStages(t!.deps);
+    await runTopicLoop(t!.deps, ctx, { topicOverride: null });
+    expect(order).toEqual([
+      'topic.t1',
+      'variation.t1',
+      'script.t1',
+      'lint.t1',
+      'factcheck.t1',
+      'script.t1.rev1',
+      'lint.t1.rev1',
+      'factcheck.t1.rev1',
+    ]);
   });
 
   it('3: a topic failing twice is rejected with the reason and topic 2 uses t2 stage keys', async () => {
@@ -121,7 +204,7 @@ describe('runTopicLoop (D-09..D-12)', () => {
     expect(t1?.rejectReason).toContain('Wrong claim 2');
     expect(t1?.rejectReason).toContain('Because reason 2');
     expect(res.topic.id).not.toBe('sci-001');
-    for (const s of ['topic.t2', 'script.t2', 'factcheck.t2']) {
+    for (const s of ['topic.t2', 'variation.t2', 'script.t2', 'lint.t2', 'factcheck.t2']) {
       expect((await t!.deps.repo.stages.get('j_loop', s))?.status).toBe('done');
     }
   });
@@ -248,7 +331,7 @@ describe('runPipeline with the topic loop', () => {
     expect(topicSpy).toHaveBeenCalledTimes(0);
     expect(llm.writeScript).toHaveBeenCalledTimes(1);
     expect(llm.factCheck).toHaveBeenCalledTimes(1);
-    expect(llm.writeScript.mock.calls[0]![0].feedback).toContain('Wrong claim 3');
+    expect(llm.writeScript.mock.calls[0]![0].feedback.fact).toContain('Wrong claim 3');
     expect((await second.deps.repo.stages.get(jobId, 'script.t2.rev1'))?.status).toBe('done');
     second.deps.closeDb();
   });

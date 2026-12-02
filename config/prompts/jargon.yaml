@@ -1,0 +1,81 @@
+# D-06 / script-audit.md §4.2-4.3: the ONE word-list source for the writer prompt (config/prompts/script.md
+# placeholders), the fact-check prompt and the code lint (packages/core lintScript). Edit here only.
+# Editing this file changes the rendered prompts, so their promptVersion changes too.
+
+# Always a lint error. Matched as whole words plus the inflections s|es|ed|ing|ic|ical.
+# `say` is the plain-word swap sent back to the writer in lint feedback.
+banned:
+  - { word: molecule, say: '"tiny bits of air" or "tiny bits of water"' }
+  - { word: atom, say: '"tiny bits" (what it is made of)' }
+  - { word: particle, say: '"tiny bits"' }
+  - { word: photon, say: '"light"' }
+  - { word: electron, say: '"tiny bits inside everything"' }
+  - { word: proton, say: '"tiny bits inside everything"' }
+  - { word: neutron, say: '"tiny bits inside everything"' }
+  - { word: wavelength, say: '"how long or short the wave is"' }
+  - { word: frequency, say: '"how fast it wiggles"' }
+  - { word: spectrum, say: '"all the colors"' }
+  - { word: radiation, say: '"the light or heat it gives off"' }
+  - { word: scatter, say: '"bounce off in every direction"' }
+  - { word: absorb, say: '"soak up"' }
+  - { word: emit, say: '"give off" or "send out"' }
+  - { word: atmosphere, say: '"the air around Earth" or "the sky"' }
+  - { word: phenomenon, say: '"thing that happens"' }
+  - { word: mechanism, say: '"how it works"' }
+  - { word: process, say: '"what happens"' }
+  - { word: chemical, say: '"stuff" (say what it does)' }
+  - { word: compound, say: '"mix"' }
+  - { word: nitrogen, say: '"the air"' }
+  - { word: oxygen, say: '"the part of air we breathe in"' }
+  - { word: hydrogen, say: '"the lightest gas"' }
+  - { word: carbon dioxide, say: '"the gas we breathe out"' }
+  - { word: velocity, say: '"speed"' }
+  - { word: acceleration, say: '"speeding up"' }
+  - { word: density, say: '"how tightly packed it is"' }
+  - { word: friction, say: '"rubbing"' }
+  - { word: sensitive, say: '"good at noticing"' }
+  - { word: nanometer, say: a size compared to something the viewer can see }
+  - { word: kelvin, say: '"hot" or "cold" compared to something the viewer knows' }
+  - { word: essentially, say: nothing (drop it) }
+  - { word: approximately, say: '"about"' }
+  - { word: significantly, say: '"a lot"' }
+  - { word: therefore, say: '"so"' }
+  - { word: thus, say: '"so"' }
+  - { word: however, say: '"but"' }
+  - { word: furthermore, say: '"also"' }
+  - { word: consequently, say: '"so"' }
+  - { word: respectively, say: two short sentences }
+
+# Allowed at most once, and only when the next sentence explains it with an everyday picture (prompt rule).
+explainOnce: [gravity, germs, cells, DNA, virus, bacteria, magnet, electricity, energy, pressure]
+
+# Made-for-Kids guard (Phase 1 D-02 persona): never address the viewer as a child. Whole word/phrase.
+kidDirected: [kids, kiddo, little ones, boys and girls, sweetie, buddy]
+
+# No call to action of any kind (Phase 1 D-04 loop-back close). Whole word/phrase.
+cta: [subscribe, follow for, like and, comment below, share this, part 2, link in bio]
+
+# Common long words that do not count toward the 4% long-word gate.
+longWordAllowlist:
+  - every
+  - everyone
+  - everything
+  - anything
+  - another
+  - together
+  - already
+  - remember
+  - family
+  - animal
+  - banana
+  - beautiful
+  - important
+  - energy
+  - direction
+  - different
+  - actually
+  - usually
+  - probably
+  - difficult
+  - dinosaur
+  - computer

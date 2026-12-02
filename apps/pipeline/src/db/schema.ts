@@ -54,11 +54,27 @@ export const jobStages = sqliteTable(
     provider: text(),
     model: text(),
     promptVersion: text(),
+    /** WR-04: sha256 of the stage's upstream input; a cached row is reused only when it matches. */
+    inputSha: text(),
+    /** Optional JSON with stage facts (word counts, lint warnings, costs). */
+    meta: text(),
     startedAt: text(),
     finishedAt: text(),
   },
   (t) => [primaryKey({ columns: [t.jobId, t.stage] })],
 );
+
+/** CONT-06 / D-07: the variation picked for each job (one row per job; the latest topic attempt wins). */
+export const jobVariations = sqliteTable('job_variations', {
+  jobId: text().primaryKey(),
+  topicId: text().notNull(),
+  structure: text().notNull(),
+  hookStyle: text().notNull(),
+  analogyWorld: text().notNull(),
+  /** AUD-04 (plan 02-04): the music bed used, so the same track never repeats back to back. */
+  musicTrackId: text(),
+  createdAt: text().notNull(),
+});
 
 export const uploads = sqliteTable(
   'uploads',
@@ -98,4 +114,5 @@ export type TopicRow = typeof topics.$inferSelect;
 export type JobRow = typeof jobs.$inferSelect;
 export type JobStageRow = typeof jobStages.$inferSelect;
 export type UploadRow = typeof uploads.$inferSelect;
+export type JobVariationRow = typeof jobVariations.$inferSelect;
 export type OauthTokenRow = typeof oauthTokens.$inferSelect;

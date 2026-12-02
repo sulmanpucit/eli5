@@ -11,6 +11,8 @@ paths:
   runsDir: runs
   seedsFile: seeds/seeds.json
   promptsDir: config/prompts
+  # CONT-06 / D-07: structure, hook style and analogy world catalogs for the per-video variation pick.
+  variationFile: config/variation.yaml
 
 db:
   # FND-04: local libSQL file by default. Set TURSO_DATABASE_URL + TURSO_AUTH_TOKEN (env/secrets only)
@@ -44,6 +46,15 @@ render:
     minWords: 3
     maxWords: 5
 
+audio:
+  speed:
+    # D-05: Chris is time-stretched slightly faster after synthesis. 1.06 is provisional until the
+    # owner approves a sample (plan 02-03); the word targets above follow this factor.
+    factor: 1.06
+    engine: atempo
+    # Largest tempo nudge (either way) the duration loop may use instead of a re-voice.
+    nudgeBand: 0.02
+
 publisher:
   youtube:
     # fake records the call and returns a fake id. ELI5_YOUTUBE_PROVIDER overrides it.
@@ -55,6 +66,16 @@ pipeline:
   # D-11: at most 3 topics per run. D-10: one revision after a failed fact-check.
   maxTopicsPerRun: 3
   maxRevisions: 1
+  # D-06: writer revisions driven by code lint (banned words, sentence length, structure) before the
+  # fact-check; error issues still present after this many revisions reject the topic.
+  maxLintRevisions: 2
+  # D-08 / AUD-03: final video window 62-88 s, voiceover target 70-78 s. wordsPerSec is the measured
+  # Chris pace at factor 1.00 (fal v4); word targets = targetSec x wordsPerSec x audio.speed.factor.
+  duration:
+    windowMs: [62000, 88000]
+    targetSec: [70, 78]
+    wordsPerSec: 2.8
+    lengthRevisions: 1
 
 publishing:
   # FND-06 kill switch (config form). ELI5_KILL_SWITCH=1 blocks every publisher call; any value other
