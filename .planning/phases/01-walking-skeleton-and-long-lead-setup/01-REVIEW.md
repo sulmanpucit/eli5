@@ -137,6 +137,8 @@ Mark the topic `used` only once the upload is `posted` (or dry-run/blocked, see 
 
 ### CR-02: A seed whose question was already used via `--topic` crashes with a UNIQUE violation on every run
 
+**Status:** Fixed in 6c2531e. The seed source also checks status by question; `markInProgress` reuses an existing row with the same question and returns the canonical topic, which a wedged job also recovers through.
+
 **File:** `apps/pipeline/src/db/repo.ts:44-50`, `apps/pipeline/src/adapters/topics/seed-file.ts:34-41`, `apps/pipeline/src/db/repo.ts:61-69`
 **Issue:**
 1. `upsertCliTopic` stores a `--topic` question under id `cli-<sha1>`.
@@ -193,6 +195,8 @@ In `markInProgress`, look up an existing row by `question` first and reuse its i
 
 ### WR-03: Dry runs and kill-switch runs burn a seed each and can never be published later
 
+**Status:** Fixed in 21825a0. The topic is marked `used` only after the upload outcome is known; dry-run and kill-switch runs hand it back as `new`. Still open with CR-01: a blocked job is not resumed and published automatically once the switch is off, and a failed upload still consumes its topic.
+
 **File:** `apps/pipeline/src/orchestrator/run.ts:154-155,173-174`
 **Issue:** The topic is marked `used` right after render, before the upload gate. A `--dry-run`/`ELI5_DRY_RUN` run, or a run blocked by the kill switch, ends as `dry_run_complete`/`blocked_kill_switch`. Those jobs are never resumed, so every dry run consumes one seed from the finite `seeds.json`. Turning the kill switch off does not publish the video that was blocked.
 **Fix:** Call `markUsed` only when the upload is `posted`. For dry run, return the topic to `new`. For `blocked_kill_switch`, keep the job resumable (see CR-01) so it publishes once the switch is off.
@@ -224,6 +228,8 @@ runStage(ctx, `factcheck.${key}`, FactCheckSchema, fn, { inputSha: scriptSha })
 
 ### WR-07: The OAuth flow stores the requested scopes and never checks what was granted
 
+**Status:** Fixed in cb2025c. `grantedYoutubeScopes` reads `tokens.scope` right after the code exchange, throws `MissingScopeError` naming any missing scope, and the granted scopes are stored.
+
 **File:** `apps/pipeline/src/oauth/youtube-helper.ts:152-167`
 **Issue:** Google's granular consent lets the user untick individual scopes. `persistYoutubeTokens` is passed the constant `YOUTUBE_SCOPES` instead of `tokens.scope`. If `youtube.upload` was unticked, the oauth command reports success, and every daily upload then fails with 403 `insufficientPermissions`.
 **Fix:**
@@ -235,11 +241,15 @@ await persistYoutubeTokens({ ..., scopes: granted });
 
 ### WR-08: The kill switch reads `process.env`, not the injected env
 
+**Status:** Fixed in 97388c0. `isKillSwitchOn(config, env)` has a required `env`; the pipeline passes `deps.env` and the CLI passes `process.env`. Fail-closed parsing is unchanged.
+
 **File:** `apps/pipeline/src/stages/upload.ts:84,95`, `apps/pipeline/src/orchestrator/run.ts:96`, `apps/pipeline/src/orchestrator/switches.ts:20`
 **Issue:** `isDryRun(config, deps.env, ...)` uses the injected env, but `isKillSwitchOn(config)` falls back to the global `process.env`. The two publish gates read different sources. An adapter-level `env` passed to `buildContainer` (tests, or a future VPS wrapper) cannot set the kill switch, which is why `publish-gate.test.ts` has to mutate `process.env`. Reading the env at call time is still possible with `deps.env`, as long as the caller passes `process.env`.
 **Fix:** Call `isKillSwitchOn(config, deps.env)` everywhere and remove the default parameter, so a missing env becomes a type error.
 
 ### WR-09: The e2e hermeticity fix (3a935eb) is a denylist and still lets `.env` provider overrides in
+
+**Status:** Fixed in 9239eb0. The e2e test spawns the CLI with an allowlisted env (process plumbing only), pins `ELI5_CONFIG_FILE=config/default.yaml` and sets the new `ELI5_NO_DOTENV=1`, which `loadConfig` honours.
 
 **File:** `apps/pipeline/test/e2e-fake.test.ts:46-58`, `apps/pipeline/src/config.ts:96-108`
 **Issue:**
@@ -262,6 +272,8 @@ The `loadConfig` change itself is correct: an explicit env skips the implicit `l
 
 ### IN-01: The logger fix covers only the empty string
 
+**Status:** Fixed in 6f95ec4. The level is trimmed and lowercased; unknown values fall back to `info` with a warning.
+
 **File:** `apps/pipeline/src/logger.ts:20`
 **Issue:** `||` correctly handles `ELI5_LOG_LEVEL=` (the 3a935eb fix is sound). A value like `INFO`, `verbose` or `" "` still makes pino throw `unknown level` at startup.
 **Fix:** Normalize the value with `.trim().toLowerCase()` and fall back to `info` (with a warning) when it is not in `pino.levels.values`.
@@ -280,17 +292,23 @@ The `loadConfig` change itself is correct: an explicit env skips the implicit `l
 
 ### IN-04: Saving the refreshed token is fire-and-forget
 
+**Status:** Fixed in 8688f52. Refreshed-token saves are tracked and awaited before `publish()` settles, on success and on failure.
+
 **File:** `apps/pipeline/src/adapters/publish/youtube.ts:117-123`
 **Issue:** `tokenStore.save` is not awaited. If a refresh happens late (during the status read-back), `cli.ts` can close the DB first, and the save fails with only a warning. The impact is low because the refresh_token survives.
 **Fix:** Track the pending promise and `await` it before `publish()` returns.
 
 ### IN-05: A wrong `TOKEN_ENC_KEY` surfaces as an opaque crypto error
 
+**Status:** Fixed in 35ff315. `TokenStore.get` checks `keyVersion` and maps a decrypt failure to `ReauthRequiredError` naming `TOKEN_ENC_KEY`.
+
 **File:** `apps/pipeline/src/security/token-store.ts:25`, `apps/pipeline/src/security/crypto.ts:19-29`
 **Issue:** A key mismatch between environments shows up as "Unsupported state or unable to authenticate data" in `uploads.lastError`. The stored `keyVersion` is never checked.
 **Fix:** Catch the error in `get`, throw `ReauthRequiredError('youtube', 'token could not be decrypted (TOKEN_ENC_KEY mismatch?)')`, and compare `keyVersion`.
 
 ### IN-06: Any request to the OAuth loopback `/` aborts the flow
+
+**Status:** Fixed in bae72c8. Requests on another path or without the expected `state` get a 404 and the flow keeps waiting.
 
 **File:** `apps/pipeline/src/oauth/youtube-helper.ts:104-118`
 **Issue:** The first request to `/` without the right `state` (browser preconnect, a stray local request) rejects and closes the server. The impact is an annoyance, not a security hole, because state is still verified.
