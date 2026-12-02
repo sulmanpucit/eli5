@@ -23,7 +23,7 @@
 - [x] **CONT-02**: Topics touching medical/legal/financial advice, politics, NSFW or tragedy are rejected before any script is written (curiosity about how the body works is allowed)
 - [x] **CONT-03**: LLM (`claude-haiku-5-5` by default) writes an original structured script: hook, simple explanation, analogy, diagram-scene cues, closing line
 - [x] **CONT-04**: A different, stronger model (`claude-sonnet-5-5` by default) fact-checks every claim; scripts below the accuracy/safety threshold are discarded and another topic is tried (bounded retries)
-- [ ] **CONT-05**: Pipeline generates per-platform metadata: title (the question), description (summary, music credit when required, AI-voice line, 3-5 hashtags) within each platform's limits
+- [x] **CONT-05**: Pipeline generates per-platform metadata: title (the question), description (summary, music credit when required, AI-voice line, 3-5 hashtags) within each platform's limits
 - [x] **CONT-06**: Scripts vary in hook style, structure order and analogy world; the same combination never repeats within the last 5 videos
 
 ### Voice & Audio (AUD)
@@ -31,7 +31,7 @@
 - [x] **AUD-01**: Voiceover is ElevenLabs v4 voice Chris via fal.ai; on failure, bounded retry, then the slot is skipped and the operator alerted (Edge TTS is dev/test only)
 - [x] **AUD-02**: Word-level timings come from the fal.ai response (character timings folded into words), asserted 1:1 against the script and normalized to `@remotion/captions` format; no whisper.cpp fallback
 - [x] **AUD-03**: Final audio duration is enforced to 62-88s (target 70-78s); out-of-range scripts are tightened/extended, re-checked and re-voiced (bounded)
-- [ ] **AUD-04**: A YouTube Audio Library music bed is mixed under the voice (about 17 dB under, sidechain ducking, fades); the final mix is -14 LUFS / -1.5 dBTP with a gentle limiter
+- [x] **AUD-04**: A YouTube Audio Library music bed is mixed under the voice (about 17 dB under, sidechain ducking, fades); the final mix is -14 LUFS / -1.5 dBTP with a gentle limiter
 - [x] **AUD-05**: One configured channel voice (Chris) is used for every video; a voice pool is possible in config but there is no rotation
 
 ### Video & Visuals (VID)
@@ -129,12 +129,12 @@
 | CONT-02 | Phase 2 | Complete |
 | CONT-03 | Phase 1 | Complete |
 | CONT-04 | Phase 1 | Complete |
-| CONT-05 | Phase 2 | Pending |
+| CONT-05 | Phase 2 | Complete |
 | CONT-06 | Phase 2 | Complete |
 | AUD-01 | Phase 2 | Complete |
 | AUD-02 | Phase 2 | Complete |
 | AUD-03 | Phase 2 | Complete |
-| AUD-04 | Phase 2 | Pending |
+| AUD-04 | Phase 2 | Complete |
 | AUD-05 | Phase 2 | Complete |
 | VID-01 | Phase 1 | Complete |
 | VID-02 | Phase 3 | Pending |
