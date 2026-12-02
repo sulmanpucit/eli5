@@ -98,8 +98,13 @@ function defaultOpenBrowser(env: Env): (url: string) => void {
   };
 }
 
-/** Wait for exactly one loopback callback, answer it and close the server. */
-function awaitCallback(server: http.Server, state: string): Promise<string> {
+/**
+ * Wait for the one loopback callback that carries our state, answer it and close the server.
+ * IN-06: anything else (favicon, browser preconnect, a stray local request, a missing or wrong
+ * state) gets a 404 and the flow keeps waiting; only the timeout or a callback with our state
+ * settles it. State is still verified by handleCallback.
+ */
+export function awaitCallback(server: http.Server, state: string, timeoutMs = CALLBACK_TIMEOUT_MS): Promise<string> {
   return new Promise<string>((resolve, reject) => {
     let settled = false;
     const finish = (fn: () => void): void => {
@@ -110,12 +115,13 @@ function awaitCallback(server: http.Server, state: string): Promise<string> {
       fn();
     };
     const timer = setTimeout(
-      () => finish(() => reject(new OAuthStateError('timed out after 5 minutes waiting for the OAuth callback'))),
-      CALLBACK_TIMEOUT_MS,
+      () => finish(() => reject(new OAuthStateError(`timed out after ${Math.round(timeoutMs / 1000)}s waiting for the OAuth callback`))),
+      timeoutMs,
     );
     server.on('request', (req, res) => {
       const url = req.url ?? '/';
-      if (settled || new URL(url, 'http://127.0.0.1').pathname !== '/') {
+      const parsed = new URL(url, 'http://127.0.0.1');
+      if (settled || parsed.pathname !== '/' || parsed.searchParams.get('state') !== state) {
         res.writeHead(404, { 'content-type': 'text/plain' }).end('Not found');
         return;
       }

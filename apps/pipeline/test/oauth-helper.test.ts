@@ -1,8 +1,11 @@
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { OAuth2Client } from 'google-auth-library';
 import type { TokenStore } from '@eli5/core';
 import { describe, expect, it, vi } from 'vitest';
 import {
   YOUTUBE_SCOPES,
+  awaitCallback,
   buildAuthUrl,
   grantedYoutubeScopes,
   handleCallback,
@@ -72,6 +75,41 @@ describe('YouTube OAuth helper (SET-02)', () => {
     expect(() => grantedYoutubeScopes({ scope: readonlyOnly })).toThrow(/tick every/);
     expect(() => grantedYoutubeScopes({ scope: uploadOnly })).toThrow(/youtube\.readonly/);
     expect(() => grantedYoutubeScopes({})).toThrow(MissingScopeError);
+  });
+
+  async function loopback(): Promise<{ server: http.Server; base: string }> {
+    const server = http.createServer();
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    return { server, base: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
+  }
+
+  it('IN-06: stray loopback requests (other path, no or wrong state) are ignored, not fatal', async () => {
+    const { server, base } = await loopback();
+    try {
+      const code = awaitCallback(server, 'st-1', 5000);
+      for (const p of ['/favicon.ico', '/', '/?code=x', '/?error=access_denied', '/?state=wrong&code=x']) {
+        expect((await fetch(base + p)).status, p).toBe(404);
+      }
+      const ok = await fetch(`${base}/?state=st-1&code=4%2Fabc`);
+      expect(ok.status).toBe(200);
+      await expect(code).resolves.toBe('4/abc');
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
+  });
+
+  it('IN-06: a denial carrying the expected state still fails the flow', async () => {
+    const { server, base } = await loopback();
+    try {
+      const code = awaitCallback(server, 'st-1', 5000);
+      const settled = expect(code).rejects.toThrow(/access_denied/);
+      expect((await fetch(`${base}/?state=st-1&error=access_denied`)).status).toBe(400);
+      await settled;
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
   });
 
   it('requireGoogleOAuthClient names the missing variable only', () => {
