@@ -1,0 +1,194 @@
+import React from 'react';
+import { AbsoluteFill } from 'remotion';
+import { project } from './camera';
+import { FONT_FAMILY } from '../fonts';
+import {
+  BAR_BLUE,
+  BAR_RED,
+  BEAM4_END,
+  HERO_BEAD,
+  JAR_POS,
+  PIP_HEAD,
+  SAND_POS,
+  purpleArrow,
+  sunPos,
+} from './layout';
+import { PAL, T, lerp3, pop, ramp, type Vec3 } from './timeline';
+import type { Caption } from '@eli5/core';
+import scriptJson from './sky-blue-script.json';
+import captionsJson from './sky-blue-captions.json';
+
+/* ------------------------------------------------------------------------------------------
+ * Captions: EVERY spoken word, built from the TTS word timings (never a hand-picked list).
+ * Pages of 3-5 words in the upper third; the whole page is shown, words already spoken are solid,
+ * the current word is bold, upcoming words are faint. Colour words get their colour.
+ * ---------------------------------------------------------------------------------------- */
+type Tok = { text: string; fromMs: number; toMs: number };
+type Page = { startMs: number; endMs: number; tokens: Tok[] };
+
+/**
+ * Edge word timings carry no punctuation, so the display text comes from the script itself:
+ * script words and timed words are matched 1:1 in order (asserted at load; a mismatch throws so a
+ * re-recorded narration can never silently drop or shift words). Pages break at sentence ends,
+ * at commas once a page has 3+ words, at 5 words, or after a 1.4 s window.
+ */
+const norm = (w: string) => w.toLowerCase().replace(/[^a-z0-9']/g, '');
+function buildTokens(): Tok[] {
+  const timed = captionsJson as Caption[];
+  const words = (scriptJson as { text: string }).text.split(/\s+/).filter(Boolean);
+  if (words.length !== timed.length) throw new Error(`caption/script word count mismatch: ${timed.length} vs ${words.length}`);
+  return timed.map((c, i) => {
+    if (norm(c.text) !== norm(words[i]!)) throw new Error(`caption/script word ${i} mismatch: "${c.text}" vs "${words[i]}"`);
+    return { text: words[i]!, fromMs: c.startMs, toMs: c.endMs };
+  });
+}
+function paginate(tokens: Tok[]): Page[] {
+  const pages: Page[] = [];
+  let cur: Tok[] = [];
+  const flush = () => {
+    if (cur.length) pages.push({ startMs: cur[0]!.fromMs, endMs: cur[cur.length - 1]!.toMs, tokens: cur });
+    cur = [];
+  };
+  for (const tok of tokens) {
+    if (cur.length && (cur.length >= 5 || tok.fromMs - cur[0]!.fromMs >= 1400)) flush();
+    cur.push(tok);
+    if (/[.?!]["')]*$/.test(tok.text) || (/[,;:]$/.test(tok.text) && cur.length >= 3)) flush();
+  }
+  flush();
+  return pages;
+}
+export const CAPTION_TOKENS: Tok[] = buildTokens();
+export const CAPTION_PAGES: Page[] = paginate(CAPTION_TOKENS);
+
+const COLOR_WORDS: Record<string, string> = {
+  blue: PAL.blue,
+  red: PAL.red,
+  orange: PAL.orange,
+  yellow: '#E0A800',
+  green: PAL.green,
+  purple: PAL.purple,
+  pink: '#F06AA8',
+};
+const wordColor = (raw: string): string | undefined => COLOR_WORDS[raw.trim().toLowerCase().replace(/[^a-z]/g, '')];
+
+const Captions: React.FC<{ t: number }> = ({ t }) => {
+  const ms = t * 1000;
+  let idx = -1;
+  for (let i = 0; i < CAPTION_PAGES.length; i++) if (ms >= CAPTION_PAGES[i]!.startMs - 60) idx = i;
+  if (idx < 0) return null;
+  const page = CAPTION_PAGES[idx]!;
+  const next = CAPTION_PAGES[idx + 1];
+  // Hold the last page briefly after it is spoken; otherwise switch exactly when the next page starts.
+  if (!next && ms > page.endMs + 1500) return null;
+  const k = pop(t, page.startMs / 1000 - 0.06, 0.25);
+  return (
+    <div
+      style={{
+        position: 'absolute',
+        top: 270,
+        left: 110,
+        width: 860,
+        display: 'flex',
+        justifyContent: 'center',
+        flexWrap: 'wrap',
+        gap: '0 20px',
+        fontFamily: FONT_FAMILY,
+        fontSize: 66,
+        lineHeight: 1.15,
+        letterSpacing: -1,
+        transform: `translateY(${(1 - Math.min(1, k)) * 18}px)`,
+        opacity: Math.min(1, k * 1.6),
+      }}
+    >
+      {page.tokens.map((tok, i) => {
+        const spoken = ms >= tok.fromMs - 40;
+        const active = spoken && ms < tok.toMs + 60;
+        const col = wordColor(tok.text);
+        return (
+          <span
+            key={i}
+            style={{
+              display: 'inline-block',
+              fontWeight: active || col ? 900 : 700,
+              color: col ?? (active ? PAL.coral : PAL.ink),
+              opacity: spoken ? 1 : 0.35,
+              transform: `scale(${active ? 1.08 : 1})`,
+              textShadow: `0 0 18px rgba(255,248,238,0.95), 0 3px 0 rgba(255,248,238,0.9)`,
+            }}
+          >
+            {tok.text}
+          </span>
+        );
+      })}
+    </div>
+  );
+};
+
+/* ------------------------------------------------------------------------------------------
+ * Callouts anchored to 3D points: projected through the same camera path as the scene.
+ * ---------------------------------------------------------------------------------------- */
+type Callout = { text: string; anchor: (t: number) => Vec3; from: number; to: number; dx: number; dy: number; color?: string };
+
+const CALLOUTS: Callout[] = [
+  { text: 'Sunlight', anchor: (t) => lerp3(sunPos(t), [-1.4, 3.0, 0.6], 0.55), from: T.sunlight + 0.3, to: T.every - 0.2, dx: 170, dy: -150 },
+  { text: 'Air bit', anchor: () => HERO_BEAD, from: T.bits, to: T.breath - 0.5, dx: 190, dy: -170 },
+  { text: '1 breath', anchor: () => [JAR_POS[0], 1.1, JAR_POS[2]], from: T.breath + 0.4, to: T.sunlight2, dx: -170, dy: -190 },
+  { text: 'All the sand', anchor: () => [SAND_POS[0], 0.6, SAND_POS[2]], from: T.sand + 0.1, to: T.sunlight2, dx: -40, dy: -260 },
+  { text: 'Sunlight', anchor: (t) => lerp3(sunPos(t), BEAM4_END, 0.62), from: T.sunlight2 + 0.5, to: T.bounced, dx: -160, dy: -200 },
+  { text: 'Red: 1x', anchor: () => [BAR_RED[0], 0.4, BAR_RED[2]], from: T.five + 0.2, to: T.so + 0.3, dx: -40, dy: -230, color: PAL.red },
+  { text: 'Blue: 5x', anchor: () => [BAR_BLUE[0], 1.8, BAR_BLUE[2]], from: T.five + 0.6, to: T.so + 0.3, dx: 190, dy: -110, color: PAL.blue },
+  { text: 'You', anchor: () => PIP_HEAD, from: T.you, to: T.whole, dx: 150, dy: 170 },
+  { text: 'Less purple', anchor: purpleArrow, from: T.less, to: T.eyes + 1.2, dx: 230, dy: -120, color: PAL.purple },
+  { text: 'Noon: short trip', anchor: () => [0.6, 4.5, 1.2], from: T.takes, to: T.along + 0.2, dx: 170, dy: -200 },
+  { text: 'Sunset: long trip', anchor: (t) => lerp3(sunPos(t), PIP_HEAD, 0.4), from: T.longer, to: T.sameAir, dx: 40, dy: -260, color: PAL.orange },
+];
+
+const CalloutView: React.FC<{ t: number; c: Callout }> = ({ t, c }) => {
+  const k = Math.min(pop(t, c.from, 0.4), 1 - ramp(t, c.to, 0.25));
+  if (k <= 0) return null;
+  const a = project(t, c.anchor(t));
+  if (!a.visible) return null;
+  // Keep the pill inside the frame (pills are up to ~420 px wide; 60 px side margins).
+  const lx = Math.min(1080 - 60 - 210, Math.max(60 + 210, a.x + c.dx));
+  const ly = Math.min(1600, Math.max(480, a.y + c.dy));
+  const draw = ramp(t, c.from, 0.3);
+  const ex = a.x + (lx - a.x) * draw;
+  const ey = a.y + (ly - a.y) * draw;
+  return (
+    <>
+      <svg width={1080} height={1920} style={{ position: 'absolute', inset: 0, opacity: Math.min(1, k) }}>
+        <line x1={a.x} y1={a.y} x2={ex} y2={ey} stroke={PAL.ink} strokeWidth={5} strokeLinecap="round" />
+        <circle cx={a.x} cy={a.y} r={11 * Math.max(0, k)} fill={PAL.paper} stroke={PAL.ink} strokeWidth={5} />
+      </svg>
+      <div
+        style={{
+          position: 'absolute',
+          left: lx,
+          top: ly,
+          transform: `translate(-50%, -50%) scale(${Math.max(0, k)})`,
+          background: PAL.paper,
+          border: `5px solid ${PAL.ink}`,
+          borderRadius: 999,
+          padding: '10px 26px',
+          fontFamily: FONT_FAMILY,
+          fontWeight: 900,
+          fontSize: 44,
+          color: c.color ?? PAL.ink,
+          whiteSpace: 'nowrap',
+          boxShadow: `0 8px 0 rgba(46,42,79,0.18)`,
+        }}
+      >
+        {c.text}
+      </div>
+    </>
+  );
+};
+
+export const Overlay: React.FC<{ t: number }> = ({ t }) => (
+  <AbsoluteFill>
+    {CALLOUTS.map((c, i) => (
+      <CalloutView key={i} t={t} c={c} />
+    ))}
+    <Captions t={t} />
+  </AbsoluteFill>
+);

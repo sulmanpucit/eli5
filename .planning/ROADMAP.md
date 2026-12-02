@@ -79,7 +79,27 @@ Plans:
   4. Every final voiceover measures 62-88s. Scripts outside that range are tightened or extended and re-voiced automatically, with a bounded number of attempts.
   5. Voices rotate across the configured pool, and a royalty-free music bed plays under the voice with audible ducking.
 
-**Plans**: TBD (target 2: topic, safety, variation and metadata; TTS chain, timings, duration loop and audio mix)
+**Plans:** 5 plans
+Plans:
+**Wave 1**
+
+- [ ] 02-01-PLAN.md — New script recipe: beat schema, jargon lint + readability, variation picker (CONT-06), writer revisions with previous script, stage input hashing (WR-04/05/06), requirement/roadmap rewording
+
+**Wave 2** *(blocked on Wave 1 completion)*
+
+- [ ] 02-02-PLAN.md — Fresh, safe topics: seed category rotation, near-duplicate skip, safety prefilter + classifier, low-topic alerts, `seeds check` + owner seed rewording (CONT-01, CONT-02)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+
+- [ ] 02-03-PLAN.md — Chris via fal.ai with 1:1 word timings, sentence caption paging, speed-up, 62-88 s duration loop, TTS-failure skip + owner speed approval (AUD-01, AUD-02, AUD-03, AUD-05)
+
+**Wave 4** *(blocked on Wave 3 completion)*
+
+- [ ] 02-04-PLAN.md — YouTube Audio Library music bed, ducked mix mastered to -14 LUFS with limiter, final metadata + owner track download (AUD-04, CONT-05)
+
+**Wave 5** *(blocked on Wave 4 completion)*
+
+- [ ] 02-05-PLAN.md — Docker smoke, one real private video after owner go, owner listen and sign-off (all Phase 2 requirements)
 **Research flag**: Check whether Edge-TTS (`msedge-tts`) works from GitHub Actions runner IPs, and add a canary check.
 
 ### Phase 3: Visual Differentiation and QA Gate
@@ -156,7 +176,7 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 (Phase 3 can overlap
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Walking Skeleton and Long-Lead Setup | 7/7 | Complete    | 2026-12-02 |
-| 2. Content and Voice Quality | 0/TBD | Not started | - |
+| 2. Content and Voice Quality | 0/5 | Planned | - |
 | 3. Visual Differentiation and QA Gate | 0/TBD | Not started | - |
 | 4. Unattended YouTube Publishing | 0/TBD | Not started | - |
 | 5. Affiliate Link Hub | 0/TBD | Not started | - |
