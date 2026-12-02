@@ -28,11 +28,11 @@
 
 ### Voice & Audio (AUD)
 
-- [ ] **AUD-01**: Voiceover is ElevenLabs v4 voice Chris via fal.ai; on failure, bounded retry, then the slot is skipped and the operator alerted (Edge TTS is dev/test only)
-- [ ] **AUD-02**: Word-level timings come from the fal.ai response (character timings folded into words), asserted 1:1 against the script and normalized to `@remotion/captions` format; no whisper.cpp fallback
-- [ ] **AUD-03**: Final audio duration is enforced to 62-88s (target 70-78s); out-of-range scripts are tightened/extended, re-checked and re-voiced (bounded)
+- [x] **AUD-01**: Voiceover is ElevenLabs v4 voice Chris via fal.ai; on failure, bounded retry, then the slot is skipped and the operator alerted (Edge TTS is dev/test only)
+- [x] **AUD-02**: Word-level timings come from the fal.ai response (character timings folded into words), asserted 1:1 against the script and normalized to `@remotion/captions` format; no whisper.cpp fallback
+- [x] **AUD-03**: Final audio duration is enforced to 62-88s (target 70-78s); out-of-range scripts are tightened/extended, re-checked and re-voiced (bounded)
 - [ ] **AUD-04**: A YouTube Audio Library music bed is mixed under the voice (about 17 dB under, sidechain ducking, fades); the final mix is -14 LUFS / -1.5 dBTP with a gentle limiter
-- [ ] **AUD-05**: One configured channel voice (Chris) is used for every video; a voice pool is possible in config but there is no rotation
+- [x] **AUD-05**: One configured channel voice (Chris) is used for every video; a voice pool is possible in config but there is no rotation
 
 ### Video & Visuals (VID)
 
@@ -131,11 +131,11 @@
 | CONT-04 | Phase 1 | Complete |
 | CONT-05 | Phase 2 | Pending |
 | CONT-06 | Phase 2 | Complete |
-| AUD-01 | Phase 2 | Pending |
-| AUD-02 | Phase 2 | Pending |
-| AUD-03 | Phase 2 | Pending |
+| AUD-01 | Phase 2 | Complete |
+| AUD-02 | Phase 2 | Complete |
+| AUD-03 | Phase 2 | Complete |
 | AUD-04 | Phase 2 | Pending |
-| AUD-05 | Phase 2 | Pending |
+| AUD-05 | Phase 2 | Complete |
 | VID-01 | Phase 1 | Complete |
 | VID-02 | Phase 3 | Pending |
 | VID-03 | Phase 3 | Pending |
