@@ -59,8 +59,9 @@ render:
 
 audio:
   speed:
-    # D-05: Chris is time-stretched slightly faster after synthesis. 1.06 is provisional until the
-    # owner approves a sample (plan 02-03); the word targets above follow this factor.
+    # D-05: Chris is time-stretched slightly faster after synthesis. Owner decision 2026-12-02
+    # (plan 02-03, after listening to the samples in ~/Desktop/TinyBigQuestions-speed-samples/):
+    # atempo at 1.06, with the +/-0.02 duration nudge allowed. Word targets follow this factor.
     factor: 1.06
     engine: atempo
     # Largest tempo nudge (either way) the duration loop may use instead of a re-voice.
