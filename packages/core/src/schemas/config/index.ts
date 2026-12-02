@@ -1,10 +1,12 @@
 import { z } from 'zod';
 import { ThemeSchema } from '../render-props.js';
+import { AudioConfigSchema } from './audio.js';
 import { LlmConfigSchema } from './llm.js';
 import { PublisherConfigSchema } from './publisher.js';
 import { TopicsConfigSchema } from './topics.js';
 import { TtsConfigSchema } from './tts.js';
 
+export * from './audio.js';
 export * from './llm.js';
 export * from './publisher.js';
 export * from './topics.js';
@@ -20,6 +22,8 @@ export const PathsConfigSchema = z.object({
   runsDir: z.string().default('runs'),
   seedsFile: z.string().default('seeds/seeds.json'),
   promptsDir: z.string().default('config/prompts'),
+  /** CONT-06: structure / hook style / analogy world catalogs. */
+  variationFile: z.string().default('config/variation.yaml'),
 });
 
 /** D-14: 1600 ms window plus a 3-5 word fix-up pass. */
@@ -45,12 +49,27 @@ export const DbConfigSchema = z.object({
   authToken: z.string().min(1).optional(),
 });
 
+/**
+ * D-08 / AUD-03: final video length window, the voiceover target and the measured Chris pace
+ * (2.80 words/s at factor 1.00, fal v4). Word targets are derived in code (targetWordRange).
+ */
+export const DurationConfigSchema = z.object({
+  windowMs: z.tuple([z.number().positive(), z.number().positive()]).default([62000, 88000]),
+  targetSec: z.tuple([z.number().positive(), z.number().positive()]).default([70, 78]),
+  wordsPerSec: z.number().positive().default(2.8),
+  lengthRevisions: z.number().int().nonnegative().default(1),
+});
+export type DurationConfig = z.infer<typeof DurationConfigSchema>;
+
 /** Run-level controls. D-10: one revision per topic. D-11: at most 3 topics per run. */
 export const PipelineConfigSchema = z.object({
   /** FND-06: render everything, never call a publisher. ELI5_DRY_RUN / --dry-run also enable it. */
   dryRun: z.boolean().default(false),
   maxTopicsPerRun: z.number().int().positive().default(3),
   maxRevisions: z.number().int().nonnegative().default(1),
+  /** D-06: writer revisions driven by lint feedback before the fact-check (no verifier cost). */
+  maxLintRevisions: z.number().int().nonnegative().default(2),
+  duration: DurationConfigSchema.prefault({}),
 });
 
 /** FND-06: publishing.enabled false is the config form of the kill switch (ELI5_KILL_SWITCH=1 is the env form). */
@@ -66,6 +85,7 @@ export const AppConfigSchema = z.object({
   llm: LlmConfigSchema.prefault({ provider: 'fake' }),
   tts: TtsConfigSchema.prefault({ provider: 'fake' }),
   render: RenderConfigSchema.prefault({}),
+  audio: AudioConfigSchema.prefault({}),
   publisher: PublisherConfigSchema.prefault({}),
   pipeline: PipelineConfigSchema.prefault({}),
   publishing: PublishingConfigSchema.prefault({}),

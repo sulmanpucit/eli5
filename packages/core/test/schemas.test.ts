@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   AppConfigSchema,
@@ -5,6 +6,7 @@ import {
   RenderPropsSchema,
   RunSummarySchema,
   ScriptSchema,
+  countWords,
   factCheckPasses,
   failingClaims,
   scriptToNarration,
@@ -16,6 +18,8 @@ const claim = (label: FactCheck['claims'][number]['label'], text = 'c') => ({
   label,
   reason: 'r',
   fix: null,
+  beatId: 'b1',
+  where: 'narration' as const,
 });
 
 describe('factCheckPasses (D-09)', () => {
@@ -83,27 +87,35 @@ describe('RenderPropsSchema', () => {
   });
 });
 
-describe('ScriptSchema / scriptToNarration', () => {
-  const script = ScriptSchema.parse({
-    hook: 'Why is the sky blue?',
-    beats: [
-      { kind: 'explanation', narration: 'Sunlight is many colors.', diagramCue: null },
-      { kind: 'analogy', narration: 'Like a pinball machine.', diagramCue: null },
-      { kind: 'twist', narration: 'Sunsets are red for the same reason.', diagramCue: 'sunset' },
-    ],
-    analogy: 'pinball',
-    loopBackClose: 'And that is why the sky is blue.',
-    estimatedWords: 25,
+describe('ScriptSchema / scriptToNarration (D-06, D-09, WR-06)', () => {
+  const raw = JSON.parse(readFileSync(new URL('./fixtures/sky-blue-script.json', import.meta.url), 'utf8'));
+  const script = ScriptSchema.parse(raw);
+
+  it('parses the approved sky-blue fixture without estimatedWords or onScreenText', () => {
+    expect(script.beats).toHaveLength(8);
+    expect(script).not.toHaveProperty('estimatedWords');
+    expect(script.beats[0]).not.toHaveProperty('onScreenText');
+    expect(script.summary.split(/\s+/).length).toBeLessThanOrEqual(30);
   });
 
-  it('joins hook, beats and loopBackClose in order with single spaces', () => {
-    expect(scriptToNarration(script)).toBe(
-      'Why is the sky blue? Sunlight is many colors. Like a pinball machine. Sunsets are red for the same reason. And that is why the sky is blue.',
-    );
+  it('strips onScreenText from a beat that carries it', () => {
+    const withText = structuredClone(raw);
+    withText.beats[0].onScreenText = 'Why BLUE?';
+    expect(ScriptSchema.parse(withText).beats[0]).not.toHaveProperty('onScreenText');
   });
 
-  it('requires at least 3 beats', () => {
-    expect(() => ScriptSchema.parse({ ...script, beats: script.beats.slice(0, 2) })).toThrow();
+  it('joins beat narrations in order with single spaces; countWords is a whitespace split', () => {
+    const text = scriptToNarration(script);
+    expect(text.startsWith('Why is the sky blue? Not green.')).toBe(true);
+    expect(text.endsWith('looks up and asks you,')).toBe(true);
+    expect(countWords(text)).toBe(220);
+    expect(countWords('  a  b\nc ')).toBe(3);
+  });
+
+  it('rejects an unknown beat role', () => {
+    const bad = structuredClone(raw);
+    bad.beats[1].role = 'explanation';
+    expect(() => ScriptSchema.parse(bad)).toThrow();
   });
 });
 
@@ -120,6 +132,10 @@ describe('AppConfigSchema', () => {
     expect(cfg.render.captions).toEqual({ windowMs: 1600, minWords: 3, maxWords: 5 });
     expect(cfg.render.fps).toBe(30);
     expect(cfg.render.tailMs).toBe(1200);
+    expect(cfg.paths.variationFile).toBe('config/variation.yaml');
+    expect(cfg.pipeline.maxLintRevisions).toBe(2);
+    expect(cfg.pipeline.duration).toEqual({ windowMs: [62000, 88000], targetSec: [70, 78], wordsPerSec: 2.8, lengthRevisions: 1 });
+    expect(cfg.audio.speed).toEqual({ factor: 1.06, engine: 'atempo', nudgeBand: 0.02 });
   });
 
   it('applies fake provider defaults', () => {

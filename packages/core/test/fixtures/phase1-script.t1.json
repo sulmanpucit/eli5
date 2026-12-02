@@ -1,0 +1,28 @@
+{
+  "hook": "Why is the sky blue?",
+  "beats": [
+    {
+      "kind": "explanation",
+      "narration": "Sunlight looks white, but it is really a mix of all the colors of the rainbow. When that light enters the air, it bumps into tiny gas molecules, mostly nitrogen and oxygen, that are much smaller than the light's wavelength.",
+      "diagramCue": "White sunlight beam entering the atmosphere and splitting into a rainbow of colored waves"
+    },
+    {
+      "kind": "explanation",
+      "narration": "Those tiny molecules scatter short wavelengths, the blues and violets, much more strongly than the longer reds and oranges. So blue light gets bounced in every direction across the whole sky.",
+      "diagramCue": "Blue waves scattering in many directions off small gas molecules while red waves pass straight through"
+    },
+    {
+      "kind": "analogy",
+      "narration": "Think of it like a crowded hallway full of people. A small ball bounces off everyone it meets, while a big beach ball mostly sails straight through. Blue light is the small ball, and red light is the beach ball.",
+      "diagramCue": "Small ball bouncing around a crowded hallway next to a large ball flying straight through"
+    },
+    {
+      "kind": "twist",
+      "narration": "Violet is scattered even more than blue, but our eyes are more sensitive to blue and the sun puts out less violet, so the sky looks blue. Sunsets turn red because the light travels through much more air, and most of the blue gets scattered away.",
+      "diagramCue": "Sun low on the horizon with light passing through a long slice of atmosphere, leaving red and orange"
+    }
+  ],
+  "analogy": "Blue light bouncing around the air like a small ball in a crowded hallway, while red light passes through like a beach ball.",
+  "loopBackClose": "So next time you look up and wonder why the sky is blue, you will know that is exactly why.",
+  "estimatedWords": 183
+}

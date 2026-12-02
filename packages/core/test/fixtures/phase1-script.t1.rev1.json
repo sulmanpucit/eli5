@@ -1,0 +1,33 @@
+{
+  "hook": "Why is the sky blue?",
+  "beats": [
+    {
+      "kind": "explanation",
+      "narration": "Sunlight looks white, but it is really a mix of all the colors of the rainbow. Each color travels as a wave, and each wave has its own length. Blue light has short waves, and red light has long ones.",
+      "diagramCue": "White sunlight entering from the left and splitting into a rainbow of colored waves"
+    },
+    {
+      "kind": "explanation",
+      "narration": "When sunlight pours into the atmosphere, it runs into air molecules. These molecules are much smaller than the waves of light. Short waves get scattered by these tiny molecules far more than long waves do.",
+      "diagramCue": "Short blue wave ripples bouncing off tiny dots representing air molecules, while long red waves pass by"
+    },
+    {
+      "kind": "analogy",
+      "narration": "Think of blue light as quick, short ripples that get jostled by every tiny post in the water. Red light is like long, lazy waves that roll past the posts with barely a wobble. The sizes here describe the wave, not a ball bumping into people.",
+      "diagramCue": "Short choppy ripples jostled by small posts in a pond, next to long slow swells rolling past"
+    },
+    {
+      "kind": "twist",
+      "narration": "Scattering sends blue light in every direction, so it reaches your eyes from all over the sky. That is why the sky glows blue even where the sun is not. Violet is scattered even more, but our eyes are less sensitive to it, and some violet is absorbed high up.",
+      "diagramCue": "Blue light scattering in all directions across a daytime sky dome"
+    },
+    {
+      "kind": "explanation",
+      "narration": "At sunset, sunlight travels through much more air to reach you. Most of the blue has been scattered away along the path, leaving the longer red and orange waves to reach your eyes.",
+      "diagramCue": "Low sun with a long slanted path through the atmosphere, leaving red and orange light visible"
+    }
+  ],
+  "analogy": "Blue light's short waves are like quick ripples that get jostled by small posts in water, while red light's long waves roll past them.",
+  "loopBackClose": "So next time you look up, you will know exactly why the sky is blue.",
+  "estimatedWords": 200
+}

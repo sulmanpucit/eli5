@@ -3,11 +3,17 @@ import { z } from 'zod';
 export const ClaimLabelSchema = z.enum(['accurate', 'oversimplified_but_fair', 'misleading', 'false']);
 export type ClaimLabel = z.infer<typeof ClaimLabelSchema>;
 
+/** script-audit §4.5: claims point at a beat and a field so revisions can target one beat. */
+export const ClaimWhereSchema = z.enum(['narration', 'visual', 'labels', 'analogy']);
+export type ClaimWhere = z.infer<typeof ClaimWhereSchema>;
+
 export const ClaimSchema = z.object({
   claim: z.string().describe('One factual claim made by the script, quoted or closely paraphrased'),
   label: ClaimLabelSchema,
   reason: z.string().describe('Why this label was chosen'),
   fix: z.string().nullable().describe('A corrected wording when the claim is misleading or false, otherwise null'),
+  beatId: z.string().nullable().describe('Beat where the claim first appears (e.g. "b5"), or null for the top-level analogy'),
+  where: ClaimWhereSchema.describe('Which part of the script carries the claim'),
 });
 export type Claim = z.infer<typeof ClaimSchema>;
 
