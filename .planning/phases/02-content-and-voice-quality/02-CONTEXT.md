@@ -46,6 +46,12 @@ Out of this phase: the 3D scene system and visual variety (Phase 3), the QA rend
 - **D-17:** Title = **the question itself** (as spoken in the hook), within platform limits, `#Shorts` handling as in Phase 1.
 - **D-18:** Description = 1-2 sentence summary, music credit line if the track requires one, a line saying the voice is AI-generated, then 3-5 topic hashtags (#Shorts, #ELI5, category tag...). Affiliate links come in Phase 5.
 
+### Post-research decisions (2026-12-02)
+- **D-19:** Loudness: keep the approved voice/music balance (music ~17 dB under voice, ducking), then reach **-14 LUFS integrated, -1.5 dBTP** with a gentle peak limiter (the plain loudnorm graph only reached ~-15.8 LUFS). Owner hears the result at the end-of-phase check.
+- **D-20:** AUD-02 reworded: word timings come from the fal.ai response (verified 1:1); no whisper.cpp fallback in this phase. The 1:1 script-word assertion stays.
+- **D-21:** The dev `--topic` override still goes through the safety check; duplicate detection only warns for it.
+- **D-22:** Port the prototype's sentence-aware, full-coverage caption paging into core in this phase; caption styling stays with Phase 3.
+
 ### Claude's Discretion
 - Exact hook-style / analogy-world catalogs and the structure variants.
 - Near-duplicate method (normalized text + similarity threshold, or a cheap LLM/embedding check) and threshold.
