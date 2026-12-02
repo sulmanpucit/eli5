@@ -111,75 +111,89 @@ export function createYoutubePublisher({ config, tokenStore, logger, env, client
       const stored = await tokenStore.get('youtube', config.accountId);
       if (!stored) throw new ReauthRequiredError('youtube', 'no stored OAuth token');
 
+      const accountId = stored.accountId;
       const { oauth, youtube: yt } = makeClients();
       let current: Record<string, unknown> = { ...stored.tokens };
       oauth.setCredentials(stored.tokens as Credentials);
+      // IN-04: refreshed-token saves are tracked and awaited before publish() settles, so the caller
+      // cannot close the DB under a save that is still in flight.
+      const pendingSaves: Array<Promise<void>> = [];
       oauth.on('tokens', (fresh) => {
         // Google usually returns only a new access_token: merge so refresh_token survives (FND-05).
         current = { ...current, ...(fresh as Record<string, unknown>) };
-        tokenStore.save('youtube', stored.accountId, current, stored.scopes).catch((e: unknown) => {
-          log.warn({ jobId, err: (e as Error).name }, 'failed to persist refreshed youtube token');
-        });
+        pendingSaves.push(
+          tokenStore.save('youtube', accountId, current, stored.scopes).catch((e: unknown) => {
+            log.warn({ jobId, err: (e as Error).name }, 'failed to persist refreshed youtube token');
+          }),
+        );
       });
 
-      const title = shortsTitle(metadata.title);
-      const status = { privacyStatus, selfDeclaredMadeForKids: false, containsSyntheticMedia: config.containsSyntheticMedia };
-      const sent = {
-        privacyStatus,
-        containsSyntheticMedia: config.containsSyntheticMedia,
-        selfDeclaredMadeForKids: false,
-        title,
-        categoryId: config.categoryId,
-      };
-      log.info({ jobId, ...sent, accountId: stored.accountId }, 'youtube upload starting');
-
-      let id: string;
       try {
-        const res = await yt.videos.insert(
-          {
-            part: ['snippet', 'status'],
-            notifySubscribers: config.notifySubscribers,
-            requestBody: {
-              snippet: { title, description: metadata.description, tags: metadata.tags, categoryId: config.categoryId },
-              status,
+        return await uploadAndReadBack();
+      } finally {
+        await Promise.all(pendingSaves);
+      }
+
+      async function uploadAndReadBack(): Promise<PublishResult> {
+        const title = shortsTitle(metadata.title);
+        const status = { privacyStatus, selfDeclaredMadeForKids: false, containsSyntheticMedia: config.containsSyntheticMedia };
+        const sent = {
+          privacyStatus,
+          containsSyntheticMedia: config.containsSyntheticMedia,
+          selfDeclaredMadeForKids: false,
+          title,
+          categoryId: config.categoryId,
+        };
+        log.info({ jobId, ...sent, accountId }, 'youtube upload starting');
+
+        let id: string;
+        try {
+          const res = await yt.videos.insert(
+            {
+              part: ['snippet', 'status'],
+              notifySubscribers: config.notifySubscribers,
+              requestBody: {
+                snippet: { title, description: metadata.description, tags: metadata.tags, categoryId: config.categoryId },
+                status,
+              },
+              media: { mimeType: 'video/mp4', body: createReadStream(videoPath) },
             },
-            media: { mimeType: 'video/mp4', body: createReadStream(videoPath) },
-          },
-          { onUploadProgress: (e) => log.debug({ jobId, bytes: e.bytesRead }, 'youtube upload progress') },
-        );
-        if (!res.data.id) throw new Error('YouTube API error: insert response carried no video id');
-        id = res.data.id;
-      } catch (e) {
-        throw sanitizeGoogleError(e);
-      }
-
-      // D-15: read back what YouTube actually applied. Non-fatal: the insert already succeeded.
-      let privacyReported: string | null = null;
-      let madeForKidsReported: boolean | null = null;
-      try {
-        const st = await yt.videos.list({ part: ['status'], id: [id] });
-        const s = st.data.items?.[0]?.status;
-        privacyReported = s?.privacyStatus ?? null;
-        madeForKidsReported = s?.madeForKids ?? null;
-        log.info(
-          { jobId, remoteId: id, privacyStatus: privacyReported, madeForKids: madeForKidsReported, selfDeclaredMadeForKids: s?.selfDeclaredMadeForKids ?? null },
-          'youtube status read-back',
-        );
-        if (privacyReported !== null && privacyReported !== privacyStatus) {
-          log.warn({ jobId, remoteId: id, requested: privacyStatus, reported: privacyReported }, 'youtube applied a different privacy');
+            { onUploadProgress: (e) => log.debug({ jobId, bytes: e.bytesRead }, 'youtube upload progress') },
+          );
+          if (!res.data.id) throw new Error('YouTube API error: insert response carried no video id');
+          id = res.data.id;
+        } catch (e) {
+          throw sanitizeGoogleError(e);
         }
-      } catch (e) {
-        log.warn({ jobId, remoteId: id, err: sanitizeGoogleError(e).message }, 'youtube status read-back failed');
-      }
 
-      return {
-        remoteId: id,
-        url: `https://youtu.be/${id}`,
-        privacyRequested: privacyStatus,
-        privacyReported,
-        madeForKidsReported,
-        sent,
-      };
+        // D-15: read back what YouTube actually applied. Non-fatal: the insert already succeeded.
+        let privacyReported: string | null = null;
+        let madeForKidsReported: boolean | null = null;
+        try {
+          const st = await yt.videos.list({ part: ['status'], id: [id] });
+          const s = st.data.items?.[0]?.status;
+          privacyReported = s?.privacyStatus ?? null;
+          madeForKidsReported = s?.madeForKids ?? null;
+          log.info(
+            { jobId, remoteId: id, privacyStatus: privacyReported, madeForKids: madeForKidsReported, selfDeclaredMadeForKids: s?.selfDeclaredMadeForKids ?? null },
+            'youtube status read-back',
+          );
+          if (privacyReported !== null && privacyReported !== privacyStatus) {
+            log.warn({ jobId, remoteId: id, requested: privacyStatus, reported: privacyReported }, 'youtube applied a different privacy');
+          }
+        } catch (e) {
+          log.warn({ jobId, remoteId: id, err: sanitizeGoogleError(e).message }, 'youtube status read-back failed');
+        }
+
+        return {
+          remoteId: id,
+          url: `https://youtu.be/${id}`,
+          privacyRequested: privacyStatus,
+          privacyReported,
+          madeForKidsReported,
+          sent,
+        };
+      }
     },
   };
 }

@@ -173,6 +173,30 @@ describe('YouTube publisher (PUB-01, D-15, D-19)', () => {
     );
   });
 
+  it('IN-04: publish() resolves only after the refreshed token is saved (also when insert fails)', async () => {
+    for (const fail of [false, true]) {
+      let saved = false;
+      const tokenStore = store();
+      tokenStore.save.mockImplementation(async () => {
+        await new Promise((r) => setTimeout(r, 30));
+        saved = true;
+      });
+      const { s, pub, videoPath } = await setup(ytConfig(), tokenStore);
+      s.insert.mockImplementationOnce(async (params: { media: { body: { destroy?: () => void } } }) => {
+        params.media.body.destroy?.();
+        s.oauth.emit('tokens', { access_token: 'new', expiry_date: 2 });
+        if (fail) throw new Error('boom');
+        return { data: insertFixture };
+      });
+      const p = pub.publish({ jobId: 'j1', videoPath, metadata: METADATA });
+      if (fail) await expect(p).rejects.toThrow(/boom/);
+      else await p;
+      expect(saved).toBe(true);
+      await t?.cleanup();
+      t = undefined;
+    }
+  });
+
   it('7: googleapis errors are rebuilt without the Authorization header', async () => {
     const { s, pub, videoPath } = await setup();
     s.insert.mockRejectedValueOnce(
