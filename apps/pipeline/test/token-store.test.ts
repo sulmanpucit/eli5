@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { openDb, type OpenDb } from '../src/db/client.js';
 import { createRepo, type Repo } from '../src/db/repo.js';
+import { ReauthRequiredError } from '../src/security/errors.js';
 import { createTokenStore } from '../src/security/token-store.js';
 import { silent } from './helpers/deps.js';
 
@@ -59,5 +60,25 @@ describe('encrypted TokenStore (FND-05)', () => {
     // Wrong key fails as well.
     const other = createTokenStore({ repo, key: randomBytes(32), logger: silent });
     await expect(other.get('youtube', 'UC_A')).rejects.toThrow();
+  });
+
+  it('IN-05: a wrong TOKEN_ENC_KEY surfaces as ReauthRequiredError naming the key, never the value', async () => {
+    const store = createTokenStore({ repo, key, logger: silent });
+    await store.save('youtube', 'UC_A', TOKENS, SCOPES);
+    const other = createTokenStore({ repo, key: randomBytes(32), logger: silent });
+    const p = other.get('youtube', 'UC_A');
+    await expect(p).rejects.toBeInstanceOf(ReauthRequiredError);
+    await expect(p).rejects.toThrow(/TOKEN_ENC_KEY/);
+    await expect(p).rejects.not.toThrow(/Unsupported state/);
+  });
+
+  it('IN-05: an unknown key version is reported clearly', async () => {
+    const store = createTokenStore({ repo, key, logger: silent });
+    await store.save('youtube', 'UC_A', TOKENS, SCOPES);
+    const row = await repo.tokens.get('youtube', 'UC_A');
+    await repo.tokens.upsert({ ...row!, keyVersion: 'v9' });
+    const p = store.get('youtube', 'UC_A');
+    await expect(p).rejects.toBeInstanceOf(ReauthRequiredError);
+    await expect(p).rejects.toThrow(/key version v9/);
   });
 });
