@@ -69,6 +69,8 @@ export const PipelineConfigSchema = z.object({
   maxRevisions: z.number().int().nonnegative().default(1),
   /** D-06: writer revisions driven by lint feedback before the fact-check (no verifier cost). */
   maxLintRevisions: z.number().int().nonnegative().default(2),
+  /** D-12/D-13 (T-02-10): candidates the dedupe/safety gate may look at per run (passing ones included). */
+  maxCandidatesPerRun: z.number().int().positive().default(10),
   duration: DurationConfigSchema.prefault({}),
 });
 

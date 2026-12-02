@@ -3,13 +3,17 @@ import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import {
   FactCheckSchema,
   LlmOutputError,
+  SameQuestionSchema,
   ScriptSchema,
+  TopicSafetySchema,
   type AnthropicLlmConfigSchema,
   type FactCheck,
   type JargonConfig,
   type LlmClient,
   type LlmResult,
+  type SameQuestion,
   type Script,
+  type TopicSafety,
   type WriteScriptInput,
 } from '@eli5/core';
 import type { z } from 'zod';
@@ -21,7 +25,7 @@ export type AnthropicLlmConfig = z.infer<typeof AnthropicLlmConfigSchema>;
 export interface AnthropicLlmDeps {
   apiKey: string;
   /** Raw prompt templates (config/prompts/*.md); rendered per call with the jargon lists and targets. */
-  templates: { script: string; factcheck: string };
+  templates: { script: string; factcheck: string; topicSafety: string; topicDedupe: string };
   /** D-06: the single word-list source (config/prompts/jargon.yaml). */
   jargon: JargonConfig;
   logger: Logger;
@@ -29,7 +33,7 @@ export interface AnthropicLlmDeps {
   fetch?: typeof fetch;
 }
 
-type Role = 'writer' | 'verifier';
+type Role = 'writer' | 'verifier' | 'classifier';
 
 interface CallSpec<T> {
   role: Role;
@@ -104,6 +108,29 @@ export function createAnthropicLlmClient(cfg: AnthropicLlmConfig, deps: Anthropi
         prompt: renderPrompt(deps.templates.factcheck, factcheckPromptVars(deps.jargon)),
         user,
         schema: FactCheckSchema,
+      });
+    },
+
+    classifyTopic({ question, category }): Promise<LlmResult<TopicSafety>> {
+      // T-02-08: the question is data; the verdict is a closed enum validated by Zod.
+      return call({
+        role: 'classifier',
+        model: cfg.classifierModel,
+        effort: cfg.classifierEffort,
+        prompt: renderPrompt(deps.templates.topicSafety, {}),
+        user: [`Category: ${category}`, `Question: ${question}`].join('\n'),
+        schema: TopicSafetySchema,
+      });
+    },
+
+    sameQuestion({ a, b }): Promise<LlmResult<SameQuestion>> {
+      return call({
+        role: 'classifier',
+        model: cfg.classifierModel,
+        effort: cfg.classifierEffort,
+        prompt: renderPrompt(deps.templates.topicDedupe, {}),
+        user: [`Question A: ${a}`, `Question B: ${b}`].join('\n'),
+        schema: SameQuestionSchema,
       });
     },
   };

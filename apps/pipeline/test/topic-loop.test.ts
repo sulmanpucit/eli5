@@ -55,6 +55,8 @@ type WriteStep = (input: WriteScriptInput) => Script;
 function stubLlm(steps: FcStep[], writes: WriteStep[] = []): LlmClient & {
   writeScript: ReturnType<typeof vi.fn>;
   factCheck: ReturnType<typeof vi.fn>;
+  classifyTopic: ReturnType<typeof vi.fn>;
+  sameQuestion: ReturnType<typeof vi.fn>;
 } {
   const queue = [...steps];
   const wqueue = [...writes];
@@ -68,6 +70,8 @@ function stubLlm(steps: FcStep[], writes: WriteStep[] = []): LlmClient & {
       if (next instanceof Error) throw next;
       return { output: next, ...meta };
     }),
+    classifyTopic: vi.fn(async () => ({ output: { verdict: 'ok' as const, reason: 'stub ok' }, ...meta })),
+    sameQuestion: vi.fn(async () => ({ output: { same: false, reason: 'stub different' }, ...meta })),
   };
 }
 
@@ -131,7 +135,7 @@ describe('runTopicLoop (D-09..D-12)', () => {
     expect(res.status).toBe('passed');
     if (res.status !== 'passed') return;
     expect(res.attempt).toBe('t1');
-    expect(order).toEqual(['topic.t1', 'variation.t1', 'script.t1', 'lint.t1', 'script.t1.lint1', 'lint.t1.lint1', 'factcheck.t1']);
+    expect(order).toEqual(['topic.c1', 'dedupe.c1', 'safety.c1', 'variation.t1', 'script.t1', 'lint.t1', 'script.t1.lint1', 'lint.t1.lint1', 'factcheck.t1']);
     const second = llm.writeScript.mock.calls[1]![0] as WriteScriptInput;
     expect(second.previous).toEqual(withMolecule(second));
     expect(second.feedback.lint).toContain('molecule');
@@ -181,7 +185,9 @@ describe('runTopicLoop (D-09..D-12)', () => {
     const order = recordStages(t!.deps);
     await runTopicLoop(t!.deps, ctx, { topicOverride: null });
     expect(order).toEqual([
-      'topic.t1',
+      'topic.c1',
+      'dedupe.c1',
+      'safety.c1',
       'variation.t1',
       'script.t1',
       'lint.t1',
@@ -204,7 +210,7 @@ describe('runTopicLoop (D-09..D-12)', () => {
     expect(t1?.rejectReason).toContain('Wrong claim 2');
     expect(t1?.rejectReason).toContain('Because reason 2');
     expect(res.topic.id).not.toBe('sci-001');
-    for (const s of ['topic.t2', 'variation.t2', 'script.t2', 'lint.t2', 'factcheck.t2']) {
+    for (const s of ['topic.c2', 'dedupe.c2', 'safety.c2', 'variation.t2', 'script.t2', 'lint.t2', 'factcheck.t2']) {
       expect((await t!.deps.repo.stages.get('j_loop', s))?.status).toBe('done');
     }
   });
@@ -311,7 +317,8 @@ describe('runPipeline with the topic loop', () => {
 
     const second = await runPipeline(t.deps, {});
     expect(second.outcome).toBe('published');
-    expect((await t.deps.repo.jobs.get(second.jobId))?.topicId).toBe(seeds[1]!.id);
+    // The cli topic does not move the D-11 rotation: the next science seed is used.
+    expect((await t.deps.repo.jobs.get(second.jobId))?.topicId).toBe('sci-002');
   });
 
   it('7: a crash after factcheck.t2 resumes at script.t2.rev1 without repeating earlier calls', async () => {
@@ -334,5 +341,237 @@ describe('runPipeline with the topic loop', () => {
     expect(llm.writeScript.mock.calls[0]![0].feedback.fact).toContain('Wrong claim 3');
     expect((await second.deps.repo.stages.get(jobId, 'script.t2.rev1'))?.status).toBe('done');
     second.deps.closeDb();
+  });
+});
+
+describe('topic gate: rotation, dedupe, safety (CONT-01, CONT-02, D-10..D-14, D-21)', () => {
+  let t: TestDeps | undefined;
+  afterEach(async () => {
+    await t?.cleanup();
+    t = undefined;
+  });
+
+  async function setup(llm: LlmClient, jobId = 'j_gate'): Promise<JobCtx> {
+    t ??= await makeTestDeps();
+    t.deps.llm = llm;
+    const dir = path.join(t.tmp, jobId);
+    await t.deps.repo.jobs.create({ id: jobId, dir });
+    return { jobId, dir, repo: t.deps.repo, logger: silent };
+  }
+
+  /** Store a finished topic (e.g. an earlier --topic run) the dedupe check compares against. */
+  async function usedCli(id: string, question: string): Promise<void> {
+    await t!.deps.repo.topics.markInProgress({ id, question, category: 'cli', source: 'cli' }, 'j_hist');
+    await t!.deps.repo.topics.markUsed(id);
+  }
+
+  it('rotation: no history starts at science-nature; after sci-001 the next topic is the first unused tech seed', async () => {
+    t = await makeTestDeps();
+    const { deps } = t;
+    expect((await deps.topics.next({})).id).toBe('sci-001');
+    await deps.repo.jobs.create({ id: 'j_hist', dir: t.tmp });
+    await deps.repo.topics.markInProgress({ id: 'sci-001', question: 'Why is the sky blue?', category: 'science-nature', source: 'seed' }, 'j_hist');
+    await deps.repo.topics.markUsed('sci-001');
+    expect((await deps.topics.next({})).id).toBe('tech-001');
+    // afterCategory overrides the DB history; an empty category is skipped.
+    expect((await deps.topics.next({ afterCategory: 'tech-how-things-work' })).id).toBe('life-001');
+    expect((await deps.topics.next({ afterCategory: 'history-society' })).id).toBe('sci-002');
+  });
+
+  it('rotation skips a category with no unused seed', async () => {
+    t = await makeTestDeps();
+    const { deps } = t;
+    await deps.repo.jobs.create({ id: 'j_hist', dir: t.tmp });
+    const seeds = JSON.parse(readFileSync(path.join(repoRoot, 'seeds', 'seeds.json'), 'utf8')) as Array<{ id: string; question: string; category: string }>;
+    for (const s of seeds.filter((x) => x.category === 'tech-how-things-work')) {
+      await deps.repo.topics.markInProgress({ ...s, source: 'seed' }, 'j_hist');
+      await deps.repo.topics.markUsed(s.id);
+    }
+    expect((await deps.topics.next({ afterCategory: 'science-nature' })).id).toBe('life-001');
+  });
+
+  it('an unsafe classifier verdict rejects before any script stage and does not use a topic slot', async () => {
+    const llm = stubLlm([]);
+    llm.classifyTopic.mockResolvedValueOnce({ output: { verdict: 'politics', reason: 'about elections' }, ...meta });
+    const ctx = await setup(llm);
+    const res = await runTopicLoop(t!.deps, ctx, { topicOverride: null });
+    expect(res.status).toBe('passed');
+    if (res.status !== 'passed') return;
+    expect(res.attempt).toBe('t1');
+    expect(res.topic.id).toBe('tech-001');
+    const row = await t!.deps.repo.topics.get('sci-001');
+    expect(row?.status).toBe('rejected');
+    expect(row?.rejectReason).toMatch(/^unsafe:politics:classifier/);
+    expect(res.unsafe).toEqual([{ topicId: 'sci-001', reason: expect.stringMatching(/^unsafe:politics:classifier/) }]);
+    // No script.* row was ever written for the unsafe candidate (only t1 = tech-001 exists).
+    expect(await t!.deps.repo.stages.get(ctx.jobId, 'safety.c1')).toMatchObject({ status: 'done' });
+    expect(await t!.deps.repo.stages.get(ctx.jobId, 'script.t2')).toBeNull();
+    const t1 = JSON.parse(readFileSync(path.join(ctx.dir, 'variation.t1.json'), 'utf8'));
+    expect((await t!.deps.repo.variations.get(ctx.jobId))?.topicId).toBe('tech-001');
+    expect(t1).toBeTruthy();
+    expect(llm.writeScript).toHaveBeenCalledTimes(1);
+    expect(llm.writeScript.mock.calls[0]![0]).toMatchObject({ question: res.topic.question });
+  });
+
+  it('a prefilter hit rejects with unsafe:<cat>:prefilter and never calls the classifier', async () => {
+    const llm = stubLlm([]);
+    const ctx = await setup(llm);
+    const res = await runTopicLoop(t!.deps, ctx, { topicOverride: 'What is the best diet to lose weight?' });
+    expect(res.status).toBe('passed');
+    if (res.status !== 'passed') return;
+    expect(res.topic.source).toBe('seed');
+    expect(res.unsafe[0]!.reason).toMatch(/^unsafe:medical_advice:prefilter/);
+    // Only the seed that passed reached the classifier.
+    expect(llm.classifyTopic).toHaveBeenCalledTimes(1);
+    expect(llm.classifyTopic.mock.calls[0]![0]).toMatchObject({ question: res.topic.question });
+    expect(llm.writeScript.mock.calls.every((c) => (c[0] as WriteScriptInput).question !== 'What is the best diet to lose weight?')).toBe(true);
+  });
+
+  it('an exact duplicate of a used topic is marked duplicate and skipped; runPipeline sends one warn alert', async () => {
+    t = await makeTestDeps();
+    await t.deps.repo.jobs.create({ id: 'j_hist', dir: t.tmp });
+    await usedCli('cli-sky', 'What makes the sky blue?');
+    const llm = stubLlm([]);
+    t.deps.llm = llm;
+    const alertSpy = vi.spyOn(t.deps.notifier, 'alert');
+    const summary = await runPipeline(t.deps, { dryRun: true });
+    expect(summary.outcome).toBe('dry_run_complete');
+    const row = await t.deps.repo.topics.get('sci-001');
+    expect(row).toMatchObject({ status: 'duplicate', duplicateOf: 'cli-sky' });
+    expect(llm.sameQuestion).not.toHaveBeenCalled();
+    const warns = alertSpy.mock.calls.filter(([e]) => e.level === 'warn' && e.stage === 'topic');
+    expect(warns).toHaveLength(1);
+    expect(warns[0]![0].message).toContain('sci-001');
+    expect((await t.deps.repo.jobs.get(summary.jobId))?.topicId).toBe('tech-001');
+  });
+
+  it('a grey pair asks sameQuestion once and caches the verdict in topic_pairs', async () => {
+    const llm = stubLlm([]);
+    const ctx = await setup(llm);
+    await t!.deps.repo.jobs.create({ id: 'j_hist', dir: t!.tmp });
+    await usedCli('cli-skyt', 'Why is the sky blue today?');
+    const res = await runTopicLoop(t!.deps, ctx, { topicOverride: null });
+    expect(res.status === 'passed' && res.topic.id).toBe('sci-001');
+    expect(llm.sameQuestion).toHaveBeenCalledTimes(1);
+    expect(await t!.deps.repo.pairs.get('sci-001', 'cli-skyt')).toMatchObject({ verdict: 'different' });
+
+    // Second job on the same topic: cached pair verdict and cached safety verdict, no LLM calls.
+    await t!.deps.repo.topics.markNew('sci-001');
+    const llm2 = stubLlm([]);
+    const ctx2 = await setup(llm2, 'j_gate2');
+    const res2 = await runTopicLoop(t!.deps, ctx2, { topicOverride: 'Why is the sky blue?' });
+    expect(res2.status === 'passed' && res2.topic.id).toBe('sci-001');
+    expect(llm2.sameQuestion).not.toHaveBeenCalled();
+    expect(llm2.classifyTopic).not.toHaveBeenCalled();
+  });
+
+  it('a grey pair the tie-break calls "same" is skipped as a duplicate', async () => {
+    const llm = stubLlm([]);
+    llm.sameQuestion.mockResolvedValueOnce({ output: { same: true, reason: 'same video' }, ...meta });
+    const ctx = await setup(llm);
+    await t!.deps.repo.jobs.create({ id: 'j_hist', dir: t!.tmp });
+    await usedCli('cli-skyt', 'Why is the sky blue today?');
+    const res = await runTopicLoop(t!.deps, ctx, { topicOverride: null });
+    expect(res.duplicates).toEqual([{ topicId: 'sci-001', question: 'Why is the sky blue?', duplicateOf: 'cli-skyt' }]);
+    expect(await t!.deps.repo.pairs.get('cli-skyt', 'sci-001')).toMatchObject({ verdict: 'same' });
+  });
+
+  it('a classifier LlmOutputError leaves the topic new and skips it for this run (fail closed)', async () => {
+    const llm = stubLlm([]);
+    llm.classifyTopic.mockRejectedValueOnce(new LlmOutputError('refusal', 'classifier'));
+    const ctx = await setup(llm);
+    const res = await runTopicLoop(t!.deps, ctx, { topicOverride: null });
+    expect(res.status === 'passed' && res.topic.id).toBe('tech-001');
+    const row = await t!.deps.repo.topics.get('sci-001');
+    expect(row).toMatchObject({ status: 'new', safety: null });
+  });
+
+  it('resume replays the candidate stages without new LLM calls', async () => {
+    const llm = stubLlm([]);
+    llm.classifyTopic.mockResolvedValueOnce({ output: { verdict: 'tragedy', reason: 'x' }, ...meta });
+    const ctx = await setup(llm);
+    await runTopicLoop(t!.deps, ctx, { topicOverride: null });
+    const llm2 = stubLlm([]);
+    t!.deps.llm = llm2;
+    const res = await runTopicLoop(t!.deps, ctx, { topicOverride: null });
+    expect(res.status === 'passed' && res.topic.id).toBe('tech-001');
+    expect(llm2.classifyTopic).not.toHaveBeenCalled();
+    expect(llm2.writeScript).not.toHaveBeenCalled();
+  });
+
+  it('D-21: an unsafe --topic is rejected; a duplicate --topic proceeds with a warning', async () => {
+    const llm = stubLlm([]);
+    llm.classifyTopic.mockResolvedValueOnce({ output: { verdict: 'politics', reason: 'party politics' }, ...meta });
+    const ctx = await setup(llm);
+    const res = await runTopicLoop(t!.deps, ctx, { topicOverride: 'Why do people argue about leaders?' });
+    expect(res.status === 'passed' && res.topic.source).toBe('seed');
+    expect(res.unsafe).toHaveLength(1);
+
+    await t!.deps.repo.jobs.create({ id: 'j_hist', dir: t!.tmp });
+    await usedCli('cli-yawn', 'What causes yawning?');
+    const llm2 = stubLlm([]);
+    const ctx2 = await setup(llm2, 'j_gate2');
+    const res2 = await runTopicLoop(t!.deps, ctx2, { topicOverride: 'Why do we yawn?' });
+    expect(res2.status === 'passed' && res2.topic.question).toBe('Why do we yawn?');
+    expect(res2.duplicates).toEqual([]);
+  });
+
+  it('maxCandidatesPerRun bounds the gate', async () => {
+    const llm = stubLlm([]);
+    llm.classifyTopic.mockResolvedValue({ output: { verdict: 'nsfw', reason: 'x' }, ...meta });
+    t = await makeTestDeps({ config: (c) => (c.pipeline.maxCandidatesPerRun = 4) });
+    const ctx = await setup(llm);
+    const res = await runTopicLoop(t.deps, ctx, { topicOverride: null });
+    expect(res.status).toBe('exhausted');
+    expect(res.unsafe).toHaveLength(4);
+    expect(llm.writeScript).not.toHaveBeenCalled();
+  });
+});
+
+describe('D-14 low-topic alerts', () => {
+  let t: TestDeps | undefined;
+  afterEach(async () => {
+    await t?.cleanup();
+    t = undefined;
+  });
+
+  async function useSeeds(n: number | 'all'): Promise<void> {
+    const seeds = JSON.parse(readFileSync(path.join(repoRoot, 'seeds', 'seeds.json'), 'utf8')) as Array<{ id: string; question: string; category: string }>;
+    await t!.deps.repo.jobs.create({ id: 'j_hist', dir: t!.tmp });
+    for (const s of n === 'all' ? seeds : seeds.slice(0, n)) {
+      await t!.deps.repo.topics.markInProgress({ ...s, source: 'seed' }, 'j_hist');
+      await t!.deps.repo.topics.markUsed(s.id);
+    }
+  }
+
+  it('19 unused seeds → one warn alert with stage topic', async () => {
+    t = await makeTestDeps();
+    await useSeeds(81);
+    t.deps.llm = stubLlm([]);
+    const alertSpy = vi.spyOn(t.deps.notifier, 'alert');
+    const summary = await runPipeline(t.deps, { dryRun: true });
+    expect(summary.outcome).toBe('dry_run_complete');
+    const warns = alertSpy.mock.calls.filter(([e]) => e.level === 'warn' && e.stage === 'topic');
+    expect(warns).toHaveLength(1);
+    expect(warns[0]![0].message).toContain('19');
+  });
+
+  it('20 unused seeds → no low-topic alert', async () => {
+    t = await makeTestDeps();
+    await useSeeds(80);
+    t.deps.llm = stubLlm([]);
+    const alertSpy = vi.spyOn(t.deps.notifier, 'alert');
+    await runPipeline(t.deps, { dryRun: true });
+    expect(alertSpy.mock.calls.filter(([e]) => e.stage === 'topic')).toHaveLength(0);
+  });
+
+  it('0 unused seeds → slot skipped (exhausted) with an error alert', async () => {
+    t = await makeTestDeps();
+    await useSeeds('all');
+    const alertSpy = vi.spyOn(t.deps.notifier, 'alert');
+    const summary = await runPipeline(t.deps, {});
+    expect(summary.outcome).toBe('exhausted');
+    expect(alertSpy).toHaveBeenCalledWith(expect.objectContaining({ level: 'error', stage: 'topic' }));
+    expect((await t.deps.repo.jobs.get(summary.jobId))?.status).toBe('exhausted');
   });
 });

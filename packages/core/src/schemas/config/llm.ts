@@ -18,6 +18,9 @@ export const AnthropicLlmConfigSchema = z.object({
   verifierModel: z.string().min(1).default('claude-sonnet-5-5'),
   writerEffort: LlmEffortSchema.default('low'),
   verifierEffort: LlmEffortSchema.default('high'),
+  /** CONT-02 / D-12: topic safety classifier and near-duplicate tie-break. */
+  classifierModel: z.string().min(1).default('claude-haiku-5-5'),
+  classifierEffort: LlmEffortSchema.default('low'),
   maxTokens: z.number().int().min(1024).default(8000),
 });
 

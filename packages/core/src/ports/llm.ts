@@ -1,5 +1,6 @@
 import type { FactCheck } from '../schemas/factcheck.js';
 import type { BeatRole, Script } from '../schemas/script.js';
+import type { SameQuestion, TopicSafety } from '../schemas/topic.js';
 import type { Variation } from '../schemas/variation.js';
 
 export interface LlmResult<T> {
@@ -38,7 +39,21 @@ export interface FactCheckInput {
   script: Script;
 }
 
+export interface ClassifyTopicInput {
+  question: string;
+  category: string;
+}
+
+export interface SameQuestionInput {
+  a: string;
+  b: string;
+}
+
 export interface LlmClient {
   writeScript(input: WriteScriptInput): Promise<LlmResult<Script>>;
   factCheck(input: FactCheckInput): Promise<LlmResult<FactCheck>>;
+  /** CONT-02 / D-13: safety verdict for a topic question (role 'classifier'). */
+  classifyTopic(input: ClassifyTopicInput): Promise<LlmResult<TopicSafety>>;
+  /** D-12: grey-band tie-break, would one 75-second explainer fully answer both questions? */
+  sameQuestion(input: SameQuestionInput): Promise<LlmResult<SameQuestion>>;
 }

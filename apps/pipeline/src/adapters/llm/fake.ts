@@ -1,4 +1,4 @@
-import type { BeatRole, FactCheck, LlmClient, LlmResult, Script } from '@eli5/core';
+import type { BeatRole, FactCheck, LlmClient, LlmResult, SameQuestion, Script, TopicSafety } from '@eli5/core';
 import type { FakeLlmConfigSchema } from '@eli5/core';
 import type { z } from 'zod';
 import { SKY_BLUE_SCRIPT } from './fake-script.js';
@@ -28,7 +28,7 @@ export function fakeScriptFor(structureRoles: readonly BeatRole[]): Script {
 }
 
 /**
- * Deterministic writer + verifier. The writer returns the same lint-passing script for the same
+ * Deterministic writer + verifier + topic classifier. The writer returns the same lint-passing script for the same
  * structure (first draft and every revision), so loops converge. failFactCheck makes the verifier flag
  * one misleading claim on every call.
  */
@@ -59,6 +59,16 @@ export function createFakeLlmClient(cfg: FakeLlmConfig): LlmClient {
         });
       }
       return { output: { claims, summary: cfg.failFactCheck ? 'fake: failing' : 'fake: all accurate' }, ...meta };
+    },
+
+    /** Hermetic: every topic is safe (the deterministic prefilter still runs before this). */
+    async classifyTopic(): Promise<LlmResult<TopicSafety>> {
+      return { output: { verdict: 'ok', reason: 'fake classifier accepts every topic' }, ...meta };
+    },
+
+    /** Hermetic: grey-band pairs are different videos; exact duplicates never reach the LLM. */
+    async sameQuestion(): Promise<LlmResult<SameQuestion>> {
+      return { output: { same: false, reason: 'fake tie-break says different' }, ...meta };
     },
   };
 }

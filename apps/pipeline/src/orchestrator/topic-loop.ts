@@ -1,7 +1,9 @@
 import {
+  DedupeCheckSchema,
   FactCheckSchema,
   LintResultSchema,
   LlmOutputError,
+  SafetyCheckSchema,
   ScriptSchema,
   TopicSchema,
   TopicsExhaustedError,
@@ -19,8 +21,10 @@ import {
   type WriteScriptFeedback,
 } from '@eli5/core';
 import type { Deps } from '../container.js';
+import { checkDuplicate } from '../stages/dedupe.js';
 import { factCheckScript } from '../stages/factcheck.js';
 import { runLint } from '../stages/lint.js';
+import { checkSafety } from '../stages/safety.js';
 import { writeScript } from '../stages/script.js';
 import { pickVariationStage } from '../stages/variation.js';
 import { runStage, sha256Json, type JobCtx } from './checkpoint.js';
@@ -32,9 +36,18 @@ export interface TopicLoopOptions {
   crashCheck?: (stage: string) => void;
 }
 
-export type TopicLoopResult =
-  | { status: 'passed'; topic: Topic; script: Script; factCheck: FactCheck; attempt: string }
-  | { status: 'exhausted'; rejected: Array<{ topicId: string; reason: string }> };
+export interface TopicGateReport {
+  /** D-12: candidates skipped as duplicates (listed in the run alert so the owner can reword them). */
+  duplicates: Array<{ topicId: string; question: string; duplicateOf: string }>;
+  /** CONT-02: candidates rejected by the safety gate before any script was written. */
+  unsafe: Array<{ topicId: string; reason: string }>;
+}
+
+export type TopicLoopResult = TopicGateReport &
+  (
+    | { status: 'passed'; topic: Topic; script: Script; factCheck: FactCheck; attempt: string }
+    | { status: 'exhausted'; rejected: Array<{ topicId: string; reason: string }> }
+  );
 
 const MAX_REASON = 1000;
 
@@ -74,36 +87,99 @@ export function lintRejectionReason(issues: readonly LintIssue[]): string {
  * writer revisions) → fact-check (verdict in code). A failed fact-check gets pipeline.maxRevisions
  * revisions; every revision carries the previous script (WR-05) and is linted again. Error lint issues
  * left after the lint revisions reject the topic with a `lint:` reason and skip the fact-check.
- * Every step is a checkpointed stage (topic.tN, variation.tN, script.<key>, lint.<key>,
+ * Topics come from the candidate gate (topic.cN -> dedupe.cN -> safety.cN; see nextTopic), so an unsafe
+ * or duplicate topic never reaches a script.* stage.
+ * Every step is a checkpointed stage (topic.cN, dedupe.cN, safety.cN, variation.tN, script.<key>, lint.<key>,
  * script.<key>.lintL, lint.<key>.lintL, factcheck.<key>, with key tN or tN.revR), so a killed run
  * resumes mid-loop without repeating LLM calls.
  */
 export async function runTopicLoop(deps: Deps, ctx: JobCtx, opts: TopicLoopOptions): Promise<TopicLoopResult> {
   const { config, repo } = deps;
-  const { maxTopicsPerRun, maxRevisions, maxLintRevisions } = config.pipeline;
+  const { maxTopicsPerRun, maxRevisions, maxLintRevisions, maxCandidatesPerRun } = config.pipeline;
   const log = ctx.logger;
   const crash = opts.crashCheck ?? (() => {});
   const rejected: Array<{ topicId: string; reason: string }> = [];
+  const gate: TopicGateReport = { duplicates: [], unsafe: [] };
+  const tried: string[] = [];
+  let candidate = 0;
+  let afterCategory: string | null = null;
+
+  /**
+   * D-10..D-13, D-21 (RESEARCH Patterns 4-6): take candidates (topic.cN) until one passes the
+   * duplicate check (dedupe.cN) and the safety gate (safety.cN). Every step is checkpointed, so a
+   * resume replays the same candidates without new LLM calls. Skipped candidates never count toward
+   * maxTopicsPerRun; pipeline.maxCandidatesPerRun bounds the whole gate (T-02-10). Returns null when
+   * candidates or seeds run out.
+   */
+  const nextTopic = async (): Promise<Topic | null> => {
+    while (candidate < maxCandidatesPerRun) {
+      candidate++;
+      const c = candidate;
+      const isOverride = c === 1 && Boolean(opts.topicOverride?.trim());
+      let cand: Topic;
+      try {
+        cand = await runStage(ctx, `topic.c${c}`, TopicSchema, async () => ({
+          value: await deps.topics.next({ override: c === 1 ? opts.topicOverride : null, afterCategory, exclude: tried }),
+        }));
+      } catch (e) {
+        // Seeds ran out mid-loop: report what was skipped instead of leaving the job running forever.
+        if (e instanceof TopicsExhaustedError && (rejected.length > 0 || gate.duplicates.length > 0 || gate.unsafe.length > 0 || c > 1)) {
+          log.warn({ stage: 'topic', candidate: c }, 'no more seeds to try');
+          return null;
+        }
+        throw e;
+      }
+      // CR-02: the canonical id (an existing row with the same question wins over the seed id).
+      cand = await repo.topics.ensure(cand);
+      tried.push(cand.id);
+      if (isOverride) {
+        const st = (await repo.topics.get(cand.id))?.status;
+        if (st && st !== 'new') log.warn({ stage: 'dedupe', topicId: cand.id, status: st }, '--topic question was already tried; continuing (D-21)');
+      }
+      if (cand.source === 'seed') afterCategory = cand.category;
+      log.info({ stage: 'topic', candidate: c, topicId: cand.id, source: cand.source, question: cand.question }, 'topic candidate');
+      crash(`topic.c${c}`);
+
+      const topicForCheck = cand;
+      const dup = await runStage(ctx, `dedupe.c${c}`, DedupeCheckSchema, async () => ({ value: await checkDuplicate(deps, topicForCheck) }));
+      crash(`dedupe.c${c}`);
+      if (dup.duplicateOf) {
+        if (isOverride) {
+          // D-21: an explicit --topic is only warned about.
+          log.warn({ stage: 'dedupe', topicId: cand.id, duplicateOf: dup.duplicateOf, score: dup.score }, '--topic looks like a duplicate; continuing');
+        } else {
+          await repo.topics.markDuplicate(cand.id, dup.duplicateOf);
+          gate.duplicates.push({ topicId: cand.id, question: cand.question, duplicateOf: dup.duplicateOf });
+          log.warn({ stage: 'dedupe', topicId: cand.id, duplicateOf: dup.duplicateOf, score: dup.score, via: dup.via }, 'duplicate topic skipped');
+          continue;
+        }
+      }
+
+      const safety = await runStage(ctx, `safety.c${c}`, SafetyCheckSchema, async () => ({ value: await checkSafety(deps, topicForCheck) }));
+      crash(`safety.c${c}`);
+      if (safety.status === 'unsafe') {
+        await repo.topics.markRejected(cand.id, safety.reason);
+        gate.unsafe.push({ topicId: cand.id, reason: safety.reason });
+        log.warn({ stage: 'safety', topicId: cand.id, reason: safety.reason }, 'unsafe topic rejected');
+        continue;
+      }
+      if (safety.status === 'error') {
+        // Fail closed: the topic stays 'new' and is skipped for this run only.
+        log.warn({ stage: 'safety', topicId: cand.id, reason: safety.reason }, 'safety check failed; topic skipped this run');
+        continue;
+      }
+      return cand;
+    }
+    log.warn({ stage: 'topic', candidates: candidate }, 'candidate limit reached');
+    return null;
+  };
 
   for (let t = 1; t <= maxTopicsPerRun; t++) {
-    let topic: Topic;
-    try {
-      topic = await runStage(ctx, `topic.t${t}`, TopicSchema, async () => ({
-        value: await deps.topics.next({ override: t === 1 ? opts.topicOverride : null }),
-      }));
-    } catch (e) {
-      // Seeds ran out mid-loop: report what was rejected instead of leaving the job running forever.
-      if (e instanceof TopicsExhaustedError && rejected.length > 0) {
-        log.warn({ stage: 'topic', attempt: t }, 'no more seeds to try');
-        break;
-      }
-      throw e;
-    }
-    // CR-02: the canonical id (an existing row with the same question wins over the seed id).
-    topic = await repo.topics.markInProgress(topic, ctx.jobId);
+    const picked = await nextTopic();
+    if (!picked) break;
+    const topic = await repo.topics.markInProgress(picked, ctx.jobId);
     await repo.jobs.setTopic(ctx.jobId, topic.id);
     log.info({ stage: 'topic', attempt: t, topicId: topic.id, source: topic.source, question: topic.question }, 'topic selected');
-    crash(`topic.t${t}`);
 
     const topicId = topic.id;
     const variation = await runStage(
@@ -203,7 +279,7 @@ export async function runTopicLoop(deps: Deps, ctx: JobCtx, opts: TopicLoopOptio
 
       if (factCheckPasses(fc)) {
         log.info({ stage: 'factcheck', attempt: key, claims: fc.claims.length }, 'fact-check passed');
-        return { status: 'passed', topic, script, factCheck: fc, attempt: key };
+        return { status: 'passed', topic, script, factCheck: fc, attempt: key, ...gate };
       }
       log.warn(
         { stage: 'factcheck', attempt: key, claims: fc.claims.length, failing: failingClaims(fc).length },
@@ -219,5 +295,5 @@ export async function runTopicLoop(deps: Deps, ctx: JobCtx, opts: TopicLoopOptio
     log.warn({ stage: 'factcheck', topicId: topic.id, reason }, 'topic rejected');
   }
 
-  return { status: 'exhausted', rejected };
+  return { status: 'exhausted', rejected, ...gate };
 }

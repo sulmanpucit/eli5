@@ -11,5 +11,9 @@ export function createFakeTopicSource(): TopicSource {
       }
       return { id: 'fake-001', question: 'Why is the sky blue?', category: 'science-nature', source: 'fake' };
     },
+    /** The fake source never runs out (D-14 low-topic alerts stay quiet in fake runs). */
+    async unusedCount(): Promise<number> {
+      return 1000;
+    },
   };
 }

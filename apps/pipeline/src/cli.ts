@@ -8,6 +8,9 @@ import { runPipeline } from './orchestrator/run.js';
 import { isDryRun, isKillSwitchOn } from './orchestrator/switches.js';
 import { findRepoRoot } from './repo-root.js';
 import { createRepo } from './db/repo.js';
+import { readSeeds } from './adapters/topics/seed-file.js';
+import { loadJargon } from './adapters/llm/prompts.js';
+import { checkSeeds } from './seeds-check.js';
 import { requireGoogleOAuthClient, runYoutubeOAuth } from './oauth/youtube-helper.js';
 import { loadEncryptionKey } from './security/crypto.js';
 import { createTokenStore } from './security/token-store.js';
@@ -20,6 +23,9 @@ Commands:
                                latest unfinished job, or the job given by --job.
                                --dry-run renders but never publishes.
   db migrate                   Apply pending database migrations and exit
+  seeds check [--llm]          Report duplicate / near-duplicate seed pairs, safety prefilter hits
+                               and kid-directed wording in seeds/seeds.json as JSON. Offline;
+                               --llm also asks the configured LLM about near-duplicate pairs.
   oauth youtube                One-time, host-only YouTube authorization (loopback + PKCE).
                                Needs GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET and
                                TOKEN_ENC_KEY. Stores the encrypted refresh token in the DB.
@@ -31,13 +37,20 @@ async function main(argv: string[]): Promise<number> {
     args: argv,
     allowPositionals: true,
     strict: true,
-    options: { topic: { type: 'string' }, job: { type: 'string' }, 'dry-run': { type: 'boolean' }, help: { type: 'boolean', short: 'h' } },
+    options: {
+      topic: { type: 'string' },
+      job: { type: 'string' },
+      'dry-run': { type: 'boolean' },
+      llm: { type: 'boolean' },
+      help: { type: 'boolean', short: 'h' },
+    },
   });
   const [command, sub] = positionals;
   const isRun = command === 'run' && sub === undefined;
   const isMigrate = command === 'db' && sub === 'migrate';
   const isOauthYoutube = command === 'oauth' && sub === 'youtube';
-  if (values.help || (!isRun && !isMigrate && !isOauthYoutube)) {
+  const isSeedsCheck = command === 'seeds' && sub === 'check';
+  if (values.help || (!isRun && !isMigrate && !isOauthYoutube && !isSeedsCheck)) {
     process.stderr.write(USAGE);
     return values.help ? 0 : 64;
   }
@@ -57,6 +70,25 @@ async function main(argv: string[]): Promise<number> {
     } finally {
       close();
     }
+    return 0;
+  }
+
+  if (isSeedsCheck) {
+    const seeds = await readSeeds(config.paths.seedsFile);
+    const jargon = loadJargon(config.paths.promptsDir);
+    let report;
+    if (values.llm) {
+      // Real LLM only when llm.provider is configured; the fake one answers "different".
+      const deps = await buildContainer({ config, logger, env: process.env });
+      try {
+        report = await checkSeeds({ seeds, jargon, grey: config.topics.dedupe.grey, llm: deps.llm });
+      } finally {
+        deps.closeDb();
+      }
+    } else {
+      report = await checkSeeds({ seeds, jargon, grey: config.topics.dedupe.grey });
+    }
+    process.stdout.write(JSON.stringify(report, null, 2) + '\n');
     return 0;
   }
 

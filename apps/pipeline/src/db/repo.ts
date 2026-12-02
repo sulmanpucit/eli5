@@ -1,4 +1,4 @@
-import { and, desc, eq, isNotNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull } from 'drizzle-orm';
 import type { Topic, Variation } from '@eli5/core';
 import type { Db } from './client.js';
 import {
@@ -6,6 +6,7 @@ import {
   jobVariations,
   jobs,
   oauthTokens,
+  topicPairs,
   topics,
   uploads,
   type JobRow,
@@ -13,6 +14,7 @@ import {
   type JobStatus,
   type JobVariationRow,
   type OauthTokenRow,
+  type PairVerdict,
   type TopicStatus,
   type UploadRow,
 } from './schema.js';
@@ -51,6 +53,55 @@ export function createRepo(db: Db) {
       },
       async get(id: string) {
         return (await db.select().from(topics).where(eq(topics.id, id)).get()) ?? null;
+      },
+      /**
+       * Make sure a candidate has a row (status 'new' when inserted) so safety/duplicate verdicts can be
+       * stored before it is in progress. Returns the canonical topic (CR-02: an existing row with the same
+       * question wins over the seed id).
+       */
+      async ensure(topic: Topic): Promise<Topic> {
+        const byId = await db.select({ id: topics.id }).from(topics).where(eq(topics.id, topic.id)).get();
+        if (byId) return topic;
+        const byQuestion = await db.select({ id: topics.id }).from(topics).where(eq(topics.question, topic.question)).get();
+        if (byQuestion) return { ...topic, id: byQuestion.id };
+        await db
+          .insert(topics)
+          .values({ ...topic, status: 'new', updatedAt: now() })
+          .onConflictDoNothing();
+        return topic;
+      },
+      /** CONT-02: cache the classifier/prefilter verdict on the topic row (does not touch updatedAt). */
+      async setSafety(id: string, verdict: string, reason: string): Promise<void> {
+        await db.update(topics).set({ safety: verdict, safetyReason: reason }).where(eq(topics.id, id));
+      },
+      async getSafety(id: string): Promise<{ verdict: string; reason: string } | null> {
+        const row = await db.select({ safety: topics.safety, reason: topics.safetyReason }).from(topics).where(eq(topics.id, id)).get();
+        return row?.safety ? { verdict: row.safety, reason: row.reason ?? '' } : null;
+      },
+      /** D-12: skip a near-duplicate and remember which topic it duplicates. */
+      async markDuplicate(id: string, otherId: string): Promise<void> {
+        await db
+          .update(topics)
+          .set({ status: 'duplicate', duplicateOf: otherId, rejectReason: `duplicate of ${otherId}`, updatedAt: now() })
+          .where(eq(topics.id, id));
+      },
+      /** D-11: category of the most recent seed topic that was tried (any outcome), or null. */
+      async lastRotationCategory(): Promise<string | null> {
+        const row = await db
+          .select({ category: topics.category })
+          .from(topics)
+          .where(and(eq(topics.source, 'seed'), inArray(topics.status, ['in_progress', 'used', 'rejected', 'duplicate'])))
+          .orderBy(desc(topics.updatedAt))
+          .get();
+        return row?.category ?? null;
+      },
+      /** D-12: topics a candidate is compared with (used, queued or rejected). */
+      async comparisonSet(): Promise<Array<{ id: string; question: string }>> {
+        return db
+          .select({ id: topics.id, question: topics.question })
+          .from(topics)
+          .where(inArray(topics.status, ['used', 'in_progress', 'rejected']))
+          .all();
       },
       /**
        * Mark a topic in progress and return it with its canonical id. CR-02: when the question is
@@ -92,6 +143,23 @@ export function createRepo(db: Db) {
           .values({ ...topic, source: 'cli', status: 'new', updatedAt: now() })
           .onConflictDoNothing();
         return { ...topic, source: 'cli' };
+      },
+    },
+
+    pairs: {
+      /** D-12: cached tie-break verdict for an unordered pair of topic ids. */
+      async get(x: string, y: string): Promise<{ verdict: PairVerdict; reason: string | null } | null> {
+        const [a, b] = x < y ? [x, y] : [y, x];
+        const row = await db.select().from(topicPairs).where(and(eq(topicPairs.a, a), eq(topicPairs.b, b))).get();
+        return row ? { verdict: row.verdict, reason: row.reason } : null;
+      },
+      async set(x: string, y: string, verdict: PairVerdict, reason: string | null): Promise<void> {
+        const [a, b] = x < y ? [x, y] : [y, x];
+        const ts = now();
+        await db
+          .insert(topicPairs)
+          .values({ a, b, verdict, reason, updatedAt: ts })
+          .onConflictDoUpdate({ target: [topicPairs.a, topicPairs.b], set: { verdict, reason, updatedAt: ts } });
       },
     },
 

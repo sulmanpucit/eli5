@@ -2,7 +2,8 @@ import { integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 
 // FND-04 state. Timestamps are ISO-8601 strings (UTC).
 
-export const TOPIC_STATUSES = ['new', 'in_progress', 'used', 'rejected'] as const;
+export const TOPIC_STATUSES = ['new', 'in_progress', 'used', 'rejected', 'duplicate'] as const;
+export const PAIR_VERDICTS = ['same', 'different'] as const;
 export const TOPIC_SOURCES = ['seed', 'cli', 'fake'] as const;
 export const JOB_STATUSES = [
   'running',
@@ -30,8 +31,26 @@ export const topics = sqliteTable('topics', {
   status: text({ enum: TOPIC_STATUSES }).notNull(),
   rejectReason: text(),
   jobId: text(),
+  /** CONT-02 / D-13: cached safety verdict ('ok' or a SafetyCategory), so each topic is classified once. */
+  safety: text(),
+  safetyReason: text(),
+  /** D-12: the used/queued topic this one duplicates (status 'duplicate'). */
+  duplicateOf: text(),
   updatedAt: text().notNull(),
 });
+
+/** D-12: cached grey-band tie-break verdicts, keyed by topic id pair with a < b. */
+export const topicPairs = sqliteTable(
+  'topic_pairs',
+  {
+    a: text().notNull(),
+    b: text().notNull(),
+    verdict: text({ enum: PAIR_VERDICTS }).notNull(),
+    reason: text(),
+    updatedAt: text().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.a, t.b] })],
+);
 
 export const jobs = sqliteTable('jobs', {
   id: text().primaryKey(),
@@ -108,6 +127,7 @@ export const oauthTokens = sqliteTable(
 );
 
 export type TopicStatus = (typeof TOPIC_STATUSES)[number];
+export type PairVerdict = (typeof PAIR_VERDICTS)[number];
 export type JobStatus = (typeof JOB_STATUSES)[number];
 export type UploadStatus = (typeof UPLOAD_STATUSES)[number];
 export type TopicRow = typeof topics.$inferSelect;

@@ -28,7 +28,7 @@ const STOPWORDS = new Set([
   'from', 'into', 'up', 'if', 'than', 'then',
   // common filler
   'be', 'been', 'being', 'there', 'this', 'that', 'these', 'those', 'all', 'some', 'very', 'get', 'gets',
-  'got', 'much', 'many', 'thing', 'things', 'have', 'has', 'had', 'will', 'would', 'should', 'just',
+  'got', 'much', 'many', 'thing', 'things', 'work', 'works', 'have', 'has', 'had', 'will', 'would', 'should', 'just',
 ]);
 
 const MIN_STEM = 3;

@@ -42,14 +42,14 @@ describe('seeds/seeds.json (D-05..D-07)', () => {
   });
 });
 
-describe('seed-file TopicSource (D-08)', () => {
+describe('seed-file TopicSource (D-08, D-11)', () => {
   let t: TestDeps | undefined;
   afterEach(async () => {
     await t?.cleanup();
     t = undefined;
   });
 
-  it('returns seeds 1 and 2 in file order once the first is in progress', async () => {
+  it('returns sci-001, then the first tech seed once sci-001 is in progress (rotation)', async () => {
     t = await makeTestDeps();
     const { deps } = t;
     expect(deps.config.topics.provider).toBe('seed-file');
@@ -81,7 +81,8 @@ describe('seed-file TopicSource (D-08)', () => {
     await deps.repo.jobs.create({ id: 'j1', dir: t.tmp });
     expect((await deps.repo.topics.markInProgress(cli, 'j1')).id).toBe(cli.id);
     await deps.repo.topics.markUsed(cli.id);
-    expect((await deps.topics.next({})).id).toBe(seeds[1]!.id);
+    // A cli-recorded topic does not move the D-11 rotation, so the next science seed comes up.
+    expect((await deps.topics.next({})).id).toBe('sci-002');
   });
 
   it('CR-02: markInProgress reuses the stored row when the question exists under another id', async () => {

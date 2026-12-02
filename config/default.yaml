@@ -20,12 +20,22 @@ db:
   url: file:./.data/state.db
 
 topics:
-  # D-08: next unused seed from paths.seedsFile, tracked in the DB. `pnpm eli5 run --topic "..."` overrides it.
+  # D-10: seeds only (paths.seedsFile), tracked in the DB. `pnpm eli5 run --topic "..."` overrides it
+  # (D-21: the override still goes through the safety check; duplicate detection only warns).
   provider: seed-file
+  # D-14: warn when fewer unused topics than this remain; at 0 the slot is skipped with an error alert.
+  lowWater: 20
+  # D-11: category rotation, taking the next unused question in each.
+  rotation: [science-nature, tech-how-things-work, everyday-life-body, history-society]
+  dedupe:
+    # D-12: identical content words = duplicate; Jaccard >= grey goes to the LLM tie-break (cached).
+    grey: 0.30
 
 llm:
   provider: fake
   failFactCheck: false
+  # With provider: anthropic, classifierModel (default claude-haiku-5-5) and classifierEffort (low) run
+  # the CONT-02 / D-13 safety classifier and the D-12 near-duplicate tie-break.
 
 tts:
   provider: fake
@@ -69,6 +79,9 @@ pipeline:
   # D-06: writer revisions driven by code lint (banned words, sentence length, structure) before the
   # fact-check; error issues still present after this many revisions reject the topic.
   maxLintRevisions: 2
+  # D-12 / D-13 (T-02-10): topic candidates the dedupe/safety gate may look at per run. Skipped
+  # candidates do not count toward maxTopicsPerRun.
+  maxCandidatesPerRun: 10
   # D-08 / AUD-03: final video window 62-88 s, voiceover target 70-78 s. wordsPerSec is the measured
   # Chris pace at factor 1.00 (fal v4); word targets = targetSec x wordsPerSec x audio.speed.factor.
   duration:

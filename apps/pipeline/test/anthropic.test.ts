@@ -43,7 +43,12 @@ function mockFetch(response: Record<string, unknown>, captured: Captured[]): typ
 function client(response: Record<string, unknown>, captured: Captured[]) {
   return createAnthropicLlmClient(cfg, {
     apiKey: 'sk-ant-test-not-real',
-    templates: { script: loadPromptTemplate(promptsDir, 'script'), factcheck: loadPromptTemplate(promptsDir, 'factcheck') },
+    templates: {
+      script: loadPromptTemplate(promptsDir, 'script'),
+      factcheck: loadPromptTemplate(promptsDir, 'factcheck'),
+      topicSafety: loadPromptTemplate(promptsDir, 'topic-safety'),
+      topicDedupe: loadPromptTemplate(promptsDir, 'topic-dedupe'),
+    },
     jargon,
     logger: silent,
     fetch: mockFetch(response, captured),
@@ -165,6 +170,55 @@ describe('Anthropic LlmClient (CONT-03, CONT-04)', () => {
       .writeScript(writerInput({ question: 'q?', category: 'c' }))
       .catch((e: unknown) => e);
     expect(err).toBeInstanceOf(LlmOutputError);
+  });
+});
+
+/** A minimal Messages API response whose text is `output` as JSON. */
+function textResponse(output: unknown, stop = 'end_turn'): Record<string, unknown> {
+  return {
+    ...factcheckFixture,
+    model: 'claude-haiku-5-5',
+    content: [{ type: 'text', text: JSON.stringify(output) }],
+    stop_reason: stop,
+  };
+}
+
+describe('Anthropic topic classifier (CONT-02, D-12)', () => {
+  it('classifyTopic uses the classifier model and effort, the D-13 prompt and no sampling params', async () => {
+    const captured: Captured[] = [];
+    const res = await client(textResponse({ verdict: 'ok', reason: 'body curiosity' }), captured).classifyTopic({
+      question: 'Why do we yawn?',
+      category: 'everyday-life-body',
+    });
+    expect(res.output).toEqual({ verdict: 'ok', reason: 'body curiosity' });
+    const body = captured[0]!.body;
+    expect(body.model).toBe(cfg.classifierModel);
+    expect((body.output_config as { effort: string }).effort).toBe('low');
+    for (const k of SAMPLING) expect(Object.keys(body)).not.toContain(k);
+    expect(userText(captured[0]!)).toContain('Question: Why do we yawn?');
+    const system = systemText(captured[0]!);
+    expect(system).toContain('medical_advice');
+    expect(system).toContain('curiosity about how the body works is ok');
+  });
+
+  it('a verdict outside the closed enum is an LlmOutputError with role classifier (T-02-08)', async () => {
+    const err = await client(textResponse({ verdict: 'fine', reason: 'x' }), [])
+      .classifyTopic({ question: 'Why do we yawn?', category: 'everyday-life-body' })
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(LlmOutputError);
+    expect((err as LlmOutputError).role).toBe('classifier');
+  });
+
+  it('sameQuestion sends both questions to the dedupe prompt', async () => {
+    const captured: Captured[] = [];
+    const res = await client(textResponse({ same: true, reason: 'synonyms' }), captured).sameQuestion({
+      a: 'Why is the ocean salty?',
+      b: 'Why is the sea salty?',
+    });
+    expect(res.output.same).toBe(true);
+    expect(userText(captured[0]!)).toContain('Question A: Why is the ocean salty?');
+    expect(userText(captured[0]!)).toContain('Question B: Why is the sea salty?');
+    expect(systemText(captured[0]!)).toContain('75-second explainer');
   });
 });
 

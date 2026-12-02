@@ -10,7 +10,7 @@ import {
 import type { z } from 'zod';
 import { ConfigError, readYaml } from '../../config.js';
 
-export type PromptName = 'script' | 'factcheck';
+export type PromptName = 'script' | 'factcheck' | 'topic-safety' | 'topic-dedupe';
 
 export interface LoadedPrompt {
   text: string;

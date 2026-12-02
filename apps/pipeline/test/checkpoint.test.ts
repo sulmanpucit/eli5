@@ -122,7 +122,7 @@ describe('resume (FND-03)', () => {
       const running = await first.repo.jobs.findRunning();
       expect(running).not.toBeNull();
       const jobId = running!.id;
-      for (const s of ['topic.t1', 'variation.t1', 'script.t1', 'lint.t1', 'factcheck.t1', 'tts']) {
+      for (const s of ['topic.c1', 'dedupe.c1', 'safety.c1', 'variation.t1', 'script.t1', 'lint.t1', 'factcheck.t1', 'tts']) {
         expect((await first.repo.stages.get(jobId, s))?.status).toBe('done');
       }
       expect(await first.repo.stages.get(jobId, 'render')).toBeNull();

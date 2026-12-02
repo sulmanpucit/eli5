@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { access, mkdir } from 'node:fs/promises';
 import path from 'node:path';
-import { CaptionSchema, RenderPropsSchema, type RunSummary } from '@eli5/core';
+import { CaptionSchema, RenderPropsSchema, TopicsExhaustedError, type RunSummary } from '@eli5/core';
 import { z } from 'zod';
 import type { Deps } from '../container.js';
 import type { JobRow } from '../db/schema.js';
@@ -12,7 +12,7 @@ import { synthesizeNarration } from '../stages/tts.js';
 import { UploadFailedError, toUploadSummary, uploadStage } from '../stages/upload.js';
 import { runStage, sha256File, type JobCtx } from './checkpoint.js';
 import { isKillSwitchOn } from './switches.js';
-import { runTopicLoop } from './topic-loop.js';
+import { runTopicLoop, type TopicLoopResult } from './topic-loop.js';
 import type { JobStatus, UploadStatus } from '../db/schema.js';
 
 export interface RunOptions {
@@ -80,7 +80,7 @@ async function openJob(deps: Deps, opts: RunOptions): Promise<{ job: JobRow; res
 }
 
 /**
- * Topic loop (topic.tN → script.tN[.revR] → factcheck.tN[.revR], verdict in code) → tts → props →
+ * Topic loop (topic.cN → dedupe.cN → safety.cN → variation.tN → script.tN[.revR] → factcheck.tN[.revR], verdict in code) → tts → props →
  * render → upload, each a checkpointed stage. A killed run resumes the same job and skips every
  * finished stage (FND-03).
  */
@@ -100,17 +100,53 @@ export async function runPipeline(deps: Deps, opts: RunOptions = {}): Promise<Ru
     if (opts.crashAfter === stage) throw new SimulatedCrash(`simulated crash after ${stage}`);
   };
 
-  // D-09..D-12: write → verify (verdict in code) → one revision → up to maxTopicsPerRun topics.
-  const loop = await runTopicLoop(deps, ctx, { topicOverride: opts.topicOverride ?? null, crashCheck });
+  // D-14: warn once per run when the seed pool runs low (0 is handled by the exhausted path below).
+  const unused = await deps.topics.unusedCount();
+  const { lowWater } = config.topics;
+  if (unused > 0 && unused < lowWater) {
+    log.warn({ stage: 'topic', unused, lowWater }, 'few unused topics left');
+    await notifier.alert({
+      level: 'warn',
+      stage: 'topic',
+      jobId,
+      message: `Only ${unused} unused topics left in seeds/seeds.json (alert below ${lowWater}). Add more questions.`,
+    });
+  }
+
+  // D-09..D-13: gate (dedupe, safety) → write → verify (verdict in code) → one revision → up to maxTopicsPerRun topics.
+  let loop: TopicLoopResult;
+  try {
+    loop = await runTopicLoop(deps, ctx, { topicOverride: opts.topicOverride ?? null, crashCheck });
+  } catch (e) {
+    if (!(e instanceof TopicsExhaustedError)) throw e;
+    // D-14: no unused topic at all: skip the slot and alert.
+    await repo.jobs.setStatus(jobId, 'exhausted', 'no unused topics left');
+    log.error({ stage: 'topic' }, 'no unused topics left');
+    await notifier.alert({ level: 'error', stage: 'topic', jobId, message: 'No unused topics left in seeds/seeds.json; slot skipped. Add more questions.' });
+    return { outcome: 'exhausted', jobId, videoPath: null, timings: null, uploads: [] };
+  }
+
+  // D-12: list skipped duplicates once so the owner can reword them.
+  if (loop.duplicates.length > 0) {
+    const list = loop.duplicates.map((d) => `${d.topicId} "${d.question}" (duplicates ${d.duplicateOf})`).join('; ');
+    await notifier.alert({
+      level: 'warn',
+      stage: 'topic',
+      jobId,
+      message: `Skipped ${loop.duplicates.length} duplicate topic(s); reword them in seeds/seeds.json: ${list}`,
+    });
+  }
+
   if (loop.status === 'exhausted') {
-    const n = loop.rejected.length;
-    await repo.jobs.setStatus(jobId, 'exhausted', `all ${n} topics failed fact-check`);
-    log.warn({ stage: 'factcheck', rejected: loop.rejected }, 'all topics failed fact-check');
+    const counts = exhaustedCounts(loop);
+    const detail = `${counts.factcheck} fact-check, ${counts.lint} lint, ${counts.writer} writer error, ${counts.unsafe} unsafe, ${counts.duplicate} duplicate`;
+    await repo.jobs.setStatus(jobId, 'exhausted', `no topic passed (${detail})`);
+    log.warn({ stage: 'factcheck', rejected: loop.rejected, unsafe: loop.unsafe, duplicates: loop.duplicates }, 'no topic passed');
     await notifier.alert({
       level: 'error',
-      stage: 'factcheck',
+      stage: loop.rejected.length > 0 ? 'factcheck' : 'topic',
       jobId,
-      message: `All ${n} topics failed fact-check; slot skipped`,
+      message: `No topic passed (${detail}); slot skipped`,
     });
     return { outcome: 'exhausted', jobId, videoPath: null, timings: null, uploads: [] };
   }
@@ -184,6 +220,19 @@ export async function runPipeline(deps: Deps, opts: RunOptions = {}): Promise<Ru
     videoPath: rendered.videoPath,
     timings,
     uploads: [toUploadSummary(upload)],
+  };
+}
+
+/** Rejection counts per reason for the exhausted alert. */
+export function exhaustedCounts(loop: Extract<TopicLoopResult, { status: 'exhausted' }>) {
+  const lint = loop.rejected.filter((r) => r.reason.startsWith('lint:')).length;
+  const writer = loop.rejected.filter((r) => r.reason.startsWith('writer_error')).length;
+  return {
+    factcheck: loop.rejected.length - lint - writer,
+    lint,
+    writer,
+    unsafe: loop.unsafe.length,
+    duplicate: loop.duplicates.length,
   };
 }
 

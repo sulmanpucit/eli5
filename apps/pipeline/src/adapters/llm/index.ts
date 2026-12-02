@@ -16,7 +16,12 @@ export function createLlmClient(cfg: AppConfig['llm'], deps: AdapterDeps): LlmCl
       const promptsDir = deps.config.paths.promptsDir;
       return createAnthropicLlmClient(cfg, {
         apiKey,
-        templates: { script: loadPromptTemplate(promptsDir, 'script'), factcheck: loadPromptTemplate(promptsDir, 'factcheck') },
+        templates: {
+          script: loadPromptTemplate(promptsDir, 'script'),
+          factcheck: loadPromptTemplate(promptsDir, 'factcheck'),
+          topicSafety: loadPromptTemplate(promptsDir, 'topic-safety'),
+          topicDedupe: loadPromptTemplate(promptsDir, 'topic-dedupe'),
+        },
         jargon: loadJargon(promptsDir),
         logger: deps.logger,
       });
