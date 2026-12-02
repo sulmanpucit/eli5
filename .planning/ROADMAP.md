@@ -79,7 +79,7 @@ Plans:
   4. Every final voiceover measures 62-88s. Scripts outside that range are tightened or extended and re-voiced automatically, with a bounded number of attempts.
   5. One channel voice (Chris) is used for every video (no rotation), and a YouTube Audio Library music bed plays under the voice with audible ducking; the final mix measures -14 LUFS / -1.5 dBTP.
 
-**Plans:** 1/5 plans executed
+**Plans:** 2/5 plans executed
 Plans:
 **Wave 1**
 
@@ -87,7 +87,7 @@ Plans:
 
 **Wave 2** *(blocked on Wave 1 completion)*
 
-- [ ] 02-02-PLAN.md — Fresh, safe topics: seed category rotation, near-duplicate skip, safety prefilter + classifier, low-topic alerts, `seeds check` + owner seed rewording (CONT-01, CONT-02)
+- [x] 02-02-PLAN.md — Fresh, safe topics: seed category rotation, near-duplicate skip, safety prefilter + classifier, low-topic alerts, `seeds check` + owner seed rewording (CONT-01, CONT-02)
 
 **Wave 3** *(blocked on Wave 2 completion)*
 
@@ -177,7 +177,7 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 (Phase 3 can overlap
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Walking Skeleton and Long-Lead Setup | 7/7 | Complete    | 2026-12-02 |
-| 2. Content and Voice Quality | 1/5 | In Progress|  |
+| 2. Content and Voice Quality | 2/5 | In Progress|  |
 | 3. Visual Differentiation and QA Gate | 0/TBD | Not started | - |
 | 4. Unattended YouTube Publishing | 0/TBD | Not started | - |
 | 5. Affiliate Link Hub | 0/TBD | Not started | - |

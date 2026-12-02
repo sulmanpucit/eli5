@@ -19,8 +19,8 @@
 
 ### Content (CONT)
 
-- [ ] **CONT-01**: Pipeline picks the next unused topic from the committed, owner-edited seed file (`seeds/seeds.json`), rotating categories, and never repeats a used topic (exact or near-duplicate)
-- [ ] **CONT-02**: Topics touching medical/legal/financial advice, politics, NSFW or tragedy are rejected before any script is written (curiosity about how the body works is allowed)
+- [x] **CONT-01**: Pipeline picks the next unused topic from the committed, owner-edited seed file (`seeds/seeds.json`), rotating categories, and never repeats a used topic (exact or near-duplicate)
+- [x] **CONT-02**: Topics touching medical/legal/financial advice, politics, NSFW or tragedy are rejected before any script is written (curiosity about how the body works is allowed)
 - [x] **CONT-03**: LLM (`claude-haiku-5-5` by default) writes an original structured script: hook, simple explanation, analogy, diagram-scene cues, closing line
 - [x] **CONT-04**: A different, stronger model (`claude-sonnet-5-5` by default) fact-checks every claim; scripts below the accuracy/safety threshold are discarded and another topic is tried (bounded retries)
 - [ ] **CONT-05**: Pipeline generates per-platform metadata: title (the question), description (summary, music credit when required, AI-voice line, 3-5 hashtags) within each platform's limits
@@ -125,8 +125,8 @@
 | FND-05 | Phase 1 | Complete |
 | FND-06 | Phase 1 | Complete |
 | FND-07 | Phase 1 | Complete |
-| CONT-01 | Phase 2 | Pending |
-| CONT-02 | Phase 2 | Pending |
+| CONT-01 | Phase 2 | Complete |
+| CONT-02 | Phase 2 | Complete |
 | CONT-03 | Phase 1 | Complete |
 | CONT-04 | Phase 1 | Complete |
 | CONT-05 | Phase 2 | Pending |
