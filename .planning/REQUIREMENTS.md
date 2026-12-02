@@ -19,20 +19,20 @@
 
 ### Content (CONT)
 
-- [ ] **CONT-01**: Pipeline picks a new topic from an LLM-generated topic bank plus a committed seed list, never repeating a used topic (exact or near-duplicate)
-- [ ] **CONT-02**: Topics touching medical, legal, financial-advice, political, NSFW or tragedy subjects are rejected before any script is written
+- [ ] **CONT-01**: Pipeline picks the next unused topic from the committed, owner-edited seed file (`seeds/seeds.json`), rotating categories, and never repeats a used topic (exact or near-duplicate)
+- [ ] **CONT-02**: Topics touching medical/legal/financial advice, politics, NSFW or tragedy are rejected before any script is written (curiosity about how the body works is allowed)
 - [x] **CONT-03**: LLM (`claude-haiku-5-5` by default) writes an original structured script: hook, simple explanation, analogy, diagram-scene cues, closing line
 - [x] **CONT-04**: A different, stronger model (`claude-sonnet-5-5` by default) fact-checks every claim; scripts below the accuracy/safety threshold are discarded and another topic is tried (bounded retries)
-- [ ] **CONT-05**: Pipeline generates per-platform metadata: title, description, hashtags within each platform's limits
-- [ ] **CONT-06**: Scripts vary in structure (hook type, analogy style, scene order) so consecutive videos aren't templated clones
+- [ ] **CONT-05**: Pipeline generates per-platform metadata: title (the question), description (summary, music credit when required, AI-voice line, 3-5 hashtags) within each platform's limits
+- [ ] **CONT-06**: Scripts vary in hook style, structure order and analogy world; the same combination never repeats within the last 5 videos
 
 ### Voice & Audio (AUD)
 
-- [ ] **AUD-01**: Voiceover is generated through a TTS fallback chain: Edge-TTS → Azure Speech F0 → alert; ElevenLabs selectable via config
-- [ ] **AUD-02**: Word-level timestamps come from the TTS provider, or from whisper.cpp alignment as fallback, normalized to the `@remotion/captions` format
-- [ ] **AUD-03**: Final audio duration is enforced to 62–88s; out-of-range scripts are tightened/extended and re-voiced (bounded)
-- [ ] **AUD-04**: Royalty-free background music bed is mixed under the voice with ducking
-- [ ] **AUD-05**: Voice is rotated across a configured pool of voices per video
+- [ ] **AUD-01**: Voiceover is ElevenLabs v4 voice Chris via fal.ai; on failure, bounded retry, then the slot is skipped and the operator alerted (Edge TTS is dev/test only)
+- [ ] **AUD-02**: Word-level timings come from the fal.ai response (character timings folded into words), asserted 1:1 against the script and normalized to `@remotion/captions` format; no whisper.cpp fallback
+- [ ] **AUD-03**: Final audio duration is enforced to 62-88s (target 70-78s); out-of-range scripts are tightened/extended, re-checked and re-voiced (bounded)
+- [ ] **AUD-04**: A YouTube Audio Library music bed is mixed under the voice (about 17 dB under, sidechain ducking, fades); the final mix is -14 LUFS / -1.5 dBTP with a gentle limiter
+- [ ] **AUD-05**: One configured channel voice (Chris) is used for every video; a voice pool is possible in config but there is no rotation
 
 ### Video & Visuals (VID)
 
@@ -172,4 +172,4 @@
 
 ---
 *Requirements defined: 2026-10-29*
-*Last updated: 2026-10-29 after roadmap creation (traceability filled)*
+*Last updated: 2026-12-02 after Phase 2 owner decisions (CONT-01/02/05/06 and AUD-01..05 reworded: seeds only, Chris via fal.ai with retry-then-skip, fal timings without whisper, YouTube Audio Library music at -14 LUFS, single voice)*

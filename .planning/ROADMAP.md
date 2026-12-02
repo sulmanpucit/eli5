@@ -14,7 +14,7 @@ Build a vertical MVP first. Phase 1 delivers a crude but real end-to-end slice (
 Decimal phases appear between their surrounding integers in numeric order.
 
 - [x] **Phase 1: Walking Skeleton and Long-Lead Setup** - One command takes a topic all the way to a private YouTube upload, locally and in Docker; external approvals are submitted (completed 2026-12-02)
-- [ ] **Phase 2: Content and Voice Quality** - Safe, deduplicated, varied scripts voiced through a resilient TTS chain within 62-88s
+- [ ] **Phase 2: Content and Voice Quality** - Safe, deduplicated seed topics and varied simple-words scripts voiced by Chris (fal.ai) over a ducked music bed within 62-88s
 - [ ] **Phase 3: Visual Differentiation and QA Gate** - Diagram scenes, stock footage and themes that vary per video, plus an automated QA gate before publishing
 - [ ] **Phase 4: Unattended YouTube Publishing** - Scheduled, idempotent daily YouTube publishing with alerts, heartbeat, retries and backups (Core Value)
 - [ ] **Phase 5: Affiliate Link Hub** - Link-in-bio hub page and topic-matched affiliate links with disclosures
@@ -67,17 +67,17 @@ Plans:
 
 ### Phase 2: Content and Voice Quality
 
-**Goal**: Every video starts from a fresh, safe topic and a structurally varied script, and is voiced reliably by a rotating voice with music, landing inside the 62-88s window.
+**Goal**: Every video starts from a fresh, safe seed topic and a structurally varied script, is voiced reliably by the channel voice (Chris via fal.ai) over a ducked music bed, and lands inside the 62-88s window.
 **Mode:** mvp
 **Depends on**: Phase 1
 **Requirements**: CONT-01, CONT-02, CONT-05, CONT-06, AUD-01, AUD-02, AUD-03, AUD-04, AUD-05
 **Success Criteria** (what must be TRUE):
 
-  1. Topics come from the LLM topic bank plus the seed list and never repeat, whether exact or near-duplicate. Topics about medical, legal, financial-advice, political, NSFW or tragedy subjects are rejected before any script is written.
-  2. Consecutive scripts differ visibly in hook type, analogy style and scene order. Each video gets a title, description and hashtags that fit each platform's limits.
-  3. If Edge-TTS fails, the voiceover is produced by Azure Speech F0 instead, and the operator is alerted if both fail. ElevenLabs can be selected through config. Word timings come from the provider or from whisper.cpp alignment, in `@remotion/captions` format.
+  1. Topics come from the owner-edited seed file (no LLM topic bank), rotate across categories and never repeat, whether exact or near-duplicate. Topics about medical, legal or financial advice, politics, NSFW or tragedy are rejected before any script is written (curiosity about how the body works is allowed).
+  2. Consecutive scripts differ visibly in hook style, structure order and analogy world, and the same combination never repeats within the last 5 videos. Each video gets a title (the question), description and hashtags that fit each platform's limits.
+  3. Every published voiceover is ElevenLabs v4 Chris via fal.ai. On failure the call is retried a bounded number of times, then the slot is skipped and the operator alerted (Edge TTS is dev/test only). Word timings come from the fal.ai response, asserted 1:1 against the script words, in `@remotion/captions` format (no whisper.cpp).
   4. Every final voiceover measures 62-88s. Scripts outside that range are tightened or extended and re-voiced automatically, with a bounded number of attempts.
-  5. Voices rotate across the configured pool, and a royalty-free music bed plays under the voice with audible ducking.
+  5. One channel voice (Chris) is used for every video (no rotation), and a YouTube Audio Library music bed plays under the voice with audible ducking; the final mix measures -14 LUFS / -1.5 dBTP.
 
 **Plans:** 5 plans
 Plans:
@@ -100,7 +100,7 @@ Plans:
 **Wave 5** *(blocked on Wave 4 completion)*
 
 - [ ] 02-05-PLAN.md — Docker smoke, one real private video after owner go, owner listen and sign-off (all Phase 2 requirements)
-**Research flag**: Check whether Edge-TTS (`msedge-tts`) works from GitHub Actions runner IPs, and add a canary check.
+**Research flag**: Owner approves the sped-up Chris sample (factor and engine) before the word targets are locked.
 
 ### Phase 3: Visual Differentiation and QA Gate
 

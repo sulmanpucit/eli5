@@ -23,7 +23,7 @@ import { factCheckScript } from '../stages/factcheck.js';
 import { runLint } from '../stages/lint.js';
 import { writeScript } from '../stages/script.js';
 import { pickVariationStage } from '../stages/variation.js';
-import { runStage, type JobCtx } from './checkpoint.js';
+import { runStage, sha256Json, type JobCtx } from './checkpoint.js';
 
 export interface TopicLoopOptions {
   /** CLI --topic: used for the first attempt only; later attempts take seeds. */
@@ -106,9 +106,13 @@ export async function runTopicLoop(deps: Deps, ctx: JobCtx, opts: TopicLoopOptio
     crash(`topic.t${t}`);
 
     const topicId = topic.id;
-    const variation = await runStage(ctx, `variation.t${t}`, VariationSchema, async () => ({
-      value: await pickVariationStage(deps, { jobId: ctx.jobId, topicId }),
-    }));
+    const variation = await runStage(
+      ctx,
+      `variation.t${t}`,
+      VariationSchema,
+      async () => ({ value: await pickVariationStage(deps, { jobId: ctx.jobId, topicId }) }),
+      { inputSha: sha256Json({ jobId: ctx.jobId, topicId }) },
+    );
     log.info({ stage: 'variation', attempt: t, ...variation }, 'variation picked');
     crash(`variation.t${t}`);
 
@@ -134,11 +138,18 @@ export async function runTopicLoop(deps: Deps, ctx: JobCtx, opts: TopicLoopOptio
     };
 
     const lint = async (key: string, script: Script): Promise<LintResult> => {
-      const res = await runStage(ctx, `lint.${key}`, LintResultSchema, async () => {
-        const value = runLint(deps, script, variation);
-        const words = countWords(scriptToNarration(script));
-        return { value, meta: { meta: { words, errors: value.issues.filter((i) => i.severity === 'error').length } } };
-      });
+      // WR-04: keyed to the script it checked, so an edited or regenerated script is linted again.
+      const res = await runStage(
+        ctx,
+        `lint.${key}`,
+        LintResultSchema,
+        async () => {
+          const value = runLint(deps, script, variation);
+          const words = countWords(scriptToNarration(script));
+          return { value, meta: { meta: { words, errors: value.issues.filter((i) => i.severity === 'error').length } } };
+        },
+        { inputSha: sha256Json(script) },
+      );
       log.info(
         { stage: 'lint', attempt: key, passed: res.passed, codes: res.issues.map((i) => `${i.severity}:${i.code}`) },
         res.passed ? 'lint passed' : 'lint failed',
@@ -170,16 +181,24 @@ export async function runTopicLoop(deps: Deps, ctx: JobCtx, opts: TopicLoopOptio
       }
 
       // Only the verifier's claims are stored; the verdict is recomputed in code on every load (D-09).
-      const fc = await runStage(ctx, `factcheck.${key}`, FactCheckSchema, async () => {
-        try {
-          const res = await factCheckScript(deps, topic, script);
-          return { value: res.factCheck, meta: res.result };
-        } catch (e) {
-          if (!(e instanceof LlmOutputError)) throw e;
-          // D-11 / Pattern 3: a refusal or unparseable verdict is a failed check, never a pass.
-          return { value: { claims: [], summary: `verifier_error: ${e.stopReason ?? 'unknown'}` } };
-        }
-      });
+      // WR-04 / T-02-04: a cached verdict is reused only for the exact script it checked.
+      const checkedScript = script;
+      const fc = await runStage(
+        ctx,
+        `factcheck.${key}`,
+        FactCheckSchema,
+        async () => {
+          try {
+            const res = await factCheckScript(deps, topic, checkedScript);
+            return { value: res.factCheck, meta: res.result };
+          } catch (e) {
+            if (!(e instanceof LlmOutputError)) throw e;
+            // D-11 / Pattern 3: a refusal or unparseable verdict is a failed check, never a pass.
+            return { value: { claims: [], summary: `verifier_error: ${e.stopReason ?? 'unknown'}` } };
+          }
+        },
+        { inputSha: sha256Json(checkedScript) },
+      );
       crash(`factcheck.${key}`);
 
       if (factCheckPasses(fc)) {

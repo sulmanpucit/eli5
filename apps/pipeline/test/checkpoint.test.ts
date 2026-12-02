@@ -3,7 +3,8 @@ import { readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { runStage, sha256File, type JobCtx } from '../src/orchestrator/checkpoint.js';
+import { ScriptSchema } from '@eli5/core';
+import { runStage, sha256File, sha256Json, writeJsonAtomic, type JobCtx } from '../src/orchestrator/checkpoint.js';
 import { JobNotFoundError, SimulatedCrash, runPipeline } from '../src/orchestrator/run.js';
 import { makeTestDeps, silent, type TestDeps } from './helpers/deps.js';
 
@@ -63,6 +64,41 @@ describe('runStage (checkpoint wrapper)', () => {
     expect(JSON.parse(await readFile(path.join(c.dir, 'a.t1.json'), 'utf8'))).toEqual({ n: 4 });
   });
 
+  it('WR-04: same inputSha is a hit; a different inputSha re-runs and stores the new one', async () => {
+    const c = await ctx();
+    const fn = vi.fn(async () => ({ value: { n: 5 } }));
+    await runStage(c, 'in', Value, fn, { inputSha: 'a' });
+    await runStage(c, 'in', Value, fn, { inputSha: 'a' });
+    expect(fn).toHaveBeenCalledTimes(1);
+    expect((await c.repo.stages.get(c.jobId, 'in'))?.inputSha).toBe('a');
+
+    await runStage(c, 'in', Value, fn, { inputSha: 'b' });
+    expect(fn).toHaveBeenCalledTimes(2);
+    expect((await c.repo.stages.get(c.jobId, 'in'))?.inputSha).toBe('b');
+  });
+
+  it('WR-04: a row written without inputSha is a hit only when the caller passes none', async () => {
+    const c = await ctx();
+    const fn = vi.fn(async () => ({ value: { n: 6 } }));
+    await runStage(c, 'legacy', Value, fn);
+    expect((await c.repo.stages.get(c.jobId, 'legacy'))?.inputSha).toBeNull();
+    await runStage(c, 'legacy', Value, fn);
+    expect(fn).toHaveBeenCalledTimes(1);
+    await runStage(c, 'legacy', Value, fn, { inputSha: 'x' });
+    expect(fn).toHaveBeenCalledTimes(2);
+  });
+
+  it('stores stage meta as JSON', async () => {
+    const c = await ctx();
+    await runStage(c, 'm', Value, async () => ({ value: { n: 7 }, meta: { meta: { words: 220 } } }));
+    expect(JSON.parse((await c.repo.stages.get(c.jobId, 'm'))!.meta!)).toEqual({ words: 220 });
+  });
+
+  it('sha256Json ignores key order', () => {
+    expect(sha256Json({ a: 1, b: { c: 2, d: [1, { e: 1, f: 2 }] } })).toBe(sha256Json({ b: { d: [1, { f: 2, e: 1 }], c: 2 }, a: 1 }));
+    expect(sha256Json({ a: 1 })).not.toBe(sha256Json({ a: 2 }));
+  });
+
   it('rejects a value that does not match the schema and leaves no artifact', async () => {
     const c = await ctx();
     await expect(runStage(c, 'bad', Value, async () => ({ value: { n: 'x' } as never }))).rejects.toThrow();
@@ -86,7 +122,7 @@ describe('resume (FND-03)', () => {
       const running = await first.repo.jobs.findRunning();
       expect(running).not.toBeNull();
       const jobId = running!.id;
-      for (const s of ['topic.t1', 'script.t1', 'factcheck.t1', 'tts']) {
+      for (const s of ['topic.t1', 'variation.t1', 'script.t1', 'lint.t1', 'factcheck.t1', 'tts']) {
         expect((await first.repo.stages.get(jobId, s))?.status).toBe('done');
       }
       expect(await first.repo.stages.get(jobId, 'render')).toBeNull();
@@ -126,6 +162,37 @@ describe('resume (FND-03)', () => {
     expect((await deps.repo.stages.get(jobId, 'tts'))?.status).toBe('done');
 
     await expect(runPipeline(deps, { jobId: 'j_nope' })).rejects.toBeInstanceOf(JobNotFoundError);
+  });
+
+  it('WR-04: an edited script on disk re-runs its lint and fact-check on resume', async () => {
+    t = await makeTestDeps();
+    const { deps } = t;
+    await expect(runPipeline(deps, { crashAfter: 'factcheck.t1' })).rejects.toBeInstanceOf(SimulatedCrash);
+    const job = (await deps.repo.jobs.findRunning())!;
+    const lintRow = await deps.repo.stages.get(job.id, 'lint.t1');
+    const fcRow = await deps.repo.stages.get(job.id, 'factcheck.t1');
+    expect(fcRow?.inputSha).toMatch(/^[0-9a-f]{64}$/);
+
+    // Operator (or a regenerated artifact) changes the script and the row's sha is brought in line.
+    const file = path.join(job.dir, 'script.t1.json');
+    const script = ScriptSchema.parse(JSON.parse(await readFile(file, 'utf8')));
+    script.beats[1]!.narration = script.beats[1]!.narration.replace('all packed into one beam', 'all packed into one bright beam');
+    await writeJsonAtomic(file, script);
+    const row = (await deps.repo.stages.get(job.id, 'script.t1'))!;
+    await deps.repo.stages.markDone(job.id, 'script.t1', { artifactPath: file, sha256: await sha256File(file), provider: row.provider });
+
+    const writeSpy = vi.spyOn(deps.llm, 'writeScript');
+    const fcSpy = vi.spyOn(deps.llm, 'factCheck');
+    await expect(runPipeline(deps, { crashAfter: 'tts' })).rejects.toBeInstanceOf(SimulatedCrash);
+    expect(writeSpy).toHaveBeenCalledTimes(0);
+    expect(fcSpy).toHaveBeenCalledTimes(1);
+    expect(fcSpy.mock.calls[0]![0].script).toEqual(script);
+    const lintAfter = await deps.repo.stages.get(job.id, 'lint.t1');
+    const fcAfter = await deps.repo.stages.get(job.id, 'factcheck.t1');
+    expect(lintAfter?.inputSha).toBe(sha256Json(script));
+    expect(lintAfter?.inputSha).not.toBe(lintRow?.inputSha);
+    expect(fcAfter?.inputSha).toBe(sha256Json(script));
+    expect(fcAfter?.inputSha).not.toBe(fcRow?.inputSha);
   });
 
   it('re-runs tts when its audio file is missing on resume', async () => {
