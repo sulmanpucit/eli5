@@ -1,1 +1,130 @@
-[]
+[
+  {
+    "id": "yt-al-001",
+    "file": "music/Dan Henig - Eternal Garden.mp3",
+    "title": "Eternal Garden",
+    "artist": "Dan Henig",
+    "source": "YouTube Audio Library",
+    "license": "youtube-audio-library",
+    "attributionRequired": false,
+    "creditLine": null,
+    "durationSec": 132.4,
+    "loudnessLufs": -12,
+    "startSec": 0,
+    "allowedPlatforms": [
+      "youtube"
+    ]
+  },
+  {
+    "id": "yt-al-002",
+    "file": "music/Patrick Patrikios - Away.mp3",
+    "title": "Away",
+    "artist": "Patrick Patrikios",
+    "source": "YouTube Audio Library",
+    "license": "youtube-audio-library",
+    "attributionRequired": false,
+    "creditLine": null,
+    "durationSec": 154,
+    "loudnessLufs": -11.5,
+    "startSec": 0,
+    "allowedPlatforms": [
+      "youtube"
+    ]
+  },
+  {
+    "id": "yt-al-003",
+    "file": "music/Patrick Patrikios - Lights.mp3",
+    "title": "Lights",
+    "artist": "Patrick Patrikios",
+    "source": "YouTube Audio Library",
+    "license": "youtube-audio-library",
+    "attributionRequired": false,
+    "creditLine": null,
+    "durationSec": 146,
+    "loudnessLufs": -10.9,
+    "startSec": 0,
+    "allowedPlatforms": [
+      "youtube"
+    ]
+  },
+  {
+    "id": "yt-al-004",
+    "file": "music/Patrick Patrikios - Vishnu.mp3",
+    "title": "Vishnu",
+    "artist": "Patrick Patrikios",
+    "source": "YouTube Audio Library",
+    "license": "youtube-audio-library",
+    "attributionRequired": false,
+    "creditLine": null,
+    "durationSec": 175.4,
+    "loudnessLufs": -9.9,
+    "startSec": 0,
+    "allowedPlatforms": [
+      "youtube"
+    ]
+  },
+  {
+    "id": "yt-al-005",
+    "file": "music/Silent Partner - Space Walk.mp3",
+    "title": "Space Walk",
+    "artist": "Silent Partner",
+    "source": "YouTube Audio Library",
+    "license": "youtube-audio-library",
+    "attributionRequired": false,
+    "creditLine": null,
+    "durationSec": 135.7,
+    "loudnessLufs": -9.7,
+    "startSec": 0,
+    "allowedPlatforms": [
+      "youtube"
+    ]
+  },
+  {
+    "id": "yt-al-006",
+    "file": "music/The Grey Room _ Density & Time - Nebula.mp3",
+    "title": "Nebula",
+    "artist": "The Grey Room / Density & Time",
+    "source": "YouTube Audio Library",
+    "license": "youtube-audio-library",
+    "attributionRequired": false,
+    "creditLine": null,
+    "durationSec": 189.5,
+    "loudnessLufs": -11.1,
+    "startSec": 0,
+    "allowedPlatforms": [
+      "youtube"
+    ]
+  },
+  {
+    "id": "yt-al-007",
+    "file": "music/The Grey Room _ Density & Time - Pulsar.mp3",
+    "title": "Pulsar",
+    "artist": "The Grey Room / Density & Time",
+    "source": "YouTube Audio Library",
+    "license": "youtube-audio-library",
+    "attributionRequired": false,
+    "creditLine": null,
+    "durationSec": 248.1,
+    "loudnessLufs": -10.9,
+    "startSec": 0,
+    "allowedPlatforms": [
+      "youtube"
+    ]
+  },
+  {
+    "id": "yt-al-008",
+    "file": "music/The Tides - Dream Escape.mp3",
+    "title": "Dream Escape",
+    "artist": "The Tides",
+    "source": "YouTube Audio Library",
+    "license": "youtube-audio-library",
+    "attributionRequired": false,
+    "creditLine": null,
+    "durationSec": 194.7,
+    "loudnessLufs": -12.2,
+    "startSec": 0,
+    "allowedPlatforms": [
+      "youtube"
+    ]
+  }
+]
