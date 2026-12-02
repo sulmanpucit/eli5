@@ -81,6 +81,7 @@ Recent decisions affecting current work:
 - [Phase 01 / 2026-12-01]: Owner rejected the Phase 1 gradient+captions look after the first private upload. Direction approved: original flat-vector, mascot-led ("Pip") animated scenes, word-synced, palette/caption/layout varied per video (research: .planning/research/video-quality/, prototype branch worktree-agent-afe41b2d4a54b7cd9).
 - [Phase 01 / 2026-12-01]: Narration = simple words (grade ~2-4 vocabulary, banned-jargon list, everyday analogies) in an adult/teen curious tone, NOT addressed to children; channel stays "not made for kids" (D-02 kept).
 - [Phase 01 / 2026-12-01]: Sequencing: finish Phase 1 (unlisted test deferred), then script rewrite + animated-scene build come next, before anything else. Uploads stay private until the new look ships.
+- [Phase 01 / 2026-12-02]: Voice = ElevenLabs Eleven v4 voice "Chris" via fal.ai (endpoint elevenlabs/tts/eleven-v4, env FAL_KEY, timestamps:true returns character-level timings that fold 1:1 into words; ~$0.08/1k chars, about $0.09/video; fal model page licenseType commercial). Edge stays as free fallback. Prototype 3D 'AI images + overlays' (Prototype B) dropped by owner.
 - [Phase 01]: Plan 01-05: YouTube title trimmed to 92 chars so ' #Shorts' always survives the 100-char limit
 - [Phase 01]: Plan 01-05: privacy mismatch on read-back is a warn, not a failure (video already exists)
 - [Phase 01]: Docker image installs and runs as non-root node (pnpm 12 writes 0600 workspace state); Chrome baked into /app/node_modules/.remotion
