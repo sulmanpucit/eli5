@@ -67,6 +67,10 @@ export function createRepo(db: Db) {
       async markUsed(id: string): Promise<void> {
         await db.update(topics).set({ status: 'used', updatedAt: now() }).where(eq(topics.id, id));
       },
+      /** WR-03: hand an unpublished topic back to the source (dry run, kill switch). */
+      async markNew(id: string): Promise<void> {
+        await db.update(topics).set({ status: 'new', updatedAt: now() }).where(eq(topics.id, id));
+      },
       async markRejected(id: string, reason: string): Promise<void> {
         await db.update(topics).set({ status: 'rejected', rejectReason: reason, updatedAt: now() }).where(eq(topics.id, id));
       },

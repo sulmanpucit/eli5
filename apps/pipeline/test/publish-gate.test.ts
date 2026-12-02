@@ -50,6 +50,10 @@ describe('publish gate (FND-06)', () => {
     expect(summary.uploads).toEqual([
       { platform: 'youtube', status: 'skipped_dry_run', remoteId: null, url: null, privacyReported: null },
     ]);
+    // WR-03: a dry run does not consume the seed.
+    const topicId = (await deps.repo.jobs.get(summary.jobId))?.topicId;
+    expect((await deps.repo.topics.get(topicId!))?.status).toBe('new');
+    expect((await deps.topics.next({})).id).toBe(topicId);
   });
 
   it('1b: ELI5_DRY_RUN=1 in config env and pipeline.dryRun both enable dry-run', async () => {
@@ -72,6 +76,9 @@ describe('publish gate (FND-06)', () => {
     expect((await deps.repo.uploads.get(summary.jobId, 'youtube'))?.status).toBe('blocked_kill_switch');
     expect((await deps.repo.jobs.get(summary.jobId))?.status).toBe('blocked_kill_switch');
     expect(alert).toHaveBeenCalledWith(expect.objectContaining({ level: 'warn', stage: 'upload' }));
+    // WR-03: a kill-switch block does not consume the seed.
+    const topicId = (await deps.repo.jobs.get(summary.jobId))?.topicId;
+    expect((await deps.repo.topics.get(topicId!))?.status).toBe('new');
   });
 
   it('3: kill switch flipped between render and upload still blocks the publish', async () => {
@@ -111,14 +118,18 @@ describe('publish gate (FND-06)', () => {
     const yt = deps.publishers.youtube;
     const original = yt.publish.bind(yt);
     const seen: unknown[] = [];
+    const topicStatusAtPublish: unknown[] = [];
     vi.spyOn(yt, 'publish').mockImplementation(async (input) => {
       seen.push(await deps.repo.uploads.get(input.jobId, 'youtube'));
+      const topicId = (await deps.repo.jobs.get(input.jobId))?.topicId;
+      topicStatusAtPublish.push((await deps.repo.topics.get(topicId!))?.status);
       return original(input);
     });
 
     const summary = await runPipeline(deps, {});
     expect(summary.outcome).toBe('published');
     expect(seen).toEqual([expect.objectContaining({ status: 'uploading', attempts: 1 })]);
+    expect(topicStatusAtPublish).toEqual(['in_progress']);
     const row = await deps.repo.uploads.get(summary.jobId, 'youtube');
     expect(row).toMatchObject({
       status: 'posted',
@@ -129,6 +140,10 @@ describe('publish gate (FND-06)', () => {
       attempts: 1,
     });
     expect((await deps.repo.jobs.get(summary.jobId))?.status).toBe('published');
+    // WR-03: only a posted upload marks the topic used, and it is no longer offered.
+    const topicId = (await deps.repo.jobs.get(summary.jobId))?.topicId;
+    expect((await deps.repo.topics.get(topicId!))?.status).toBe('used');
+    expect((await deps.topics.next({})).id).not.toBe(topicId);
     expect(summary.uploads[0]).toMatchObject({ platform: 'youtube', status: 'posted', remoteId: `fake_${summary.jobId}` });
   });
 
@@ -160,6 +175,9 @@ describe('publish gate (FND-06)', () => {
     const row = await deps.repo.uploads.get(summary.jobId, 'youtube');
     expect(row).toMatchObject({ status: 'failed', lastError: 'quota exceeded', attempts: 1 });
     expect((await deps.repo.jobs.get(summary.jobId))?.status).toBe('failed');
+    // Unchanged until CR-01 (Phase 2): a failed upload still consumes the topic.
+    const topicId = (await deps.repo.jobs.get(summary.jobId))?.topicId;
+    expect((await deps.repo.topics.get(topicId!))?.status).toBe('used');
     expect(alert).toHaveBeenCalledWith(expect.objectContaining({ level: 'error', stage: 'upload' }));
   });
 });

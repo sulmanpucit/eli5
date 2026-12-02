@@ -152,7 +152,7 @@ export async function runPipeline(deps: Deps, opts: RunOptions = {}): Promise<Ru
     },
   );
   await repo.jobs.setStatus(jobId, 'rendered');
-  await repo.topics.markUsed(topic.id);
+  // WR-03: the topic stays in_progress until the upload outcome is known (marked after the upload).
   crashCheck('render');
 
   const timings = { bundleMs: rendered.bundleMs, renderMs: rendered.renderMs };
@@ -164,11 +164,17 @@ export async function runPipeline(deps: Deps, opts: RunOptions = {}): Promise<Ru
     upload = await uploadStage(deps, job, rendered, metadata, { dryRun: opts.dryRun ?? false, logger: log });
   } catch (e) {
     if (!(e instanceof UploadFailedError)) throw e;
+    // A failed upload keeps burning the topic (unchanged; retry semantics are CR-01, Phase 2).
+    await repo.topics.markUsed(topic.id);
     await repo.jobs.setStatus(jobId, 'failed', `upload failed: ${e.message}`.slice(0, 1000));
     log.error({ stage: 'upload', error: e.message }, 'upload failed');
     await notifier.alert({ level: 'error', stage: 'upload', jobId, message: `YouTube upload failed: ${e.message}` });
     return { outcome: 'failed', jobId, videoPath: rendered.videoPath, timings, uploads: [toUploadSummary(e.upload)] };
   }
+
+  // WR-03: a dry run or kill-switch block hands the topic back so the seed is not consumed.
+  if (upload.status === 'skipped_dry_run' || upload.status === 'blocked_kill_switch') await repo.topics.markNew(topic.id);
+  else await repo.topics.markUsed(topic.id);
 
   const status = JOB_STATUS_FOR_UPLOAD[upload.status] ?? 'failed';
   await repo.jobs.setStatus(jobId, status, status === 'failed' ? `unexpected upload status ${upload.status}` : null);
