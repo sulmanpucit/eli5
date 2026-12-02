@@ -542,7 +542,13 @@ Narration voice is AI-generated.
 | A6 | fal queue status URL for this endpoint is whatever `status_url` returns | Pitfall 10 | A 405 on the first real call; fixed by switching the path form |
 | A7 | GitHub-hosted runners will run the pipeline inside the Docker image (so Docker's ffmpeg is the one that matters) | Environment | If run bare on ubuntu-latest, ffmpeg presence/rubberband must be checked there |
 
-## Open Questions
+## Open Questions (RESOLVED)
+
+Resolved by the owner/orchestrator on 2026-12-02 (see 02-CONTEXT.md):
+- Loudness -> D-19: keep approved balance, gentle limiter to -14 LUFS / -1.5 dBTP.
+- AUD-02 wording -> D-20: fal timings only, no whisper.cpp fallback.
+- `--topic` override -> D-21: safety applies, duplicates only warn.
+- Caption paging -> D-22: port sentence-aware full-coverage paging into core now; styling in Phase 3.
 
 1. **Loudness target interpretation (D-16 vs measured -15.8 LUFS).**
    - Known: the approved graph produces -15.8 LUFS / -1.5 dBTP on Chris.
