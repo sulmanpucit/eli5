@@ -20,9 +20,11 @@ llm:
   verifierModel: claude-sonnet-5-5
 
 tts:
-  # Free neural voice (unofficial endpoint). If it breaks, set provider: fake to keep runs going.
-  provider: edge
-  voice: en-US-AndrewMultilingualNeural
+  # D-01 / AUD-05: the channel voice is ElevenLabs v4 "Chris" through fal.ai (needs FAL_KEY), about
+  # $0.09 per video. D-03: if fal fails after retries the slot is skipped with an alert; no other voice
+  # is ever used for a published video. (provider: edge is the free dev voice for local experiments.)
+  provider: fal
+  voice: Chris
 
 publisher:
   youtube:

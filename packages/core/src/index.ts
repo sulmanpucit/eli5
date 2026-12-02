@@ -8,6 +8,8 @@ export * from './schemas/job.js';
 export * from './schemas/topic.js';
 export * from './schemas/config/index.js';
 export * from './captions/pages.js';
+export * from './captions/fold.js';
+export * from './captions/align.js';
 export * from './script/readability.js';
 export * from './script/targets.js';
 export * from './script/lint.js';

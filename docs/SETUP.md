@@ -79,6 +79,12 @@ openssl rand -base64 32                # paste as TOKEN_ENC_KEY
   If you lose it, the stored tokens cannot be decrypted and you have to re-authorize every platform.
 - `ANTHROPIC_API_KEY`: create one at console.anthropic.com → API keys.
 - Fill in `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` from step 2.
+- `FAL_KEY` (the Chris channel voice, `tts.provider: fal`): sign in at fal.ai, open the dashboard's
+  **Keys** page, create a key and paste it into `.env`. Add it to GitHub Secrets later (step 11, it is
+  copied with the rest of `.env`). Each video costs about $0.09 of fal credit; top up the account first.
+  The pipeline never prints this key.
+- `ffmpeg` and `ffprobe` must be installed on the host for real runs (the narration is sped up with
+  ffmpeg after synthesis): `brew install ffmpeg` on macOS. The Docker image already has them.
 - Leave the rest empty for now. `.env` is gitignored and dockerignored. Never commit it.
 
 ## Step 4: Google Cloud and YouTube

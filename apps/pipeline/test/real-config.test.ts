@@ -13,7 +13,8 @@ const readYaml = (rel: string): Record<string, unknown> =>
 function expectRealProviders(cfg: ReturnType<typeof AppConfigSchema.parse>): void {
   expect(cfg.topics.provider).toBe('seed-file');
   expect(cfg.llm.provider).toBe('anthropic');
-  expect(cfg.tts.provider).toBe('edge');
+  expect(cfg.tts.provider).toBe('fal');
+  if (cfg.tts.provider === 'fal') expect(cfg.tts.voice).toBe('Chris');
   expect(cfg.publisher.youtube.provider).toBe('youtube');
   if (cfg.llm.provider === 'anthropic') {
     expect(cfg.llm.writerModel).toBe('claude-haiku-5-5');

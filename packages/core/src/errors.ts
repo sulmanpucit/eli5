@@ -14,9 +14,21 @@ export class LlmOutputError extends Error {
   }
 }
 
+/**
+ * Why a TTS call failed. 'auth' and 'content_policy' are not retried; 'transient' is what is left after
+ * the bounded retries; 'timings' means the take had no usable word timings (D-20, never published).
+ */
+export type TtsErrorKind = 'auth' | 'content_policy' | 'transient' | 'timings' | 'download' | 'unknown';
+
 /** A TTS provider failed to produce narration with word timings. */
 export class TtsError extends Error {
   override name = 'TtsError';
+  constructor(
+    message: string,
+    readonly kind: TtsErrorKind = 'unknown',
+  ) {
+    super(message);
+  }
 }
 
 /** CONT-02: a topic failed the safety gate (prefilter or classifier). */

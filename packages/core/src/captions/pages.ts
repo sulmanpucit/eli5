@@ -14,6 +14,13 @@ export interface CaptionPage {
 }
 
 export interface CaptionPagingOptions {
+  /**
+   * 'window' (default): the 3-5 word window + fix-up pass below.
+   * 'sentence' (D-22): pages break at sentence ends, at , ; : once the page has 3+ words, at maxWords,
+   * or once a token starts windowMs (default 1400) after the page's first token. Every token lands on
+   * exactly one page; a page may be shorter than minWords at a sentence end.
+   */
+  mode?: 'window' | 'sentence';
   /** A new page starts once a token begins this many ms after the page's first token. */
   windowMs?: number;
   minWords?: number;
@@ -38,6 +45,7 @@ export interface CaptionPagingOptions {
  * at ~400 ms/word that yields about 2 words per page, which violates D-14.
  */
 export function toCaptionPages(captions: readonly Caption[], opts: CaptionPagingOptions = {}): CaptionPage[] {
+  if (opts.mode === 'sentence') return sentencePages(captions, opts);
   const windowMs = opts.windowMs ?? 1600;
   const minWords = opts.minWords ?? 3;
   const maxWords = opts.maxWords ?? 5;
@@ -92,6 +100,31 @@ export function toCaptionPages(captions: readonly Caption[], opts: CaptionPaging
   }
 
   return out.map(toPage);
+}
+
+const SENTENCE_END = /[.?!]["'\u2019\u201d)\]]*$/;
+const CLAUSE_END = /[,;:]["'\u2019\u201d)\]]*$/;
+
+/** D-22: port of the prototype's paginate() (Pocket Sky Overlay). */
+function sentencePages(captions: readonly Caption[], opts: CaptionPagingOptions): CaptionPage[] {
+  const windowMs = opts.windowMs ?? 1400;
+  const maxWords = opts.maxWords ?? 5;
+  const clauseMin = Math.min(3, maxWords);
+  const pages: CaptionPage[] = [];
+  let cur: CaptionToken[] = [];
+  const flush = (): void => {
+    if (cur.length > 0) pages.push(toPage(cur));
+    cur = [];
+  };
+  for (const c of captions) {
+    const tok: CaptionToken = { text: c.text, fromMs: c.startMs, toMs: c.endMs };
+    if (cur.length > 0 && (cur.length >= maxWords || tok.fromMs - cur[0]!.fromMs >= windowMs)) flush();
+    cur.push(tok);
+    const word = tok.text.trimEnd();
+    if (SENTENCE_END.test(word) || (CLAUSE_END.test(word) && cur.length >= clauseMin)) flush();
+  }
+  flush();
+  return pages;
 }
 
 function toPage(tokens: CaptionToken[]): CaptionPage {

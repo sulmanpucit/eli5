@@ -69,3 +69,45 @@ describe('toCaptionPages (D-14, VID-01)', () => {
     expect(pages.every((p) => p.tokens.length >= 2 && p.tokens.length <= 3)).toBe(true);
   });
 });
+
+describe('toCaptionPages sentence mode (D-22)', () => {
+  const words = 'Why is the sky blue? Not green. Sunlight looks white, but it is really every color mixed together all packed into one beam of light.'.split(' ');
+  const captions: Caption[] = words.map((w, i) => ({
+    text: (i ? ' ' : '') + w,
+    startMs: i * 300,
+    endMs: i * 300 + 250,
+    timestampMs: i * 300 + 125,
+    confidence: null,
+  }));
+
+  it('breaks after sentence ends, after a comma once the page has 3+ words, and at 5 words', () => {
+    const pages = toCaptionPages(captions, { mode: 'sentence' });
+    const text = pages.map((p) => p.tokens.map((t) => t.text.trim()).join(' '));
+    expect(text.slice(0, 4)).toEqual(['Why is the sky blue?', 'Not green.', 'Sunlight looks white,', 'but it is really every']);
+    for (const p of pages) expect(p.tokens.length).toBeLessThanOrEqual(5);
+  });
+
+  it('puts every token on exactly one page, in order (full coverage)', () => {
+    for (const rate of [200, 300, 450, 700]) {
+      const caps = captions.map((c, i) => ({ ...c, startMs: i * rate, endMs: i * rate + rate - 20 }));
+      const flat = toCaptionPages(caps, { mode: 'sentence' }).flatMap((p) => p.tokens);
+      expect(flat.map((t) => t.text)).toEqual(caps.map((c) => c.text));
+      expect(flat.map((t) => t.fromMs)).toEqual(caps.map((c) => c.startMs));
+    }
+  });
+
+  it('starts a new page 1400 ms after the page start', () => {
+    const slow = captions.slice(5, 9).map((c, i) => ({ ...c, startMs: i * 800, endMs: i * 800 + 700 }));
+    const pages = toCaptionPages(slow, { mode: 'sentence' });
+    expect(pages.map((p) => p.tokens.length)).toEqual([2, 2]);
+  });
+
+  it('treats a closing quote after the period as a sentence end', () => {
+    const q = ['He', 'said', '"stop."', 'Then', 'left.'].map((w, i) => ({ text: (i ? ' ' : '') + w, startMs: i * 200, endMs: i * 200 + 150, timestampMs: null, confidence: null }));
+    expect(toCaptionPages(q, { mode: 'sentence' }).map((p) => p.tokens.length)).toEqual([3, 2]);
+  });
+
+  it('leaves the default (window) mode unchanged', () => {
+    expect(toCaptionPages(captions)).toEqual(toCaptionPages(captions, { mode: 'window' }));
+  });
+});

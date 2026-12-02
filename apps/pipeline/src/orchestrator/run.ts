@@ -8,7 +8,7 @@ import type { JobRow } from '../db/schema.js';
 import { buildBasicMetadata } from '../stages/metadata.js';
 import { buildRenderProps } from '../stages/props.js';
 import { renderVideo } from '../stages/render.js';
-import { synthesizeNarration } from '../stages/tts.js';
+import { synthesizeNarration, ttsStageMeta } from '../stages/tts.js';
 import { UploadFailedError, toUploadSummary, uploadStage } from '../stages/upload.js';
 import { runStage, sha256File, type JobCtx } from './checkpoint.js';
 import { isKillSwitchOn } from './switches.js';
@@ -55,6 +55,9 @@ export const TtsArtifactSchema = z.object({
   captions: z.array(CaptionSchema).min(1),
   provider: z.string(),
   voice: z.string(),
+  chars: z.number().optional(),
+  estimatedCostUsd: z.number().optional(),
+  requestId: z.string().optional(),
 });
 
 export const RenderArtifactSchema = z.object({
@@ -159,7 +162,7 @@ export async function runPipeline(deps: Deps, opts: RunOptions = {}): Promise<Ru
     TtsArtifactSchema,
     async () => {
       const res = await synthesizeNarration(deps, script, jobDir);
-      return { value: res, meta: { provider: res.provider, model: res.voice } };
+      return { value: res, meta: ttsStageMeta(res, script) };
     },
     { isValid: (v) => exists(path.join(jobDir, v.audioFile)) },
   );

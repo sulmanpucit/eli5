@@ -16,6 +16,31 @@ export const EdgeTtsConfigSchema = z.object({
   outputFormat: z.enum(['audio-24khz-48kbitrate-mono-mp3']).default('audio-24khz-48kbitrate-mono-mp3'),
 });
 
-/** TTS config: fake (default, offline) or edge. */
-export const TtsConfigSchema = z.discriminatedUnion('provider', [FakeTtsConfigSchema, EdgeTtsConfigSchema]);
+/**
+ * D-01 / AUD-01 / AUD-05: ElevenLabs v4 through fal.ai's queue API, one channel voice (Chris) for every
+ * video. `voices` is kept as a pool for later but the adapter always uses `voice`. D-03: no fallback to
+ * another voice or provider; a failed take skips the slot.
+ */
+export const FalTtsConfigSchema = z.object({
+  provider: z.literal('fal'),
+  voice: z.string().min(1).default('Chris'),
+  voices: z.array(z.string().min(1)).min(1).default(['Chris']),
+  model: z.literal('elevenlabs/tts/eleven-v4').default('elevenlabs/tts/eleven-v4'),
+  outputFormat: z.enum(['mp3_44100_128']).default('mp3_44100_128'),
+  stability: z.number().min(0).max(1).optional(),
+  similarityBoost: z.number().min(0).max(1).optional(),
+  seed: z.number().int().nonnegative().optional(),
+  /** D-04: USD per 1000 characters (fal price for eleven-v4). */
+  costPer1kChars: z.number().nonnegative().default(0.08),
+  pollIntervalMs: z.number().int().positive().default(1500),
+  pollTimeoutMs: z.number().int().positive().default(300000),
+  /** T-02-16: bounded retries for 429/5xx/network on submit, status and result calls. */
+  retries: z.number().int().min(0).max(5).default(3),
+  /** T-02-13: download cap for the narration file. */
+  maxDownloadBytes: z.number().int().positive().default(20000000),
+});
+export type FalTtsConfig = z.infer<typeof FalTtsConfigSchema>;
+
+/** TTS config: fake (default, offline), edge (free dev voice) or fal (Chris, the channel voice). */
+export const TtsConfigSchema = z.discriminatedUnion('provider', [FakeTtsConfigSchema, EdgeTtsConfigSchema, FalTtsConfigSchema]);
 export type TtsConfig = z.infer<typeof TtsConfigSchema>;

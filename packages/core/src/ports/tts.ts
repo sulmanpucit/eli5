@@ -12,6 +12,12 @@ export interface TtsResult {
   captions: Caption[];
   provider: string;
   voice: string;
+  /** Characters sent to a paid provider (D-04 cost tracking). */
+  chars?: number;
+  /** D-04: estimated provider cost for this take in USD. */
+  estimatedCostUsd?: number;
+  /** Provider request id (fal queue request_id), for support and repudiation (T-02-17). */
+  requestId?: string;
 }
 
 export interface TtsProvider {

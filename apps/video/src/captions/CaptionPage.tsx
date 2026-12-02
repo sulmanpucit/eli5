@@ -22,7 +22,7 @@ const OUTLINE =
   '0 0 2px #000, 3px 3px 0 rgba(0,0,0,0.85), -3px 3px 0 rgba(0,0,0,0.85), 3px -3px 0 rgba(0,0,0,0.85), -3px -3px 0 rgba(0,0,0,0.85), 0 8px 24px rgba(0,0,0,0.5)';
 
 /**
- * D-14 / VID-01: 3-5 word pages (toCaptionPages, 1600 ms window) with the active word highlighted.
+ * D-22 / VID-01: sentence pages (toCaptionPages sentence mode: sentence ends, clauses, 5 words, 1.4 s) with the active word highlighted.
  * Driven only by Caption[] word timings and the current frame (deterministic).
  */
 export const CaptionPage: React.FC<{ captions: Caption[]; theme: Theme }> = ({ captions, theme }) => {
@@ -30,7 +30,7 @@ export const CaptionPage: React.FC<{ captions: Caption[]; theme: Theme }> = ({ c
   const { fps } = useVideoConfig();
   const ms = (frame / fps) * 1000;
 
-  const pages = useMemo(() => toCaptionPages(captions, { windowMs: 1600, minWords: 3, maxWords: 5 }), [captions]);
+  const pages = useMemo(() => toCaptionPages(captions, { mode: 'sentence' }), [captions]);
   const page = activePage(pages, ms);
   if (!page) return null;
 
