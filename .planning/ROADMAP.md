@@ -79,11 +79,11 @@ Plans:
   4. Every final voiceover measures 62-88s. Scripts outside that range are tightened or extended and re-voiced automatically, with a bounded number of attempts.
   5. One channel voice (Chris) is used for every video (no rotation), and a YouTube Audio Library music bed plays under the voice with audible ducking; the final mix measures -14 LUFS / -1.5 dBTP.
 
-**Plans:** 5 plans
+**Plans:** 1/5 plans executed
 Plans:
 **Wave 1**
 
-- [ ] 02-01-PLAN.md — New script recipe: beat schema, jargon lint + readability, variation picker (CONT-06), writer revisions with previous script, stage input hashing (WR-04/05/06), requirement/roadmap rewording
+- [x] 02-01-PLAN.md — New script recipe: beat schema, jargon lint + readability, variation picker (CONT-06), writer revisions with previous script, stage input hashing (WR-04/05/06), requirement/roadmap rewording
 
 **Wave 2** *(blocked on Wave 1 completion)*
 
@@ -100,6 +100,7 @@ Plans:
 **Wave 5** *(blocked on Wave 4 completion)*
 
 - [ ] 02-05-PLAN.md — Docker smoke, one real private video after owner go, owner listen and sign-off (all Phase 2 requirements)
+
 **Research flag**: Owner approves the sped-up Chris sample (factor and engine) before the word targets are locked.
 
 ### Phase 3: Visual Differentiation and QA Gate
@@ -176,7 +177,7 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 (Phase 3 can overlap
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Walking Skeleton and Long-Lead Setup | 7/7 | Complete    | 2026-12-02 |
-| 2. Content and Voice Quality | 0/5 | Planned | - |
+| 2. Content and Voice Quality | 1/5 | In Progress|  |
 | 3. Visual Differentiation and QA Gate | 0/TBD | Not started | - |
 | 4. Unattended YouTube Publishing | 0/TBD | Not started | - |
 | 5. Affiliate Link Hub | 0/TBD | Not started | - |

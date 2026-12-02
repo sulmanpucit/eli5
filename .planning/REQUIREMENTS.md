@@ -24,7 +24,7 @@
 - [x] **CONT-03**: LLM (`claude-haiku-5-5` by default) writes an original structured script: hook, simple explanation, analogy, diagram-scene cues, closing line
 - [x] **CONT-04**: A different, stronger model (`claude-sonnet-5-5` by default) fact-checks every claim; scripts below the accuracy/safety threshold are discarded and another topic is tried (bounded retries)
 - [ ] **CONT-05**: Pipeline generates per-platform metadata: title (the question), description (summary, music credit when required, AI-voice line, 3-5 hashtags) within each platform's limits
-- [ ] **CONT-06**: Scripts vary in hook style, structure order and analogy world; the same combination never repeats within the last 5 videos
+- [x] **CONT-06**: Scripts vary in hook style, structure order and analogy world; the same combination never repeats within the last 5 videos
 
 ### Voice & Audio (AUD)
 
@@ -130,7 +130,7 @@
 | CONT-03 | Phase 1 | Complete |
 | CONT-04 | Phase 1 | Complete |
 | CONT-05 | Phase 2 | Pending |
-| CONT-06 | Phase 2 | Pending |
+| CONT-06 | Phase 2 | Complete |
 | AUD-01 | Phase 2 | Pending |
 | AUD-02 | Phase 2 | Pending |
 | AUD-03 | Phase 2 | Pending |
