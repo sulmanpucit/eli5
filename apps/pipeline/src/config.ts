@@ -19,6 +19,7 @@ export const ENV_OVERRIDES: Record<string, string> = {
   ELI5_LLM_PROVIDER: 'llm.provider',
   ELI5_TTS_PROVIDER: 'tts.provider',
   ELI5_TOPICS_PROVIDER: 'topics.provider',
+  ELI5_MUSIC_PROVIDER: 'music.provider',
   // FND-04: TURSO_DATABASE_URL is listed after DATABASE_URL so Turso wins when both are set.
   DATABASE_URL: 'db.url',
   TURSO_DATABASE_URL: 'db.url',
@@ -123,7 +124,9 @@ export function loadConfig({ root, env = process.env }: LoadConfigOptions): AppC
     seedsFile: path.resolve(root, cfg.paths.seedsFile),
     promptsDir: path.resolve(root, cfg.paths.promptsDir),
     variationFile: path.resolve(root, cfg.paths.variationFile),
+    musicDir: path.resolve(root, cfg.paths.musicDir),
   };
+  cfg.music.manifest = path.resolve(root, cfg.music.manifest);
   cfg.db.url = resolveDbUrl(root, cfg.db.url);
   return cfg;
 }

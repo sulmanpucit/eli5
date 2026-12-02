@@ -19,3 +19,5 @@ export * from './topics/similarity.js';
 export * from './topics/safety-prefilter.js';
 export * from './errors.js';
 export type * from './ports/index.js';
+export * from './schemas/music.js';
+export * from './metadata/limits.js';

@@ -25,6 +25,8 @@ function expectRealProviders(cfg: ReturnType<typeof AppConfigSchema.parse>): voi
     expect(cfg.publisher.youtube.containsSyntheticMedia).toBe(true);
   }
   expect(cfg.pipeline.dryRun).toBe(false);
+  // D-15: real runs use the owner's YouTube Audio Library tracks.
+  expect(cfg.music.provider).toBe('library');
 }
 
 describe('config/real.example.yaml', () => {

@@ -1,6 +1,7 @@
-import type { AppConfig, LlmClient, Notifier, TokenStore, TopicSource, TtsProvider } from '@eli5/core';
+import type { AppConfig, LlmClient, MusicSource, Notifier, TokenStore, TopicSource, TtsProvider } from '@eli5/core';
 import type { AdapterDeps } from './adapters/deps.js';
 import { createLlmClient } from './adapters/llm/index.js';
+import { createMusicSource } from './adapters/music/index.js';
 import { createConsoleNotifier } from './adapters/notify/console.js';
 import { createPublishers, type Publishers } from './adapters/publish/index.js';
 import { createTopicSource } from './adapters/topics/index.js';
@@ -16,6 +17,8 @@ export interface Deps extends AdapterDeps {
   topics: TopicSource;
   llm: LlmClient;
   tts: TtsProvider;
+  /** AUD-04: music bed source (library = YouTube Audio Library manifest, fake = generated bed). */
+  music: MusicSource;
   notifier: Notifier;
   publishers: Publishers;
   /**
@@ -48,6 +51,7 @@ export async function buildContainer({ config, logger, env }: BuildContainerInpu
       topics: createTopicSource(config.topics, deps),
       llm: createLlmClient(config.llm, deps),
       tts: createTtsProvider(config.tts, deps),
+      music: createMusicSource(config.music, deps),
       notifier: createConsoleNotifier(logger),
       publishers: createPublishers(config.publisher, { ...deps, tokenStore }),
       closeDb: close,

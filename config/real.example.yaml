@@ -26,6 +26,11 @@ tts:
   provider: fal
   voice: Chris
 
+music:
+  # D-15: YouTube Audio Library tracks committed under music/ (manifest filled by `pnpm eli5 music scan`).
+  # Licensed for YouTube only; a different track is used for each consecutive video (D-16).
+  provider: library
+
 publisher:
   youtube:
     # Needs GOOGLE_OAUTH_CLIENT_ID/SECRET, TOKEN_ENC_KEY and a token from `pnpm eli5 oauth youtube`.

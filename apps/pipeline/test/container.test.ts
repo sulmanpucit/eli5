@@ -94,7 +94,23 @@ describe('buildContainer', () => {
     expect(fc.promptVersion).toBe('fake-v2');
 
     await expect(deps.notifier.alert({ level: 'info', stage: 'test', message: 'hello' })).resolves.toBeUndefined();
+
+    // AUD-04: the default music source is the generated fake bed (FND-01: no committed tracks needed).
+    expect(deps.config.music.provider).toBe('fake');
+    const bed = await deps.music.pick({ minDurationSec: 70, excludeTrackId: null, platform: 'youtube', seed: 'j_container' });
+    expect(bed).toMatchObject({ id: 'fake-bed', attributionRequired: false });
+    expect(existsSync(bed!.filePath)).toBe(true);
     deps.closeDb();
+  });
+
+  it('wires the library music source from music.provider and resolves the manifest path', async () => {
+    const t = await makeTestDeps({ env: { ELI5_MUSIC_PROVIDER: 'library' } });
+    expect(t.deps.config.music.provider).toBe('library');
+    expect(t.deps.config.music.manifest).toBe(path.join(repoRoot, 'music', 'manifest.json'));
+    expect(t.deps.config.paths.musicDir).toBe(path.join(repoRoot, 'music'));
+    const picked = await t.deps.music.pick({ minDurationSec: 70, excludeTrackId: null, platform: 'youtube', seed: 'j_lib' });
+    if (picked) expect(picked.filePath.startsWith(path.join(repoRoot, 'music') + path.sep)).toBe(true);
+    await t.cleanup();
   });
 
   it('fake LLM returns a misleading claim when failFactCheck is set', async () => {

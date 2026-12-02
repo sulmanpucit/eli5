@@ -5,7 +5,7 @@ import { RenderPropsSchema, TopicsExhaustedError, type RunSummary } from '@eli5/
 import { z } from 'zod';
 import type { Deps } from '../container.js';
 import type { JobRow } from '../db/schema.js';
-import { buildBasicMetadata } from '../stages/metadata.js';
+import { buildMetadata } from '../stages/metadata.js';
 import { buildRenderProps } from '../stages/props.js';
 import { renderVideo } from '../stages/render.js';
 import { UploadFailedError, toUploadSummary, uploadStage } from '../stages/upload.js';
@@ -198,7 +198,7 @@ export async function runPipeline(deps: Deps, opts: RunOptions = {}): Promise<Ru
   crashCheck('render');
 
   const timings = { bundleMs: rendered.bundleMs, renderMs: rendered.renderMs };
-  const metadata = buildBasicMetadata(script, topic, config.channel.name);
+  const metadata = buildMetadata(script, topic, null);
   await opts.beforeUpload?.();
 
   let upload;

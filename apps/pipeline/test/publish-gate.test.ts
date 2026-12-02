@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EXIT_CODES } from '../src/exit-codes.js';
 import { runPipeline } from '../src/orchestrator/run.js';
 import { isDryRun, isKillSwitchOn } from '../src/orchestrator/switches.js';
-import { buildBasicMetadata } from '../src/stages/metadata.js';
+import { buildMetadata } from '../src/stages/metadata.js';
 import { makeTestDeps, type TestDeps } from './helpers/deps.js';
 import { skyBlue } from './helpers/scripts.js';
 
@@ -194,15 +194,15 @@ describe('publish gate (FND-06)', () => {
   });
 });
 
-describe('buildBasicMetadata', () => {
+describe('buildMetadata', () => {
   it('uses the question as title, strips < and >, and adds #Shorts', () => {
     const script = { ...skyBlue(), summary: 'Light > dark <b>always</b>.' };
-    const md = buildBasicMetadata(script, { id: 's', question: 'Why <is> the sky blue?' + 'x'.repeat(200), category: 'science-nature', source: 'seed' }, 'Chan');
-    expect(md.title.length).toBeLessThanOrEqual(90);
+    const md = buildMetadata(script, { question: 'Why <is> the sky blue?' + 'x'.repeat(200), category: 'science-nature' }, null);
+    expect(md.title.length).toBeLessThanOrEqual(100);
     expect(md.title).not.toMatch(/[<>]/);
     expect(md.description).not.toMatch(/[<>]/);
     expect(md.description).toContain('#Shorts #ELI5');
-    expect(md.description.startsWith('Light  dark balways/b.')).toBe(true);
+    expect(md.description.startsWith('Light dark balways/b.')).toBe(true);
     expect(md.tags).toEqual(['eli5', 'explained', 'science-nature']);
   });
 });

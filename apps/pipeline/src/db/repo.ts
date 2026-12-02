@@ -263,7 +263,7 @@ export function createRepo(db: Db) {
           .get();
         return row?.id ?? null;
       },
-      async setMusicTrack(jobId: string, trackId: string): Promise<void> {
+      async setMusicTrack(jobId: string, trackId: string | null): Promise<void> {
         await db.update(jobVariations).set({ musicTrackId: trackId }).where(eq(jobVariations.jobId, jobId));
       },
     },

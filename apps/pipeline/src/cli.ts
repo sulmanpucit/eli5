@@ -16,6 +16,7 @@ import { checkSeeds } from './seeds-check.js';
 import { requireGoogleOAuthClient, runYoutubeOAuth } from './oauth/youtube-helper.js';
 import { loadEncryptionKey } from './security/crypto.js';
 import { createTokenStore } from './security/token-store.js';
+import { scanMusic } from './music-scan.js';
 import { makeVoiceSamples, parseEngines, parseFactors } from './voice-sample.js';
 
 const USAGE = `Usage: pnpm eli5 <command> [options]
@@ -33,6 +34,9 @@ Commands:
                                D-05: write labelled sped-up samples (chris-<engine>-<factor>.wav) of an
                                existing narration. Offline, no paid call. Engines missing from the local
                                ffmpeg are listed as skipped with their filter string.
+  music scan                   D-15: measure duration and loudness of music/*.mp3|*.m4a|*.wav and merge
+                               them into music/manifest.json (new files get YouTube Audio Library
+                               defaults; owner-edited fields are kept). Offline.
   oauth youtube                One-time, host-only YouTube authorization (loopback + PKCE).
                                Needs GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET and
                                TOKEN_ENC_KEY. Stores the encrypted refresh token in the DB.
@@ -62,7 +66,8 @@ async function main(argv: string[]): Promise<number> {
   const isOauthYoutube = command === 'oauth' && sub === 'youtube';
   const isSeedsCheck = command === 'seeds' && sub === 'check';
   const isVoiceSample = command === 'voice-sample' && sub === undefined;
-  if (values.help || (!isRun && !isMigrate && !isOauthYoutube && !isSeedsCheck && !isVoiceSample)) {
+  const isMusicScan = command === 'music' && sub === 'scan';
+  if (values.help || (!isRun && !isMigrate && !isOauthYoutube && !isSeedsCheck && !isVoiceSample && !isMusicScan)) {
     process.stderr.write(USAGE);
     return values.help ? 0 : 64;
   }
@@ -85,6 +90,12 @@ async function main(argv: string[]): Promise<number> {
   const root = findRepoRoot();
   const config = loadConfig({ root });
   const logger = createLogger();
+
+  if (isMusicScan) {
+    const report = await scanMusic({ musicDir: config.paths.musicDir, manifestFile: config.music.manifest });
+    process.stdout.write(JSON.stringify(report, null, 2) + '\n');
+    return 0;
+  }
 
   if (isOauthYoutube) {
     // Fail fast on missing secrets before opening anything.
@@ -134,6 +145,7 @@ async function main(argv: string[]): Promise<number> {
         topics: config.topics.provider,
         llm: config.llm.provider,
         tts: config.tts.provider,
+        music: config.music.provider,
         'publisher.youtube': config.publisher.youtube.provider,
       },
       dryRun: isDryRun(config, process.env, values['dry-run'] ?? false),

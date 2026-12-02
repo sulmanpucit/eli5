@@ -13,6 +13,8 @@ paths:
   promptsDir: config/prompts
   # CONT-06 / D-07: structure, hook style and analogy world catalogs for the per-video variation pick.
   variationFile: config/variation.yaml
+  # D-15: the owner's YouTube Audio Library tracks; every manifest file must live under this folder.
+  musicDir: music
 
 db:
   # FND-04: local libSQL file by default. Set TURSO_DATABASE_URL + TURSO_AUTH_TOKEN (env/secrets only)
@@ -66,6 +68,22 @@ audio:
     engine: atempo
     # Largest tempo nudge (either way) the duration loop may use instead of a re-voice.
     nudgeBand: 0.02
+  mix:
+    # D-16: the bed sits about 17 dB under the voice, sidechain-ducked, 0.8 s fade-in, 3 s fade-out.
+    musicUnderVoiceDb: 17
+    fadeInSec: 0.8
+    fadeOutSec: 3
+    # D-19: master to -14 LUFS integrated with a gentle limiter (true peak target -1.5 dBTP, at most -1.0).
+    targetLufs: -14
+    truePeakDb: -1.5
+    limiterDb: -2.0
+    lufsTolerance: 0.5
+
+music:
+  # AUD-04 / D-15: fake writes a quiet generated bed so a fresh clone needs no tracks (FND-01).
+  # library picks from music/manifest.json (the owner's YouTube Audio Library downloads).
+  provider: fake
+  manifest: music/manifest.json
 
 publisher:
   youtube:

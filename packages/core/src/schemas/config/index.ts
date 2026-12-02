@@ -24,7 +24,16 @@ export const PathsConfigSchema = z.object({
   promptsDir: z.string().default('config/prompts'),
   /** CONT-06: structure / hook style / analogy world catalogs. */
   variationFile: z.string().default('config/variation.yaml'),
+  /** D-15: the owner's YouTube Audio Library tracks (manifest files must live here). */
+  musicDir: z.string().default('music'),
 });
+
+/** AUD-04 / D-15: music bed source. 'fake' (default) needs no committed tracks (FND-01). */
+export const MusicConfigSchema = z.object({
+  provider: z.enum(['library', 'fake']).default('fake'),
+  manifest: z.string().default('music/manifest.json'),
+});
+export type MusicConfig = z.infer<typeof MusicConfigSchema>;
 
 /** D-14: 1600 ms window plus a 3-5 word fix-up pass. */
 export const CaptionPagingConfigSchema = z.object({
@@ -88,6 +97,7 @@ export const AppConfigSchema = z.object({
   tts: TtsConfigSchema.prefault({ provider: 'fake' }),
   render: RenderConfigSchema.prefault({}),
   audio: AudioConfigSchema.prefault({}),
+  music: MusicConfigSchema.prefault({}),
   publisher: PublisherConfigSchema.prefault({}),
   pipeline: PipelineConfigSchema.prefault({}),
   publishing: PublishingConfigSchema.prefault({}),

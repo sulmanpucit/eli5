@@ -119,3 +119,49 @@ export async function timeStretch(input: string, output: string, factor: number,
     throw e;
   }
 }
+
+export interface LoudnessResult {
+  /** EBU R128 integrated loudness (LUFS). -Infinity for silence. */
+  integratedLufs: number;
+  /** True peak (dBTP). -Infinity for silence. */
+  truePeakDb: number;
+}
+
+function parseLevel(s: string | undefined): number | null {
+  if (s === undefined) return null;
+  if (/^-?inf$/i.test(s)) return -Infinity;
+  const n = Number(s);
+  return Number.isFinite(n) ? n : null;
+}
+
+/**
+ * D-19: integrated loudness and true peak of the first audio stream via `ebur128=peak=true`
+ * (the Summary block's "I:" and "Peak:" lines; the last occurrence wins).
+ */
+export async function measureLoudness(file: string): Promise<LoudnessResult> {
+  const { stderr } = await run('ffmpeg', [
+    '-hide_banner',
+    '-nostats',
+    '-i',
+    file,
+    '-map',
+    '0:a:0',
+    '-filter:a',
+    'ebur128=peak=true',
+    '-f',
+    'null',
+    '-',
+  ]);
+  const summary = stderr.slice(stderr.lastIndexOf('Summary:'));
+  const i = parseLevel(/\bI:\s+(-?(?:inf|[\d.]+))\s+LUFS/i.exec(summary)?.[1]);
+  const p = parseLevel(/\bPeak:\s+(-?(?:inf|[\d.]+))\s+dBFS/i.exec(summary)?.[1]);
+  if (i === null || p === null) throw new Error('could not parse ebur128 summary');
+  return { integratedLufs: i, truePeakDb: p };
+}
+
+/** Container-level metadata tags (lower-cased keys), e.g. title / artist of an MP3. */
+export async function probeTags(file: string): Promise<Record<string, string>> {
+  const { stdout } = await run('ffprobe', ['-v', 'error', '-show_entries', 'format_tags', '-of', 'json', file]);
+  const tags = (JSON.parse(stdout) as { format?: { tags?: Record<string, unknown> } }).format?.tags ?? {};
+  return Object.fromEntries(Object.entries(tags).map(([k, v]) => [k.toLowerCase(), String(v)]));
+}

@@ -1,17 +1,14 @@
-import type { PublishMetadata, Script, Topic } from '@eli5/core';
-
-const TITLE_MAX = 90;
-
-/** T-01-11: YouTube rejects '<' and '>' in titles and descriptions; stripping also limits markup injection. */
-const stripAngles = (s: string): string => s.replace(/[<>]/g, '');
+import { buildYouTubeMetadata, type MusicTrackEntry, type PublishMetadata, type Script, type Topic } from '@eli5/core';
 
 /**
- * Basic metadata (full CONT-05 metadata arrives in plan 02-04): the question as title, the script's
- * summary as description, and fixed hashtags.
+ * CONT-05 (D-17 / D-18): the question as title, the script summary as description, the music credit
+ * line only when the track requires attribution (D-15), the AI-voice line and 3 hashtags.
  */
-export function buildBasicMetadata(script: Script, topic: Topic, _channelName: string): PublishMetadata {
-  const title = stripAngles(topic.question).trim().slice(0, TITLE_MAX).trim();
-  const body = script.summary.trim();
-  const description = stripAngles(`${body}\n#Shorts #ELI5`);
-  return { title, description, tags: ['eli5', 'explained', topic.category] };
+export function buildMetadata(
+  script: Pick<Script, 'summary'>,
+  topic: Pick<Topic, 'question' | 'category'>,
+  track: Pick<MusicTrackEntry, 'attributionRequired' | 'creditLine'> | null,
+): PublishMetadata {
+  const creditLine = track?.attributionRequired ? track.creditLine : null;
+  return buildYouTubeMetadata({ question: topic.question, category: topic.category, summary: script.summary, creditLine });
 }
