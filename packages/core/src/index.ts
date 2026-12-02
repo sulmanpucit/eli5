@@ -12,5 +12,7 @@ export * from './script/readability.js';
 export * from './script/targets.js';
 export * from './script/lint.js';
 export * from './script/variation-pick.js';
+export * from './topics/similarity.js';
+export * from './topics/safety-prefilter.js';
 export * from './errors.js';
 export type * from './ports/index.js';

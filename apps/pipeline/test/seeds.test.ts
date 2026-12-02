@@ -1,14 +1,10 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { SeedFileSchema, TopicsExhaustedError, type Seed } from '@eli5/core';
+import { prefilterTopic, SeedFileSchema, TopicsExhaustedError, type Seed } from '@eli5/core';
 import { makeTestDeps, repoRoot, type TestDeps } from './helpers/deps.js';
 
 const seeds: Seed[] = SeedFileSchema.parse(JSON.parse(readFileSync(path.join(repoRoot, 'seeds', 'seeds.json'), 'utf8')));
-
-// D-05: no medical advice, politics, war/tragedy, crime, NSFW, legal or financial topics.
-const BANNED =
-  /\b(cure|treat(ment)?|disease|cancer|diet|medicine|medication|drug|vaccine|vote|election|president|politic\w*|war|terror\w*|suicide|murder|sex\w*|invest\w*|stock market|crypto\w*|lawsuit|legal)\b/i;
 
 describe('seeds/seeds.json (D-05..D-07)', () => {
   it('has 90-110 seeds with at least 20 per category', () => {
@@ -40,8 +36,8 @@ describe('seeds/seeds.json (D-05..D-07)', () => {
     for (const s of seeds) expect(s.id.split('-')[0]).toBe(prefix[s.category]);
   });
 
-  it('contains no banned-topic words', () => {
-    const hits = seeds.filter((s) => BANNED.test(s.question)).map((s) => `${s.id}: ${s.question}`);
+  it('passes the shared safety prefilter (D-13)', () => {
+    const hits = seeds.filter((s) => prefilterTopic(s.question) !== null).map((s) => `${s.id}: ${s.question}`);
     expect(hits).toEqual([]);
   });
 });

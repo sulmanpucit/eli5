@@ -7,7 +7,7 @@ export class LlmOutputError extends Error {
   override name = 'LlmOutputError';
   constructor(
     readonly stopReason: string | null,
-    readonly role: 'writer' | 'verifier',
+    readonly role: 'writer' | 'verifier' | 'classifier',
     message?: string,
   ) {
     super(message ?? `${role} returned no usable output (stop_reason: ${stopReason ?? 'null'})`);
@@ -17,4 +17,12 @@ export class LlmOutputError extends Error {
 /** A TTS provider failed to produce narration with word timings. */
 export class TtsError extends Error {
   override name = 'TtsError';
+}
+
+/** CONT-02: a topic failed the safety gate (prefilter or classifier). */
+export class TopicRejectedError extends Error {
+  override name = 'TopicRejectedError';
+  constructor(readonly reason: string) {
+    super(`topic rejected: ${reason}`);
+  }
 }
