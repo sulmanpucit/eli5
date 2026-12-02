@@ -93,9 +93,16 @@ export interface LoadConfigOptions {
   env?: Readonly<Record<string, string | undefined>>;
 }
 
+/** WR-09: any value other than empty, '0' or 'false' turns the implicit .env load off. */
+function dotEnvDisabled(env: Readonly<Record<string, string | undefined>>): boolean {
+  const v = (env.ELI5_NO_DOTENV ?? '').trim().toLowerCase();
+  return v !== '' && v !== '0' && v !== 'false';
+}
+
 export function loadConfig({ root, env = process.env }: LoadConfigOptions): AppConfig {
   // .env only feeds the real process environment; tests pass an explicit env and stay hermetic.
-  if (env === process.env) loadDotEnv(root);
+  // ELI5_NO_DOTENV lets a subprocess (the e2e fake test) opt out so nothing from a developer's .env leaks in.
+  if (env === process.env && !dotEnvDisabled(env)) loadDotEnv(root);
 
   let raw = readYaml(path.join(root, 'config', 'default.yaml'));
   // An explicit env (tests) skips the implicit config/local.yaml, so a developer's real-mode overlay

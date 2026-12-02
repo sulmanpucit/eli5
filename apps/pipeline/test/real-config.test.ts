@@ -120,3 +120,33 @@ describe('hermetic config for tests (explicit env)', () => {
     }
   });
 });
+
+describe('ELI5_NO_DOTENV (WR-09)', () => {
+  it('stops loadConfig from filling process.env from <root>/.env', async () => {
+    const { mkdtemp, mkdir, copyFile, writeFile, rm } = await import('node:fs/promises');
+    const os = await import('node:os');
+    const root = await mkdtemp(path.join(os.tmpdir(), 'eli5-dotenv-'));
+    const SENTINEL = 'ELI5_WR09_DOTENV_SENTINEL';
+    const savedOptOut = process.env.ELI5_NO_DOTENV;
+    try {
+      await mkdir(path.join(root, 'config'));
+      await copyFile(path.join(repoRoot, 'config/default.yaml'), path.join(root, 'config/default.yaml'));
+      await writeFile(path.join(root, '.env'), `${SENTINEL}=from-dotenv\n`);
+      delete process.env[SENTINEL];
+
+      process.env.ELI5_NO_DOTENV = '1';
+      loadConfig({ root });
+      expect(process.env[SENTINEL]).toBeUndefined();
+
+      // Without the opt-out the implicit .env load still happens (production behaviour).
+      delete process.env.ELI5_NO_DOTENV;
+      loadConfig({ root });
+      expect(process.env[SENTINEL]).toBe('from-dotenv');
+    } finally {
+      delete process.env[SENTINEL];
+      if (savedOptOut === undefined) delete process.env.ELI5_NO_DOTENV;
+      else process.env.ELI5_NO_DOTENV = savedOptOut;
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});

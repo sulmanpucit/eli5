@@ -28,6 +28,39 @@ function runCli(args: string[], env: NodeJS.ProcessEnv): Promise<CliResult> {
   });
 }
 
+/** Process plumbing the child (pnpm → tsx → node, Remotion's headless Chrome) may need. Nothing app-specific. */
+const PASSTHROUGH = [
+  'PATH',
+  'HOME',
+  'USER',
+  'LOGNAME',
+  'SHELL',
+  'TMPDIR',
+  'TMP',
+  'TEMP',
+  'LANG',
+  'LC_ALL',
+  'TERM',
+  'CI',
+  'NODE_OPTIONS',
+  'PNPM_HOME',
+  'COREPACK_HOME',
+  'XDG_CACHE_HOME',
+  'XDG_CONFIG_HOME',
+  'XDG_DATA_HOME',
+];
+
+/**
+ * WR-09: an allowlisted env, never `...process.env`, so no developer secret or provider override
+ * reaches the "fake" run. ELI5_NO_DOTENV stops the CLI from refilling values from .env, and the
+ * overlay is pinned to default.yaml so config/local.yaml is never merged in.
+ */
+function hermeticEnv(extra: Record<string, string>): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const k of PASSTHROUGH) if (process.env[k] !== undefined) env[k] = process.env[k];
+  return { ...env, ELI5_NO_DOTENV: '1', ELI5_CONFIG_FILE: 'config/default.yaml', ...extra };
+}
+
 // FND-01: a fresh clone with zero API keys renders a 1080x1920 H.264/AAC MP4.
 // RED at the end of Plan 01 (apps/pipeline/src/cli.ts does not exist yet); Plan 02 turns it GREEN.
 describe('e2e: pnpm eli5 run with fakes', () => {
@@ -44,18 +77,11 @@ describe('e2e: pnpm eli5 run with fakes', () => {
   it(
     'renders a vertical MP4 and prints a RunSummary as the last stdout line',
     async () => {
-      const env: NodeJS.ProcessEnv = {
-        ...process.env,
+      const env = hermeticEnv({
         ELI5_RUNS_DIR: path.join(tmp, 'runs'),
         DATABASE_URL: `file:${path.join(tmp, 'state.db')}`,
-      };
-      // No real keys or real-mode overlay. Blank (not delete) the secrets: the CLI loads .env into any
-      // variable that is still undefined, and an empty value is ignored by the env overrides. The
-      // overlay points at default.yaml so a developer's config/local.yaml is never merged in.
-      for (const k of ['ANTHROPIC_API_KEY', 'TURSO_DATABASE_URL', 'TURSO_AUTH_TOKEN', 'GOOGLE_OAUTH_CLIENT_ID', 'GOOGLE_OAUTH_CLIENT_SECRET'])
-        env[k] = '';
-      for (const k of ['ELI5_DRY_RUN', 'ELI5_KILL_SWITCH']) delete env[k];
-      env.ELI5_CONFIG_FILE = 'config/default.yaml';
+      });
+      expect(Object.keys(env).filter((k) => /KEY|TOKEN|SECRET|PROVIDER/.test(k))).toEqual([]);
 
       const res = await runCli(['run'], env);
       expect(res.code, `stderr:\n${res.stderr.slice(-4000)}`).toBe(0);
