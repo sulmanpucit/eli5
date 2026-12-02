@@ -96,6 +96,9 @@ break the daily upload a week later.
      `https://www.googleapis.com/auth/youtube.readonly`.
    - Audience: add your Google account as a test user (harmless, and useful if you ever go back).
 4. **Audience → Publishing status → Publish app**, so the status reads **"In production"**.
+   Google may refuse to publish until **Branding** has an app home page, privacy policy and terms
+   links, plus an **authorized domain** for them. Publish the legal pages first (step 6a, e.g. on
+   GitHub Pages) and add that domain under Branding → Authorized domains.
    Google shows an "unverified app" notice. That is expected: the app is used only by you (well under
    100 users), so verification is not needed. You click through one warning screen during consent.
 5. **Clients → Create client → Application type: Desktop app**. Copy the client id and secret into

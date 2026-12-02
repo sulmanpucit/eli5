@@ -13,7 +13,7 @@ Build a vertical MVP first. Phase 1 delivers a crude but real end-to-end slice (
 
 Decimal phases appear between their surrounding integers in numeric order.
 
-- [ ] **Phase 1: Walking Skeleton and Long-Lead Setup** - One command takes a topic all the way to a private YouTube upload, locally and in Docker; external approvals are submitted
+- [x] **Phase 1: Walking Skeleton and Long-Lead Setup** - One command takes a topic all the way to a private YouTube upload, locally and in Docker; external approvals are submitted (completed 2026-12-02)
 - [ ] **Phase 2: Content and Voice Quality** - Safe, deduplicated, varied scripts voiced through a resilient TTS chain within 62-88s
 - [ ] **Phase 3: Visual Differentiation and QA Gate** - Diagram scenes, stock footage and themes that vary per video, plus an automated QA gate before publishing
 - [ ] **Phase 4: Unattended YouTube Publishing** - Scheduled, idempotent daily YouTube publishing with alerts, heartbeat, retries and backups (Core Value)
@@ -36,7 +36,7 @@ Decimal phases appear between their surrounding integers in numeric order.
   4. Flipping the dry-run flag runs everything except the upload, and flipping the kill switch stops all publishing. Each takes one config/secret change.
   5. Operator authorizes YouTube once through the local OAuth helper CLI. The token is stored AES-GCM-encrypted in the DB and refreshes automatically. Following the setup guide, the Google OAuth app is "In production", the TikTok developer app is created with scopes requested and sandbox ready (audit submitted in Phase 6 with SET-03), and the Meta app is created with the operator's own IG/FB accounts connected and a token test passing (no app review needed for own accounts).
 
-**Plans:** 6/7 plans executed
+**Plans:** 7/7 plans complete
 Plans:
 **Wave 1**
 
@@ -61,7 +61,7 @@ Plans:
 
 **Wave 6** *(blocked on Wave 5 completion)*
 
-- [ ] 01-07-PLAN.md — Operator live verification: accounts + OAuth, real private/unlisted uploads (host + Docker), TikTok/Meta prep (checkpoints)
+- [x] 01-07-PLAN.md — Operator live verification: accounts + OAuth, real private/unlisted uploads (host + Docker), TikTok/Meta prep (checkpoints)
 
 **Research flag**: Test early whether YouTube forces uploads from unverified apps to private (do an unlisted test upload). Take a first measurement of render time inside Docker.
 
@@ -155,7 +155,7 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 (Phase 3 can overlap
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Walking Skeleton and Long-Lead Setup | 6/7 | In Progress|  |
+| 1. Walking Skeleton and Long-Lead Setup | 7/7 | Complete    | 2026-12-02 |
 | 2. Content and Voice Quality | 0/TBD | Not started | - |
 | 3. Visual Differentiation and QA Gate | 0/TBD | Not started | - |
 | 4. Unattended YouTube Publishing | 0/TBD | Not started | - |

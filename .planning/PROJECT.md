@@ -12,7 +12,10 @@ Every day, without human involvement, at least one accurate, original, monetizat
 
 ### Validated
 
-(None yet — ship to validate)
+- [x] Upload to YouTube Shorts via YouTube Data API v3 (private, `selfDeclaredMadeForKids=false`, read-back) — Validated in Phase 1: Walking Skeleton (live uploads from host and Docker)
+- [x] Automatic fact-check pass with a second LLM (claude-sonnet-5-5), one revision then topic rejected — Validated in Phase 1 (skeleton level; quality hardening in Phase 2)
+- [x] Word-level timed captions synced to the voiceover — Validated in Phase 1 (skeleton level; full-coverage captions required from now on)
+- [x] Persist state and per-platform post IDs in Turso, resumable runs — Validated in Phase 1
 
 ### Active
 
@@ -73,7 +76,7 @@ Every day, without human involvement, at least one accurate, original, monetizat
 | Fully automated, no human review | User preference; mitigated by LLM fact-check + topic skip list | — Pending |
 | GitHub Actions cron as runtime | ~$0 hosting, managed secrets, not on user's machine | — Pending |
 | Node/TypeScript single stack | Remotion is React/Node; one language for everything | — Pending |
-| Pluggable TTS, Edge-TTS default | Free to start; swap to paid without code changes | — Pending |
+| Pluggable TTS, Edge-TTS default | Free to start; swap to paid without code changes | ⚠️ Revisit (2026-12-02): owner disliked the Edge voice; default becomes ElevenLabs Eleven v4 voice "Chris" via fal.ai (~$0.09/video, word timings included). Edge stays as free fallback. Edge was also flaky (2 of 4 live runs failed). |
 | 62–88s video length (hard gate) | TikTok Rewards needs >60s; FB Reels caps at 90s | — Pending |
 | 2 videos/day | Growth vs. spam-flag risk on new accounts; fits free Actions minutes | — Pending |
 | YouTube first, TikTok/Meta as approvals land | Their audits/reviews are external blockers | — Pending |
@@ -81,6 +84,11 @@ Every day, without human involvement, at least one accurate, original, monetizat
 | Default LLM: claude-haiku-5-5 writes, claude-sonnet-5-5 fact-checks; provider swappable | Haiku 4.5 is legacy; different verifier model gives independent check | — Pending |
 | State in Turso (libSQL) + encrypted token table | Durable per-platform post IDs for idempotency; rotating OAuth tokens without PATs | — Pending |
 | LLM topic bank as default topic source | Reddit API no longer self-service (Nov 2025) | — Pending |
+
+| Visual direction: real-3D animated scenes with mascot "Pip" (Prototype A) | Owner rejected the plain Phase 1 look; AI-image + overlay style rejected | Approved 2026-12-02; render cost needs a VPS/GPU or split render (CPU-only ~1h50m/video) |
+| Simple-words, adult-tone narration; channel stays not made for kids | Owner flagged jargon ("molecules") | Approved 2026-12-01 |
+| Background music: generated instrumental beds (fal.ai elevenlabs/music/v2), "gentle electronic", ~17 dB under voice with ducking, -14 LUFS master | Makes videos feel finished; own tracks avoid Content ID claims | Approved 2026-12-02 |
+| YouTube only for now; TikTok/Meta/notification setup and unlisted test deferred | Owner decision | Deferred 2026-12-01 (TikTok audit is longest lead; schedule before Phase 6) |
 
 ## Evolution
 
@@ -100,4 +108,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-10-29 after research corrections*
+*Last updated: 2026-12-02 after Phase 1 completion*
