@@ -4,11 +4,12 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   YOUTUBE_SCOPES,
   buildAuthUrl,
+  grantedYoutubeScopes,
   handleCallback,
   persistYoutubeTokens,
   requireGoogleOAuthClient,
 } from '../src/oauth/youtube-helper.js';
-import { MissingRefreshTokenError, OAuthStateError } from '../src/security/errors.js';
+import { MissingRefreshTokenError, MissingScopeError, OAuthStateError } from '../src/security/errors.js';
 import { ConfigError } from '../src/config.js';
 
 function memoryStore(): TokenStore & { save: ReturnType<typeof vi.fn> } {
@@ -54,6 +55,23 @@ describe('YouTube OAuth helper (SET-02)', () => {
       'https://www.googleapis.com/auth/youtube.readonly',
       'https://www.googleapis.com/auth/youtube.upload',
     ]);
+  });
+
+  it('WR-07: grantedYoutubeScopes returns the scopes Google actually granted', () => {
+    const both = YOUTUBE_SCOPES.join(' ');
+    expect(grantedYoutubeScopes({ scope: both })).toEqual([...YOUTUBE_SCOPES]);
+    // Extra granted scopes are kept as reported.
+    expect(grantedYoutubeScopes({ scope: `openid ${both}` })).toEqual(['openid', ...YOUTUBE_SCOPES]);
+  });
+
+  it('WR-07: an unticked youtube.upload (or readonly) scope fails clearly, naming the scope', () => {
+    const uploadOnly = 'https://www.googleapis.com/auth/youtube.upload';
+    const readonlyOnly = 'https://www.googleapis.com/auth/youtube.readonly';
+    expect(() => grantedYoutubeScopes({ scope: readonlyOnly })).toThrow(MissingScopeError);
+    expect(() => grantedYoutubeScopes({ scope: readonlyOnly })).toThrow(/youtube\.upload/);
+    expect(() => grantedYoutubeScopes({ scope: readonlyOnly })).toThrow(/tick every/);
+    expect(() => grantedYoutubeScopes({ scope: uploadOnly })).toThrow(/youtube\.readonly/);
+    expect(() => grantedYoutubeScopes({})).toThrow(MissingScopeError);
   });
 
   it('requireGoogleOAuthClient names the missing variable only', () => {

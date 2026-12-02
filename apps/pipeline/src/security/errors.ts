@@ -20,3 +20,13 @@ export class MissingRefreshTokenError extends Error {
     );
   }
 }
+
+/** WR-07: Google's granular consent let the user untick a scope the pipeline needs. */
+export class MissingScopeError extends Error {
+  override name = 'MissingScopeError';
+  constructor(missing: readonly string[]) {
+    super(
+      `scope not granted: ${missing.join(', ')}. Re-run \`pnpm eli5 oauth youtube\` and tick every box on the consent screen.`,
+    );
+  }
+}

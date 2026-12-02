@@ -7,7 +7,7 @@ import { CodeChallengeMethod, OAuth2Client } from 'google-auth-library';
 import type { TokenStore } from '@eli5/core';
 import { ConfigError } from '../config.js';
 import type { Logger } from '../logger.js';
-import { MissingRefreshTokenError, OAuthStateError } from '../security/errors.js';
+import { MissingRefreshTokenError, MissingScopeError, OAuthStateError } from '../security/errors.js';
 
 /** T-01-24: the only scopes ever requested. */
 export const YOUTUBE_SCOPES = [
@@ -49,6 +49,18 @@ export function handleCallback(reqUrl: string, expectedState: string): string {
   const code = q.get('code');
   if (!code) throw new OAuthStateError('OAuth callback carried no authorization code');
   return code;
+}
+
+/**
+ * WR-07: the scopes Google actually granted (the token response's space-separated `scope`). With
+ * granular consent the user can untick boxes; a missing youtube.upload would otherwise only show up
+ * as a 403 on the first daily upload, so every requested scope is required here.
+ */
+export function grantedYoutubeScopes(tokens: { scope?: unknown }): string[] {
+  const granted = typeof tokens.scope === 'string' ? tokens.scope.split(/\s+/).filter(Boolean) : [];
+  const missing = YOUTUBE_SCOPES.filter((s) => !granted.includes(s));
+  if (missing.length > 0) throw new MissingScopeError(missing);
+  return granted;
 }
 
 export interface PersistInput {
@@ -151,6 +163,8 @@ export async function runYoutubeOAuth({
 
   const code = await callback;
   const { tokens } = await oauth.getToken({ code, codeVerifier });
+  // WR-07: check the granted scopes before any API call (channels.list needs youtube.readonly).
+  const scopes = grantedYoutubeScopes(tokens);
   oauth.setCredentials(tokens);
 
   const yt = youtube({ version: 'v3', auth: oauth });
@@ -163,7 +177,7 @@ export async function runYoutubeOAuth({
     tokens: tokens as Record<string, unknown>,
     channelId: channel.id,
     tokenStore,
-    scopes: [...YOUTUBE_SCOPES],
+    scopes,
   });
   logger.info({ platform: 'youtube', accountId: channel.id }, 'youtube authorized');
   err(`Authorized YouTube channel: ${channelTitle} (${channel.id})`);
