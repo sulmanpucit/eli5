@@ -81,7 +81,7 @@ export async function uploadStage(
   };
 
   // (c) Kill switch.
-  if (isKillSwitchOn(config)) return block();
+  if (isKillSwitchOn(config, deps.env)) return block();
 
   // (d) Persist intent before the call.
   await repo.uploads.set(job.id, PLATFORM, {
@@ -92,7 +92,7 @@ export async function uploadStage(
   });
 
   // (e) Last check immediately before the publisher call.
-  if (isKillSwitchOn(config)) return block();
+  if (isKillSwitchOn(config, deps.env)) return block();
 
   try {
     // (f)

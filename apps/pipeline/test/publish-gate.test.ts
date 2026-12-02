@@ -18,6 +18,11 @@ vi.mock('../src/stages/render.js', () => ({
 
 const ENV_KEYS = ['ELI5_KILL_SWITCH', 'ELI5_DRY_RUN'] as const;
 
+/** WR-08: both publish gates read the container's injected env; tests flip switches there. */
+function setEnv(t: TestDeps, name: string, value: string): void {
+  (t.deps.env as Record<string, string | undefined>)[name] = value;
+}
+
 describe('publish gate (FND-06)', () => {
   let t: TestDeps | undefined;
   const saved: Record<string, string | undefined> = {};
@@ -64,8 +69,7 @@ describe('publish gate (FND-06)', () => {
   });
 
   it('2: ELI5_KILL_SWITCH=1 at start: renders, never publishes, warns', async () => {
-    process.env.ELI5_KILL_SWITCH = '1';
-    t = await makeTestDeps();
+    t = await makeTestDeps({ env: { ELI5_KILL_SWITCH: '1' } });
     const { deps } = t;
     const publish = vi.spyOn(deps.publishers.youtube, 'publish');
     const alert = vi.spyOn(deps.notifier, 'alert');
@@ -86,9 +90,7 @@ describe('publish gate (FND-06)', () => {
     const { deps } = t;
     const publish = vi.spyOn(deps.publishers.youtube, 'publish');
     const summary = await runPipeline(deps, {
-      beforeUpload: () => {
-        process.env.ELI5_KILL_SWITCH = '1';
-      },
+      beforeUpload: () => setEnv(t!, 'ELI5_KILL_SWITCH', '1'),
     });
     expect(summary.outcome).toBe('blocked_kill_switch');
     expect(publish).toHaveBeenCalledTimes(0);
@@ -105,11 +107,20 @@ describe('publish gate (FND-06)', () => {
     expect(isDryRun(cfg, {}, true)).toBe(true);
     expect(isDryRun(cfg, { ELI5_DRY_RUN: 'true' })).toBe(true);
 
-    process.env.ELI5_KILL_SWITCH = 'maybe';
+    setEnv(t, 'ELI5_KILL_SWITCH', 'maybe');
     const publish = vi.spyOn(t.deps.publishers.youtube, 'publish');
     const summary = await runPipeline(t.deps, {});
     expect(summary.outcome).toBe('blocked_kill_switch');
     expect(publish).toHaveBeenCalledTimes(0);
+  });
+
+  it('WR-08: the kill switch reads the injected env, not the global process.env', async () => {
+    process.env.ELI5_KILL_SWITCH = '1';
+    t = await makeTestDeps();
+    const publish = vi.spyOn(t.deps.publishers.youtube, 'publish');
+    const summary = await runPipeline(t.deps, {});
+    expect(summary.outcome).toBe('published');
+    expect(publish).toHaveBeenCalledTimes(1);
   });
 
   it('5: normal path writes uploading before publish and posted + remoteId right after', async () => {

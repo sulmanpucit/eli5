@@ -78,7 +78,7 @@ async function main(argv: string[]): Promise<number> {
         'publisher.youtube': config.publisher.youtube.provider,
       },
       dryRun: isDryRun(config, process.env, values['dry-run'] ?? false),
-      killSwitch: isKillSwitchOn(config),
+      killSwitch: isKillSwitchOn(config, process.env),
       runsDir: config.paths.runsDir,
     },
     'eli5 run starting',

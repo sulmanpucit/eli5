@@ -93,7 +93,7 @@ export async function runPipeline(deps: Deps, opts: RunOptions = {}): Promise<Ru
   const log = logger.child({ jobId });
   log.info({ resumed, dir: jobDir }, resumed ? 'resuming job' : 'new job');
   if (resumed && opts.topicOverride) log.warn('ignoring --topic while resuming an existing job');
-  if (isKillSwitchOn(config)) log.warn({ killSwitch: true }, 'kill switch is on: this run will render but not publish');
+  if (isKillSwitchOn(config, deps.env)) log.warn({ killSwitch: true }, 'kill switch is on: this run will render but not publish');
 
   const ctx: JobCtx = { jobId, dir: jobDir, repo, logger: log };
   const crashCheck = (stage: string): void => {

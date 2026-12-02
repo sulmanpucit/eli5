@@ -14,10 +14,12 @@ export function isDryRun(config: AppConfig, env: Env, cliFlag = false): boolean 
 
 /**
  * FND-06 kill switch, read from `env` AT CALL TIME (call it right before every publisher call).
+ * WR-08: `env` is required and is the same source isDryRun reads (deps.env in the pipeline, which
+ * is the live process.env in production), so both publish gates always agree.
  * Unset, '', '0' or 'false' defer to config (on when publishing.enabled is false). '1', 'true' and
  * ANY other value are ON: an unparseable switch fails closed (T-01-07).
  */
-export function isKillSwitchOn(config: AppConfig, env: Env = process.env): boolean {
+export function isKillSwitchOn(config: AppConfig, env: Env): boolean {
   const raw = env.ELI5_KILL_SWITCH;
   if (raw === undefined || OFF.has(norm(raw))) return !config.publishing.enabled;
   return true;
