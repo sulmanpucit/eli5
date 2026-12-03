@@ -3,7 +3,7 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: verifying
-stopped_at: Completed 02-05-PLAN.md (owner listen pending)
+stopped_at: Completed 02-05-PLAN.md (owner approved video)
 last_updated: "2026-12-03T10:04:16.533Z"
 last_activity: 2026-12-03
 progress:
@@ -104,13 +104,13 @@ Recent decisions affecting current work:
 
 ### Phase 2 live run
 
-- 2026-12-03, job j_20261203095426_0ee289 (owner said "go"): video **t_xFJm4DOO8** (https://youtu.be/t_xFJm4DOO8), read-back privacyStatus=private, containsSyntheticMedia=true. Topic sci-002 "Why is the ocean salty?" (life-001 rejected on writer max_tokens, hist-001 rejected after 2 failed fact-checks). Duration 68.9 s, integrated -14.7 LUFS (0.2 LU outside the -14 +/- 0.5 band), true peak -1.8 dBTP, fal cost $0.085 (1 generation, Chris), speed 1.06 atempo, 3.06 words/s after speed-up, music track yt-al-003 "Lights" (Patrick Patrikios), captions 211/211 words. Total spend about $0.25. Desktop copy ~/Desktop/TinyBigQuestions-phase2-sci-002.mp4. Owner verdict: PENDING owner listen.
+- 2026-12-03, job j_20261203095426_0ee289 (owner said "go"): video **t_xFJm4DOO8** (https://youtu.be/t_xFJm4DOO8), read-back privacyStatus=private, containsSyntheticMedia=true. Topic sci-002 "Why is the ocean salty?" (life-001 rejected on writer max_tokens, hist-001 rejected after 2 failed fact-checks). Duration 68.9 s, integrated -14.7 LUFS (0.2 LU outside the -14 +/- 0.5 band), true peak -1.8 dBTP, fal cost $0.085 (1 generation, Chris), speed 1.06 atempo, 3.06 words/s after speed-up, music track yt-al-003 "Lights" (Patrick Patrikios), captions 211/211 words. Total spend about $0.25. Desktop copy ~/Desktop/TinyBigQuestions-phase2-sci-002.mp4. Owner verdict 2026-12-03: approved ("looks good to me"). Follow-ups (loudness -14.7, mono AAC, writer max_tokens, script repetition/loose claims, double hook on first frame) carried to later phases.
 
 ### Pending Todos
 
-- [Phase 2 / 02-05]: Owner listens to ~/Desktop/TinyBigQuestions-phase2-sci-002.mp4 and gives a verdict on voice, speed, music, captions and script. Follow-ups found by Claude: mix lands at -14.7 LUFS (tighten the gain loop), raise the writer max_tokens (life-001 hit it), audio is mono.
+- [Phase 2 / 02-05]: Owner approved the live video 2026-12-03. Open follow-ups: mix lands at -14.7 LUFS (tighten the gain loop), raise the writer max_tokens (life-001 hit it), audio is mono, script near-repeat lines and loose fact-check claims, hook shown twice on first frame.
 
-- [Phase 2 / 02-04]: Owner listen-check of the 8 music/ tracks under a voice (picked by metadata + loudness analysis, not by ear). Set music.provider: library in config/local.yaml before the first real publish.
+- [Phase 2 / 02-04]: Music heard under Chris in the live video ("Lights") and approved by owner 2026-12-03; remaining 7 tracks not individually listened to.
 
 ### Blockers/Concerns
 
@@ -134,5 +134,5 @@ Recent decisions affecting current work:
 ## Session Continuity
 
 Last session: 2026-12-03T10:04:10.913Z
-Stopped at: Completed 02-05-PLAN.md (owner listen pending)
+Stopped at: Completed 02-05-PLAN.md (owner approved video)
 Resume file: None

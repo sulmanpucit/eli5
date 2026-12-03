@@ -11,7 +11,7 @@ requires:
 provides:
   - Docker image with Phase 2 runtime inputs and an ffmpeg filter assertion (Task 1, bfae5e7)
   - Phase 2 live results (one real private YouTube upload, t_xFJm4DOO8) checked by Claude
-  - Owner verdict on voice, speed, music and captions (PENDING owner listen)
+  - Owner verdict on voice, speed, music and captions: APPROVED 2026-12-03 ("looks good to me")
 affects: [phase-03-visuals, phase-04-reliability]
 
 tech-stack:
@@ -95,7 +95,7 @@ The owner replied **"go"** in chat to the Task 2 Step A checkpoint (2026-12-03).
 
 ## Owner verdict
 
-**PENDING owner listen**: voice (Chris at 1.06x), speed, music level and ducking, loudness, captions, script style, and Studio metadata (Private, title, description ending in the AI-voice line plus hashtags).
+**Owner verdict 2026-12-03: APPROVED ("looks good to me")** covering: voice (Chris at 1.06x), speed, music level and ducking, loudness, captions, script style, and Studio metadata (Private, title, description ending in the AI-voice line plus hashtags).
 
 ## Deviations from Plan
 
