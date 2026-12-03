@@ -71,7 +71,8 @@ describe('Anthropic LlmClient (CONT-03, CONT-04)', () => {
     const body = captured[0]!.body;
     expect(captured[0]!.url).toContain('/v1/messages');
     expect(body.model).toBe('claude-haiku-5-5');
-    expect(body.max_tokens).toBeGreaterThanOrEqual(4000);
+    // CR-02: the writer has its own (larger) output budget.
+    expect(body.max_tokens).toBe(16000);
     const oc = body.output_config as { effort: string; format: { type: string; schema: unknown } };
     expect(oc.effort).toBe('low');
     expect(oc.format.type).toBe('json_schema');
@@ -125,6 +126,7 @@ describe('Anthropic LlmClient (CONT-03, CONT-04)', () => {
     const body = captured[0]!.body;
     expect(body.model).toBe('claude-sonnet-5-5');
     expect((body.output_config as { effort: string }).effort).toBe('high');
+    expect(body.max_tokens).toBe(cfg.verifierMaxTokens);
     for (const k of SAMPLING) expect(Object.keys(body)).not.toContain(k);
     expect(JSON.stringify(body.messages)).toContain('ripples on a pond');
     expect(systemText(captured[0]!)).not.toMatch(/\{\{/);
@@ -193,6 +195,7 @@ describe('Anthropic topic classifier (CONT-02, D-12)', () => {
     expect(res.output).toEqual({ verdict: 'ok', reason: 'body curiosity' });
     const body = captured[0]!.body;
     expect(body.model).toBe(cfg.classifierModel);
+    expect(body.max_tokens).toBe(cfg.classifierMaxTokens);
     expect((body.output_config as { effort: string }).effort).toBe('low');
     for (const k of SAMPLING) expect(Object.keys(body)).not.toContain(k);
     expect(userText(captured[0]!)).toContain('Question: Why do we yawn?');

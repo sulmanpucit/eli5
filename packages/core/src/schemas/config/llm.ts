@@ -21,7 +21,13 @@ export const AnthropicLlmConfigSchema = z.object({
   /** CONT-02 / D-12: topic safety classifier and near-duplicate tie-break. */
   classifierModel: z.string().min(1).default('claude-haiku-5-5'),
   classifierEffort: LlmEffortSchema.default('low'),
-  maxTokens: z.number().int().min(1024).default(8000),
+  /**
+   * CR-02: per-role output budgets. Adaptive thinking counts against max_tokens, and the writer emits a
+   * large structured script (6-9 beats with visuals), so it needs the biggest budget.
+   */
+  writerMaxTokens: z.number().int().min(1024).default(16000),
+  verifierMaxTokens: z.number().int().min(1024).default(16000),
+  classifierMaxTokens: z.number().int().min(1024).default(4000),
 });
 
 /** LLM config: fake (default, offline) or anthropic. */

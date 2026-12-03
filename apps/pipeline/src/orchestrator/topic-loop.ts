@@ -209,6 +209,8 @@ export async function runTopicLoop(deps: Deps, ctx: JobCtx, opts: TopicLoopOptio
     crash(`variation.t${t}`);
 
     let reason = '';
+    /** CR-02: the last stop was a writer infrastructure/budget failure (not a property of the topic). */
+    let writerInfraError = false;
 
     /** Write (or revise) under script.<key>; null when the writer returned nothing usable. */
     const write = async (key: string, previous: Script | null, feedback: Partial<WriteScriptFeedback>): Promise<Script | null> => {
@@ -224,6 +226,8 @@ export async function runTopicLoop(deps: Deps, ctx: JobCtx, opts: TopicLoopOptio
       } catch (e) {
         if (!(e instanceof LlmOutputError)) throw e;
         reason = `writer_error: ${e.stopReason ?? 'unknown'}`;
+        // A refusal is about the topic; max_tokens, parse errors and the like are not.
+        writerInfraError = e.stopReason !== 'refusal';
         log.warn({ stage: 'script', attempt: key, stopReason: e.stopReason }, 'writer returned no usable script');
         return null;
       }
@@ -358,9 +362,17 @@ export async function runTopicLoop(deps: Deps, ctx: JobCtx, opts: TopicLoopOptio
       approved = d;
     }
 
-    await repo.topics.markRejected(topic.id, reason.slice(0, MAX_REASON));
-    rejected.push({ topicId: topic.id, reason });
-    log.warn({ stage: 'topic', topicId: topic.id, reason }, 'topic rejected');
+    if (writerInfraError && reason.startsWith('writer_error')) {
+      // CR-02: a budget or parse failure must not burn a finite seed; hand it back for a later run
+      // (still reported in this run's alert). `tried` keeps it out of the rest of this run.
+      await repo.topics.markNew(topic.id);
+      rejected.push({ topicId: topic.id, reason });
+      log.warn({ stage: 'topic', topicId: topic.id, reason }, 'writer failed; topic handed back for a later run');
+    } else {
+      await repo.topics.markRejected(topic.id, reason.slice(0, MAX_REASON));
+      rejected.push({ topicId: topic.id, reason });
+      log.warn({ stage: 'topic', topicId: topic.id, reason }, 'topic rejected');
+    }
   }
 
   return { status: 'exhausted', rejected, ...gate };

@@ -268,7 +268,7 @@ describe('runTopicLoop (D-09..D-12)', () => {
     expect((await t!.deps.repo.topics.get('sci-001'))?.status).toBe('rejected');
   });
 
-  it('a writer LlmOutputError rejects the topic with writer_error and moves on', async () => {
+  it('a writer max_tokens error hands the seed back (not rejected) and moves on (CR-02)', async () => {
     const llm = stubLlm([]);
     llm.writeScript.mockRejectedValueOnce(new LlmOutputError('max_tokens', 'writer'));
     const ctx = await setup(llm);
@@ -276,7 +276,21 @@ describe('runTopicLoop (D-09..D-12)', () => {
     expect(res.status).toBe('passed');
     if (res.status !== 'passed') return;
     expect(res.attempt).toBe('t2');
-    expect((await t!.deps.repo.topics.get('sci-001'))?.rejectReason).toBe('writer_error: max_tokens');
+    expect(res.topic.id).not.toBe('sci-001');
+    const row = await t!.deps.repo.topics.get('sci-001');
+    expect(row?.status).toBe('new');
+    expect(row?.rejectReason ?? null).toBeNull();
+  });
+
+  it('a writer refusal still rejects the topic with writer_error', async () => {
+    const llm = stubLlm([]);
+    llm.writeScript.mockRejectedValueOnce(new LlmOutputError('refusal', 'writer'));
+    const ctx = await setup(llm);
+    const res = await runTopicLoop(t!.deps, ctx, { topicOverride: null });
+    expect(res.status).toBe('passed');
+    if (res.status !== 'passed') return;
+    expect(res.attempt).toBe('t2');
+    expect((await t!.deps.repo.topics.get('sci-001'))?.rejectReason).toBe('writer_error: refusal');
   });
 
   it('a non-LLM error (network) propagates', async () => {

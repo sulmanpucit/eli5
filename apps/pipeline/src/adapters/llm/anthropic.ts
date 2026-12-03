@@ -39,6 +39,8 @@ interface CallSpec<T> {
   role: Role;
   model: string;
   effort: AnthropicLlmConfig['writerEffort'];
+  /** CR-02: the role's own output budget. */
+  maxTokens: number;
   prompt: LoadedPrompt;
   user: string;
   schema: z.ZodType<T>;
@@ -63,7 +65,7 @@ export function createAnthropicLlmClient(cfg: AnthropicLlmConfig, deps: Anthropi
     try {
       msg = await client.messages.parse({
         model: spec.model,
-        max_tokens: cfg.maxTokens,
+        max_tokens: spec.maxTokens,
         system: spec.prompt.text,
         messages: [{ role: 'user', content: spec.user }],
         output_config: { format: zodOutputFormat(spec.schema), effort: spec.effort },
@@ -93,6 +95,7 @@ export function createAnthropicLlmClient(cfg: AnthropicLlmConfig, deps: Anthropi
         role: 'writer',
         model: cfg.writerModel,
         effort: cfg.writerEffort,
+        maxTokens: cfg.writerMaxTokens,
         prompt: renderPrompt(deps.templates.script, scriptPromptVars(deps.jargon, input.targetWords)),
         user: buildWriterMessage(input),
         schema: ScriptSchema,
@@ -105,6 +108,7 @@ export function createAnthropicLlmClient(cfg: AnthropicLlmConfig, deps: Anthropi
         role: 'verifier',
         model: cfg.verifierModel,
         effort: cfg.verifierEffort,
+        maxTokens: cfg.verifierMaxTokens,
         prompt: renderPrompt(deps.templates.factcheck, factcheckPromptVars(deps.jargon)),
         user,
         schema: FactCheckSchema,
@@ -117,6 +121,7 @@ export function createAnthropicLlmClient(cfg: AnthropicLlmConfig, deps: Anthropi
         role: 'classifier',
         model: cfg.classifierModel,
         effort: cfg.classifierEffort,
+        maxTokens: cfg.classifierMaxTokens,
         prompt: renderPrompt(deps.templates.topicSafety, {}),
         user: [`Category: ${category}`, `Question: ${question}`].join('\n'),
         schema: TopicSafetySchema,
@@ -128,6 +133,7 @@ export function createAnthropicLlmClient(cfg: AnthropicLlmConfig, deps: Anthropi
         role: 'classifier',
         model: cfg.classifierModel,
         effort: cfg.classifierEffort,
+        maxTokens: cfg.classifierMaxTokens,
         prompt: renderPrompt(deps.templates.topicDedupe, {}),
         user: [`Question A: ${a}`, `Question B: ${b}`].join('\n'),
         schema: SameQuestionSchema,
