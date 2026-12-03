@@ -146,8 +146,12 @@ export async function runTopicLoop(deps: Deps, ctx: JobCtx, opts: TopicLoopOptio
         throw e;
       }
       // CR-02: the canonical id (an existing row with the same question wins over the seed id).
+      const sourceId = cand.id;
       cand = await repo.topics.ensure(cand);
-      tried.push(cand.id);
+      // WR-08: exclude both ids; the seed source filters by seed id, which differs from the canonical
+      // id when the question is already stored under a cli- id.
+      tried.push(sourceId);
+      if (cand.id !== sourceId) tried.push(cand.id);
       if (isOverride) {
         const st = (await repo.topics.get(cand.id))?.status;
         if (st && st !== 'new') log.warn({ stage: 'dedupe', topicId: cand.id, status: st }, '--topic question was already tried; continuing (D-21)');

@@ -530,6 +530,21 @@ describe('topic gate: rotation, dedupe, safety (CONT-01, CONT-02, D-10..D-14, D-
     expect(row).toMatchObject({ status: 'new', safety: null });
   });
 
+  it('a seed stored under a cli- id is not re-offered in the same run after a classifier error (WR-08)', async () => {
+    const llm = stubLlm([]);
+    // Classifier outage: every candidate fails closed, so the gate walks the rotation (4 categories)
+    // up to maxCandidatesPerRun (10) and comes back to science-nature.
+    llm.classifyTopic.mockRejectedValue(new LlmOutputError('refusal', 'classifier'));
+    const ctx = await setup(llm);
+    // The sci-001 question was stored earlier by a --topic run (canonical id cli-…, still new).
+    await t!.deps.repo.topics.upsertCliTopic({ id: 'cli-sky', question: 'Why is the sky blue?', category: 'cli', source: 'cli' });
+    const res = await runTopicLoop(t!.deps, ctx, { topicOverride: null });
+    expect(res.status).toBe('exhausted');
+    const asked = llm.classifyTopic.mock.calls.map((c) => (c[0] as { question: string }).question);
+    expect(asked.filter((q) => q === 'Why is the sky blue?')).toHaveLength(1);
+    expect(new Set(asked).size).toBe(asked.length);
+  });
+
   it('resume replays the candidate stages without new LLM calls', async () => {
     const llm = stubLlm([]);
     llm.classifyTopic.mockResolvedValueOnce({ output: { verdict: 'tragedy', reason: 'x' }, ...meta });
