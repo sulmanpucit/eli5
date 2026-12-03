@@ -181,6 +181,8 @@ export interface MixSettings {
   targetLufs: number;
   limiterDb: number;
   lufsTolerance: number;
+  /** WR-07: true-peak ceiling (dBTP) of the shipped file. */
+  truePeakDb: number;
 }
 
 export interface MixMusicInput {
@@ -200,12 +202,12 @@ export interface MixMusicResult extends LoudnessResult {
   /** Mastering passes used (1..MAX_MASTER_PASSES). */
   passes: number;
   masterGainDb: number;
-  /** WR-01: the shipped file is within targetLufs +/- lufsTolerance (false for silence). */
+  /** WR-01 / WR-07: the shipped file is within targetLufs +/- lufsTolerance and at or under truePeakDb (false for silence). */
   withinTarget: boolean;
 }
 
 /** WR-01: mastering passes cap (each pass re-limits, re-encodes and re-measures the final MP4). */
-export const MAX_MASTER_PASSES = 4;
+export const MAX_MASTER_PASSES = 5;
 /** First-step estimate of dB loudness gained per dB of gain through the limiter (secant after). */
 const INITIAL_LIMITER_SLOPE = 0.9;
 
@@ -225,6 +227,7 @@ function assertNum(name: string, n: number): void {
  *   WR-01: the muxed MP4 is measured and the master re-run with a secant-corrected gain until it is
  *     within lufsTolerance / 2 of targetLufs or MAX_MASTER_PASSES is reached; withinTarget reports
  *     whether the shipped file is inside targetLufs +/- lufsTolerance.
+ *   WR-07: a true peak above mix.truePeakDb lowers the limiter by the overshoot and re-masters.
  */
 export async function mixMusic({ video, narration, track, durationSec: D, mix, out }: MixMusicInput): Promise<MixMusicResult> {
   for (const [k, v] of Object.entries({ D, ...mix, startSec: track?.startSec ?? 0, gainDb: track?.gainDb ?? 0 })) assertNum(k, v);
@@ -255,7 +258,7 @@ export async function mixMusic({ video, narration, track, durationSec: D, mix, o
     await run('ffmpeg', [...args, '-map', '[a]', '-t', fmt(D), '-c:a', 'pcm_s16le', '-ar', '48000', '-ac', '2', premaster]);
 
     const pre = await measureLoudness(premaster);
-    const limit = fmt(Math.pow(10, mix.limiterDb / 20));
+    let limiterDb = mix.limiterDb;
     // Silence (or near-silence) is not gained up.
     let gain = Number.isFinite(pre.integratedLufs) && pre.integratedLufs > -60 ? mix.targetLufs - pre.integratedLufs : 0;
     let passes = 0;
@@ -266,6 +269,7 @@ export async function mixMusic({ video, narration, track, durationSec: D, mix, o
     // slope (secant) instead of assuming 1 dB in = 1 dB out.
     for (;;) {
       passes++;
+      const limit = fmt(Math.pow(10, limiterDb / 20));
       const filter = `volume=${fmt(gain)}dB,aresample=192000,alimiter=limit=${limit}:attack=5:release=50:level=0,aresample=48000`;
       await run('ffmpeg', [...q, '-i', premaster, '-af', filter, '-c:a', 'pcm_s16le', '-ar', '48000', '-ac', '2', master]);
       await run('ffmpeg', [
@@ -275,7 +279,17 @@ export async function mixMusic({ video, narration, track, durationSec: D, mix, o
       ]);
       final = await measureLoudness(tmpMp4);
       const miss = mix.targetLufs - final.integratedLufs;
-      if (passes >= MAX_MASTER_PASSES || !Number.isFinite(miss) || Math.abs(miss) <= mix.lufsTolerance / 2 || gain === 0) break;
+      // WR-07: the AAC encode can overshoot the limiter; a true peak above the ceiling lowers the
+      // limiter by the overshoot (plus a margin) and re-masters.
+      const peakOver = final.truePeakDb - mix.truePeakDb;
+      const loudOk = !Number.isFinite(miss) || Math.abs(miss) <= mix.lufsTolerance / 2 || gain === 0;
+      if (passes >= MAX_MASTER_PASSES || (loudOk && !(peakOver > 0))) break;
+      if (peakOver > 0) {
+        limiterDb -= peakOver + 0.2;
+        // Lowering the ceiling changes the gain/loudness curve; restart the secant from here.
+        prev = null;
+        continue;
+      }
       let slope = INITIAL_LIMITER_SLOPE;
       if (prev && prev.gain !== gain) slope = (final.integratedLufs - prev.lufs) / (gain - prev.gain);
       slope = Math.min(1, Math.max(0.3, Number.isFinite(slope) ? slope : INITIAL_LIMITER_SLOPE));
@@ -284,7 +298,8 @@ export async function mixMusic({ video, narration, track, durationSec: D, mix, o
     }
 
     await rename(tmpMp4, out);
-    const withinTarget = Number.isFinite(final.integratedLufs) && Math.abs(mix.targetLufs - final.integratedLufs) <= mix.lufsTolerance;
+    const withinTarget =
+      Number.isFinite(final.integratedLufs) && Math.abs(mix.targetLufs - final.integratedLufs) <= mix.lufsTolerance && final.truePeakDb <= mix.truePeakDb;
     return { ...final, passes, masterGainDb: Math.round(gain * 10) / 10, withinTarget };
   } finally {
     await Promise.all([premaster, master, tmpMp4].map((f) => rm(f, { force: true })));

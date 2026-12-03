@@ -108,8 +108,8 @@ export async function mixVideo(deps: Pick<Deps, 'config' | 'notifier' | 'repo'>,
   }
   if (res === null) res = await mixWith(null);
   if (!res.withinTarget && narrationPath) {
-    // WR-01: never ship an out-of-band master silently.
-    const message = `master loudness ${res.integratedLufs.toFixed(1)} LUFS is outside ${mixCfg.targetLufs} +/- ${mixCfg.lufsTolerance} after ${res.passes} passes`;
+    // WR-01 / WR-07: never ship an out-of-band master (loudness or true peak) silently.
+    const message = `master ${res.integratedLufs.toFixed(1)} LUFS / ${res.truePeakDb.toFixed(1)} dBTP misses ${mixCfg.targetLufs} +/- ${mixCfg.lufsTolerance} LUFS, <= ${mixCfg.truePeakDb} dBTP after ${res.passes} passes`;
     logger.warn({ stage: 'mix', integratedLufs: res.integratedLufs, truePeakDb: res.truePeakDb, passes: res.passes }, message);
     await deps.notifier.alert({ level: 'warn', stage: 'mix', jobId, message });
   }

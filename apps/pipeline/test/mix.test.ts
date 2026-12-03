@@ -74,7 +74,7 @@ describe('mixMusic (AUD-04, D-16, D-19)', () => {
     expect(v.codec).toBe('h264');
     const m = await measureLoudness(out);
     expect(Math.abs(m.integratedLufs - mix.targetLufs)).toBeLessThanOrEqual(mix.lufsTolerance);
-    expect(m.truePeakDb).toBeLessThanOrEqual(-1.0);
+    expect(m.truePeakDb).toBeLessThanOrEqual(mix.truePeakDb);
     expect(result.integratedLufs).toBeCloseTo(m.integratedLufs, 1);
     expect(result.truePeakDb).toBeCloseTo(m.truePeakDb, 1);
   }
@@ -96,11 +96,25 @@ describe('mixMusic (AUD-04, D-16, D-19)', () => {
         out,
       });
       await expectMaster(out, res);
-      expect(res.passes).toBeLessThanOrEqual(4);
+      expect(res.passes).toBeLessThanOrEqual(5);
       expect(res.withinTarget).toBe(true);
       for (const f of ['video.mp4.premaster.wav', 'video.mp4.master.wav', 'video.mp4.tmp.mp4']) expect(existsSync(path.join(tmp, f))).toBe(false);
     },
     120_000,
+  );
+
+  it(
+    'a limiter set above the true-peak ceiling is lowered until the shipped file is under it (WR-07)',
+    async () => {
+      const hot = { ...mix, limiterDb: -0.1, truePeakDb: -1.5 };
+      const out = path.join(tmp, 'peak.mp4');
+      const res = await mixMusic({ video, narration, track: null, durationSec: (await probe(video)).durationSec!, mix: hot, out });
+      const m = await measureLoudness(out);
+      expect(m.truePeakDb).toBeLessThanOrEqual(-1.5);
+      expect(Math.abs(m.integratedLufs - hot.targetLufs)).toBeLessThanOrEqual(hot.lufsTolerance);
+      expect(res.withinTarget).toBe(true);
+    },
+    180_000,
   );
 
   it(

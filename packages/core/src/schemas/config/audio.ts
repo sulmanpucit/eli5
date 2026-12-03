@@ -13,8 +13,9 @@ export const AudioSpeedConfigSchema = z.object({
 
 /**
  * D-16 / D-19: post-render music mix. The bed sits musicUnderVoiceDb below the voice (sidechain-ducked,
- * faded in/out), then the whole mix is mastered to targetLufs with a gentle limiter at limiterDb so the
- * true peak stays near truePeakDb.
+ * faded in/out), then the whole mix is mastered to targetLufs with a gentle limiter at limiterDb.
+ * truePeakDb is the ceiling for the shipped (AAC) file: a higher measured true peak lowers the limiter
+ * and re-masters (WR-07).
  */
 export const AudioMixConfigSchema = z.object({
   musicUnderVoiceDb: z.number().min(0).max(40).default(17),
