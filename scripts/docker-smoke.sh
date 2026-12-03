@@ -152,7 +152,8 @@ if [ "$REAL" = 1 ]; then
     echo "docker-smoke: startup log line with effective providers not found" >&2
     exit 1
   fi
-  FAKES=$(printf '%s' "$STARTUP" | json '["llm","tts","publisher.youtube"].filter((k) => j.providers?.[k] === "fake").join(",")')
+  # WR-09: a fake music bed (test tones) or fake topic source must never pass a real run either.
+  FAKES=$(printf '%s' "$STARTUP" | json '["topics","llm","tts","music","publisher.youtube"].filter((k) => j.providers?.[k] === "fake").join(",")')
   if [ -n "$FAKES" ]; then
     echo "docker-smoke: real mode is using fake provider(s): $FAKES" >&2
     exit 1
@@ -161,7 +162,10 @@ fi
 
 # 5. Extract + probe -----------------------------------------------------------------------------
 start_helper "-v $RUNS_VOL:/app/runs"
-PROBE=$(docker exec "$HELPER" ffprobe -v error -show_entries stream=codec_type,codec_name,width,height:format=duration -of json "$VIDEO_PATH")
+PROBE=$(docker exec "$HELPER" ffprobe -v error -show_entries stream=codec_type,codec_name,width,height,channels:format=duration -of json "$VIDEO_PATH")
+# WR-09: EBU R128 integrated loudness and true peak of the published file (last Summary block wins).
+LOUDNESS=$(docker exec "$HELPER" ffmpeg -hide_banner -nostats -i "$VIDEO_PATH" -map 0:a:0 -filter:a ebur128=peak=true -f null - 2>&1 \
+  | awk '/Summary:/ { s = 1 } s && $1 == "I:" { i = $2 } s && $1 == "Peak:" { p = $2 } END { print i, p }')
 # Phase 2: the render stage writes video.voice.mp4 and the mix stage writes the published video.mp4.
 JOB_DIR=$(dirname "$VIDEO_PATH")
 for f in video.voice.mp4 video.mp4; do
@@ -183,7 +187,10 @@ CHECK=$(printf '%s' "$PROBE" | json '(() => {
     if (v.codec_name !== "h264") errs.push(`video codec ${v.codec_name}`);
   }
   if (!a) errs.push("no audio stream");
-  else if (a.codec_name !== "aac") errs.push(`audio codec ${a.codec_name}`);
+  else {
+    if (a.codec_name !== "aac") errs.push(`audio codec ${a.codec_name}`);
+    if (a.channels !== 2) errs.push(`audio channels ${a.channels} (expected stereo)`);
+  }
   const d = Number(j.format?.duration);
   if (!(d >= 62 && d <= 88)) errs.push(`duration ${d}s outside 62-88 s`);
   return errs.join("; ");
@@ -192,13 +199,20 @@ if [ -n "$CHECK" ]; then
   echo "docker-smoke: MP4 check failed: $CHECK" >&2
   exit 1
 fi
+read -r LUFS_I TRUE_PEAK <<EOF_LOUD
+$LOUDNESS
+EOF_LOUD
+if ! awk -v i="$LUFS_I" -v p="$TRUE_PEAK" 'BEGIN { if (i == "" || p == "") exit 1; d = i + 14; if (d < 0) d = -d; exit !(d <= 0.5 && p <= -1.0) }'; then
+  echo "docker-smoke: loudness check failed: integrated ${LUFS_I:-?} LUFS (want -14 +/- 0.5), true peak ${TRUE_PEAK:-?} dBTP (want <= -1.0)" >&2
+  exit 1
+fi
 DURATION_S=$(printf '%s' "$PROBE" | json 'Number(j.format.duration).toFixed(2)')
 
 SIZE_MB=$(( IMAGE_SIZE / 1024 / 1024 ))
 if [ "$REAL" = 1 ]; then
   REMOTE=$(printf '%s' "$SUMMARY" | json '(j.uploads ?? []).map((u) => `${u.platform}:${u.remoteId}`).join(",") || "none (dry run)"')
-  echo "DOCKER REAL OK outcome=$OUTCOME remoteId=$REMOTE duration=${DURATION_S}s bundleMs=$BUNDLE_MS renderMs=$RENDER_MS"
+  echo "DOCKER REAL OK outcome=$OUTCOME remoteId=$REMOTE duration=${DURATION_S}s loudness=${LUFS_I}LUFS truePeak=${TRUE_PEAK}dBTP bundleMs=$BUNDLE_MS renderMs=$RENDER_MS"
 else
-  echo "DOCKER SMOKE OK outcome=$OUTCOME video=$OUT_DIR/$JOB_ID.mp4 1080x1920 h264+aac duration=${DURATION_S}s"
+  echo "DOCKER SMOKE OK outcome=$OUTCOME video=$OUT_DIR/$JOB_ID.mp4 1080x1920 h264+aac(stereo) duration=${DURATION_S}s loudness=${LUFS_I}LUFS truePeak=${TRUE_PEAK}dBTP"
 fi
 echo "bundleMs=$BUNDLE_MS renderMs=$RENDER_MS buildS=$BUILD_S imageMB=$SIZE_MB"
