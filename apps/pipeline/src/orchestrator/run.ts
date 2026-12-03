@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { access, mkdir } from 'node:fs/promises';
 import path from 'node:path';
-import { RenderPropsSchema, TopicsExhaustedError, type RunSummary } from '@eli5/core';
+import { RenderPropsSchema, TopicsExhaustedError, type MusicTrack, type RunSummary } from '@eli5/core';
 import { z } from 'zod';
 import type { Deps } from '../container.js';
 import type { JobRow } from '../db/schema.js';
@@ -201,7 +201,16 @@ export async function runPipeline(deps: Deps, opts: RunOptions = {}): Promise<Ru
   crashCheck('render');
 
   // AUD-04 / D-16 / D-19: music bed ducked under the voice, mastered to -14 LUFS; upload uses the mix.
-  const track = await chooseTrack(deps, jobId, rendered.videoPath);
+  // CR-01: music never blocks publishing. A missing/invalid manifest or a probe failure would otherwise
+  // fail every resume of this job the same way (the pick is seeded by the job id).
+  let track: MusicTrack | null = null;
+  try {
+    track = await chooseTrack(deps, jobId, rendered.videoPath);
+  } catch (e) {
+    const error = (e as Error).message;
+    log.warn({ stage: 'mix', error }, 'music pick failed; mixing voice-only');
+    await notifier.alert({ level: 'warn', stage: 'mix', jobId, message: `music pick failed (${error.slice(0, 300)}); mixing voice-only` });
+  }
   const mixed = await runStage(
     ctx,
     'mix',

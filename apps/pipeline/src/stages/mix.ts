@@ -67,37 +67,46 @@ const finite = (n: number): number | null => (Number.isFinite(n) ? Math.round(n 
 /**
  * AUD-04 / D-16 / D-19: duck the bed about 17 dB under the voice, fade it, master to -14 LUFS with a
  * gentle limiter and write video.mp4 (video stream copied). With no usable track the voice is still
- * mastered and a warn alert is sent: music never blocks publishing (T-02-22).
+ * mastered and a warn alert is sent: music never blocks publishing (T-02-22). CR-01: a track that fails
+ * to measure or mix falls back to a voice-only master (warn alert) instead of failing the job.
  */
 export async function mixVideo(deps: Pick<Deps, 'config' | 'notifier' | 'repo'>, input: MixVideoInput): Promise<MixArtifact> {
-  const { jobDir, jobId, voiceVideoPath, narrationPath, track, logger } = input;
+  const { jobDir, jobId, voiceVideoPath, narrationPath, logger } = input;
   const mixCfg = deps.config.audio.mix;
   const t0 = performance.now();
   const durationSec = (await probe(voiceVideoPath)).durationSec;
   if (durationSec === null) throw new Error('could not probe the rendered video duration');
 
   let voiceLufs: number | null = null;
-  let gainDb: number | null = null;
   if (narrationPath) voiceLufs = finite((await measureLoudness(narrationPath)).integratedLufs);
+
+  const out = path.join(jobDir, MIXED_VIDEO_FILE);
+  if (path.resolve(voiceVideoPath) === path.resolve(out)) throw new Error('the voice-only render must not be the mix output');
+  const mixWith = (bed: { file: string; startSec: number; gainDb: number } | null) =>
+    mixMusic({ video: voiceVideoPath, narration: narrationPath, track: bed, durationSec, mix: mixCfg, out });
+
+  let track = input.track;
+  let gainDb: number | null = null;
+  let res: Awaited<ReturnType<typeof mixMusic>> | null = null;
   if (track) {
-    const musicLufs = track.loudnessLufs ?? finite((await measureLoudness(track.filePath)).integratedLufs);
-    // A silent narration has no level to sit under; use the target level instead.
-    gainDb = musicGainDb(voiceLufs ?? mixCfg.targetLufs, musicLufs ?? mixCfg.targetLufs, mixCfg.musicUnderVoiceDb);
+    try {
+      const musicLufs = track.loudnessLufs ?? finite((await measureLoudness(track.filePath)).integratedLufs);
+      // A silent narration has no level to sit under; use the target level instead.
+      gainDb = musicGainDb(voiceLufs ?? mixCfg.targetLufs, musicLufs ?? mixCfg.targetLufs, mixCfg.musicUnderVoiceDb);
+      res = await mixWith({ file: track.filePath, startSec: track.startSec, gainDb });
+    } catch (e) {
+      // CR-01: a broken track (unreadable, corrupt) must not fail the job; retry once voice-only.
+      const message = `music bed ${track.id} failed (${(e as Error).message.slice(0, 300)}); published voice-only`;
+      logger.warn({ stage: 'mix', trackId: track.id, error: (e as Error).message }, 'music mix failed; retrying voice-only');
+      await deps.notifier.alert({ level: 'warn', stage: 'mix', jobId, message });
+      track = null;
+      gainDb = null;
+    }
   } else {
     logger.warn({ stage: 'mix' }, 'no music track fits; publishing voice-only');
     await deps.notifier.alert({ level: 'warn', stage: 'mix', jobId, message: 'no music track fits; published voice-only' });
   }
-
-  const out = path.join(jobDir, MIXED_VIDEO_FILE);
-  if (path.resolve(voiceVideoPath) === path.resolve(out)) throw new Error('the voice-only render must not be the mix output');
-  const res = await mixMusic({
-    video: voiceVideoPath,
-    narration: narrationPath,
-    track: track && gainDb !== null ? { file: track.filePath, startSec: track.startSec, gainDb } : null,
-    durationSec,
-    mix: mixCfg,
-    out,
-  });
+  if (res === null) res = await mixWith(null);
   await deps.repo.variations.setMusicTrack(jobId, track?.id ?? null);
   const mixMs = Math.round(performance.now() - t0);
   logger.info(

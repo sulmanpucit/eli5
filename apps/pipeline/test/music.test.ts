@@ -43,7 +43,22 @@ describe('library music source (AUD-04, D-15, D-16)', () => {
     if (tmp) await rm(tmp, { recursive: true, force: true });
   });
 
-  const write = (m: unknown) => writeFile(manifestFile, JSON.stringify(m));
+  // Every valid entry gets a stand-in file (CR-01: picks skip entries whose file is missing).
+  const write = async (m: Array<{ file: string }>, opts: { skipFiles?: string[] } = {}) => {
+    await rm(musicDir, { recursive: true, force: true });
+    await mkdir(musicDir, { recursive: true });
+    for (const e of m) {
+      if (opts.skipFiles?.includes(e.file)) continue;
+      let abs: string;
+      try {
+        abs = resolveTrackFile(musicDir, e.file);
+      } catch {
+        continue;
+      }
+      await writeFile(abs, 'x');
+    }
+    await writeFile(manifestFile, JSON.stringify(m));
+  };
   const pickWith = (over: Partial<{ minDurationSec: number; excludeTrackId: string | null; seed: string }> = {}) =>
     createLibraryMusicSource({ manifestFile, musicDir }).pick({
       minDurationSec: 75,
@@ -78,6 +93,13 @@ describe('library music source (AUD-04, D-15, D-16)', () => {
     ]);
     expect((await pickWith())!.id).toBe('yt-al-004');
     expect(await pickWith({ minDurationSec: 80 })).toBeNull();
+  });
+
+  it('never picks an entry whose file is missing (CR-01)', async () => {
+    await write([entry('yt-al-001'), entry('yt-al-002'), entry('yt-al-003')], { skipFiles: ['music/yt-al-001.mp3', 'music/yt-al-003.mp3'] });
+    for (const seed of ['a', 'b', 'c', 'd', 'e', 'f']) expect((await pickWith({ seed }))!.id).toBe('yt-al-002');
+    await write([entry('yt-al-001')], { skipFiles: ['music/yt-al-001.mp3'] });
+    expect(await pickWith()).toBeNull();
   });
 
   it('skips tracks not allowed on youtube (T-02-21)', async () => {

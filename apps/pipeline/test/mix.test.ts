@@ -175,6 +175,29 @@ describe('mix stage (mixVideo, chooseTrack, mixInputSha)', () => {
     120_000,
   );
 
+  it(
+    'a broken track falls back to a voice-only master with a warn alert instead of failing (CR-01)',
+    async () => {
+      const alert = vi.spyOn(t.deps.notifier, 'alert');
+      const good = (await chooseTrack(t.deps, jobId, path.join(jobDir, 'video.voice.mp4')))!;
+      const broken = { ...good, id: 'yt-al-broken', loudnessLufs: null, filePath: path.join(jobDir, 'does-not-exist.mp3') };
+      const m = await mixVideo(t.deps, {
+        jobDir,
+        jobId,
+        voiceVideoPath: path.join(jobDir, 'video.voice.mp4'),
+        narrationPath: path.join(jobDir, 'public', 'narration.wav'),
+        track: broken,
+        logger: silent,
+      });
+      expect(m).toMatchObject({ trackId: null, gainDb: null, attributionRequired: false, creditLine: null });
+      expect(Math.abs(m.integratedLufs + 14)).toBeLessThanOrEqual(0.5);
+      expect(existsSync(m.videoPath)).toBe(true);
+      expect(alert).toHaveBeenCalledWith(expect.objectContaining({ level: 'warn', stage: 'mix', message: expect.stringContaining('yt-al-broken') }));
+      expect((await t.deps.repo.variations.get(jobId))!.musicTrackId).toBeNull();
+    },
+    120_000,
+  );
+
   it('mixInputSha changes with the track or the mix settings only', async () => {
     const track = (await chooseTrack(t.deps, jobId, path.join(jobDir, 'video.voice.mp4')))!;
     const base = { videoSha: 'abc', mix, musicProvider: 'fake', track };

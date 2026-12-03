@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { access, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { MusicManifestSchema, type MusicManifest, type MusicPickInput, type MusicSource, type MusicTrack } from '@eli5/core';
 
@@ -43,6 +43,8 @@ export function seededIndex(seed: string, n: number): number {
  * AUD-04 / D-15 / D-16: pick a YouTube Audio Library track that covers the video (durationSec >=
  * minDurationSec + startSec + 1), is allowed on the platform (T-02-21) and is not the previous job's
  * track. The pick is seeded (job id) so a resumed job gets the same track. null when nothing fits.
+ * CR-01: entries whose file is missing or unreadable (kept in the manifest by `music scan`) are never
+ * offered, so a deleted track cannot make every resumed run fail the same way.
  */
 export function createLibraryMusicSource({ manifestFile, musicDir }: LibraryMusicSourceInput): MusicSource {
   return {
@@ -53,9 +55,13 @@ export function createLibraryMusicSource({ manifestFile, musicDir }: LibraryMusi
         .filter((t) => t.allowedPlatforms.includes(input.platform))
         .filter((t) => t.durationSec !== null && t.durationSec >= input.minDurationSec + t.startSec + 1)
         .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-      if (candidates.length === 0) return null;
-      const track = candidates[seededIndex(input.seed, candidates.length)]!;
-      return { ...track, filePath: resolveTrackFile(musicDir, track.file) };
+      const usable: MusicTrack[] = [];
+      for (const t of candidates) {
+        const filePath = resolveTrackFile(musicDir, t.file);
+        if (await access(filePath).then(() => true, () => false)) usable.push({ ...t, filePath });
+      }
+      if (usable.length === 0) return null;
+      return usable[seededIndex(input.seed, usable.length)]!;
     },
   };
 }
