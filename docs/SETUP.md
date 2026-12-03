@@ -131,8 +131,27 @@ cp config/real.example.yaml config/local.yaml
 ```
 
 Edit `config/local.yaml` and set `channel.name` to the name from step 0. This overlay switches every
-adapter to its real provider: Anthropic for the writer and verifier, Edge TTS for the voice, and
-YouTube for publishing with privacy `private`. `config/local.yaml` is gitignored.
+adapter to its real provider: Anthropic for the writer and verifier, Chris through fal.ai for the
+voice, the YouTube Audio Library music bed, and YouTube for publishing with privacy `private`.
+`config/local.yaml` is gitignored.
+
+### Phase 2 real mode
+
+If your `config/local.yaml` predates Phase 2, check it has `tts.provider: fal` with `voice: Chris`
+(not `edge`) and `music.provider: library`; compare with `config/real.example.yaml`.
+
+- **FAL_KEY** in `.env` (step 3). Each video costs about $0.09 of fal credit plus a few cents of
+  Anthropic (more if a script needs a revision).
+- **ffmpeg and ffprobe** on the host (`brew install ffmpeg`), with the `atempo`, `sidechaincompress`
+  and `alimiter` filters (any normal build has them). The narration is sped up (`audio.speed.factor`,
+  1.06) and the music is ducked and mastered to -14 LUFS after rendering. The Docker image already has
+  ffmpeg; `scripts/docker-smoke.sh` checks the three filters.
+- **Music folder:** your YouTube Audio Library downloads live in `music/` and are listed in
+  `music/manifest.json`. After adding or removing tracks, run `pnpm eli5 music scan` (offline) to
+  measure them and update the manifest. These tracks are licensed for YouTube only.
+- **Voice speed samples:** `pnpm eli5 voice-sample --input <narration.mp3>` writes labelled sped-up
+  versions (offline, no paid call) if you want to re-tune `audio.speed.factor`.
+- Run `pnpm eli5 db migrate` once after pulling Phase 2 (it applies the new schema to Turso).
 
 First a private upload (the default):
 
@@ -250,7 +269,8 @@ Alternative without a config file: put the provider switches in the env file ins
 
 ```bash
 ELI5_LLM_PROVIDER=anthropic
-ELI5_TTS_PROVIDER=edge
+ELI5_TTS_PROVIDER=fal
+ELI5_MUSIC_PROVIDER=library
 ELI5_YOUTUBE_PROVIDER=youtube
 ELI5_TOPICS_PROVIDER=seed-file
 ```
@@ -327,7 +347,8 @@ Phase 1. Never commit `.env`.
 | `MissingRefreshTokenError` | Google did not return a refresh token because an earlier grant exists. Remove the app at myaccount.google.com/permissions, then re-run the helper. |
 | `ConfigError: ... is not set` | The named variable is missing from `.env` (or from `--env-file`/Actions secrets). |
 | `ConfigError: ELI5_CONFIG_FILE points at a file that does not exist` | Fix the path, or unset the variable to fall back to `config/local.yaml`. |
-| Edge TTS fails (`TtsError`) | The unofficial endpoint changed or is blocked. Set `tts.provider: fake` (or `ELI5_TTS_PROVIDER=fake`) to keep runs going until it is fixed. |
+| fal.ai voice fails (`TtsError`) | Check `FAL_KEY` and the fal credit balance. By design (D-03) the slot is skipped with an alert and no other voice is used for a published video. |
+| Edge TTS fails (dev voice only) | The unofficial endpoint changed or is blocked ("Stream closed before the synthesis completed" seen 2026-12). It is not used in real mode; use `ELI5_TTS_PROVIDER=fake` for local experiments. |
 | Exit code 2 | Every topic tried in this run failed fact-check. The rejected topics are stored and skipped next time; the next run picks new ones. |
 | Docker "mounts denied" | Use the named volumes in `scripts/docker-smoke.sh`, or add the path to Docker Desktop File Sharing (step 9). |
 | Docker real run says a fake provider is active | `config/local.yaml` is missing or still fake, or the env file sets an `ELI5_*_PROVIDER=fake` override. |

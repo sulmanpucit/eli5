@@ -80,6 +80,19 @@ docker build "${BUILD_ARGS[@]}" . >&2
 BUILD_S=$(( $(date +%s) - BUILD_START ))
 IMAGE_SIZE=$(docker image inspect "$IMAGE" --format '{{.Size}}')
 
+# 1b. Phase 2 audio filters: the speed stage (atempo) and the music mix (sidechaincompress, alimiter)
+# need these in the image's ffmpeg.
+FILTERS=$(docker run --rm --entrypoint ffmpeg "$IMAGE" -hide_banner -filters 2>/dev/null)
+MISSING_FILTERS=""
+for f in atempo sidechaincompress alimiter; do
+  if ! printf '%s\n' "$FILTERS" | grep -Eq "^ [^ ]+ +$f "; then MISSING_FILTERS="$MISSING_FILTERS $f"; fi
+done
+if [ -n "$MISSING_FILTERS" ]; then
+  echo "docker-smoke: ffmpeg in $IMAGE lacks filter(s):$MISSING_FILTERS" >&2
+  exit 1
+fi
+echo "docker-smoke: ffmpeg filters present: atempo sidechaincompress alimiter" >&2
+
 if [ "$FRESH" = 1 ]; then
   docker volume rm -f "$RUNS_VOL" "$DATA_VOL" >/dev/null
 fi
@@ -148,7 +161,15 @@ fi
 
 # 5. Extract + probe -----------------------------------------------------------------------------
 start_helper "-v $RUNS_VOL:/app/runs"
-PROBE=$(docker exec "$HELPER" ffprobe -v error -show_entries stream=codec_type,codec_name,width,height -of json "$VIDEO_PATH")
+PROBE=$(docker exec "$HELPER" ffprobe -v error -show_entries stream=codec_type,codec_name,width,height:format=duration -of json "$VIDEO_PATH")
+# Phase 2: the render stage writes video.voice.mp4 and the mix stage writes the published video.mp4.
+JOB_DIR=$(dirname "$VIDEO_PATH")
+for f in video.voice.mp4 video.mp4; do
+  if ! docker exec "$HELPER" test -s "$JOB_DIR/$f"; then
+    echo "docker-smoke: $JOB_DIR/$f is missing or empty" >&2
+    exit 1
+  fi
+done
 docker cp "$HELPER:$VIDEO_PATH" "$OUT_DIR/$JOB_ID.mp4" >/dev/null
 stop_helper
 
@@ -163,18 +184,21 @@ CHECK=$(printf '%s' "$PROBE" | json '(() => {
   }
   if (!a) errs.push("no audio stream");
   else if (a.codec_name !== "aac") errs.push(`audio codec ${a.codec_name}`);
+  const d = Number(j.format?.duration);
+  if (!(d >= 62 && d <= 88)) errs.push(`duration ${d}s outside 62-88 s`);
   return errs.join("; ");
 })()')
 if [ -n "$CHECK" ]; then
   echo "docker-smoke: MP4 check failed: $CHECK" >&2
   exit 1
 fi
+DURATION_S=$(printf '%s' "$PROBE" | json 'Number(j.format.duration).toFixed(2)')
 
 SIZE_MB=$(( IMAGE_SIZE / 1024 / 1024 ))
 if [ "$REAL" = 1 ]; then
   REMOTE=$(printf '%s' "$SUMMARY" | json '(j.uploads ?? []).map((u) => `${u.platform}:${u.remoteId}`).join(",") || "none (dry run)"')
-  echo "DOCKER REAL OK outcome=$OUTCOME remoteId=$REMOTE bundleMs=$BUNDLE_MS renderMs=$RENDER_MS"
+  echo "DOCKER REAL OK outcome=$OUTCOME remoteId=$REMOTE duration=${DURATION_S}s bundleMs=$BUNDLE_MS renderMs=$RENDER_MS"
 else
-  echo "DOCKER SMOKE OK outcome=$OUTCOME video=$OUT_DIR/$JOB_ID.mp4 1080x1920 h264+aac"
+  echo "DOCKER SMOKE OK outcome=$OUTCOME video=$OUT_DIR/$JOB_ID.mp4 1080x1920 h264+aac duration=${DURATION_S}s"
 fi
 echo "bundleMs=$BUNDLE_MS renderMs=$RENDER_MS buildS=$BUILD_S imageMB=$SIZE_MB"
