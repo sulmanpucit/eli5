@@ -30,6 +30,8 @@ const AUDIO_FILE = 'narration.raw.mp3';
 const MAX_TEXT_CHARS = 5000;
 const MAX_MESSAGE = 500;
 const MAX_RETRY_AFTER_MS = 60_000;
+/** WR-04: a 422 body that identifies a content/moderation refusal (vs. a request validation error). */
+const CONTENT_POLICY_422 = /content[_ ]?policy|moderation|content[_ ]?violation|unsafe[_ ]?content|flagged/i;
 
 export interface FalTtsDeps {
   apiKey: string;
@@ -92,7 +94,14 @@ export function createFalTtsProvider(cfg: FalTtsConfig, deps: FalTtsDeps): TtsPr
       detail = '';
     }
     if (res.status === 401 || res.status === 403) return new AbortError(err('fal auth failed: check FAL_KEY', 'auth'));
-    if (res.status === 422) return new AbortError(err(`fal rejected the text (${what} 422): ${detail}`, 'content_policy'));
+    if (res.status === 422) {
+      // WR-04: fal (FastAPI) also uses 422 for request validation (unknown voice, bad output_format,
+      // a model schema change). Only a body naming a content/moderation error is the script's fault;
+      // anything else is 'unknown' (D-03: slot skipped, topic handed back, never rejected).
+      const kind: TtsErrorKind = CONTENT_POLICY_422.test(detail) ? 'content_policy' : 'unknown';
+      const label = kind === 'content_policy' ? 'fal rejected the text' : 'fal rejected the request';
+      return new AbortError(err(`${label} (${what} 422): ${detail}`, kind));
+    }
     if (res.status === 429 || res.status >= 500) {
       const retryAfter = Number(res.headers.get('retry-after'));
       if (Number.isFinite(retryAfter) && retryAfter > 0) await sleep(Math.min(retryAfter * 1000, MAX_RETRY_AFTER_MS));
