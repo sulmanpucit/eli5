@@ -23,14 +23,17 @@ const OUTLINE =
 
 /**
  * D-22 / VID-01: sentence pages (toCaptionPages sentence mode: sentence ends, clauses, 5 words, 1.4 s) with the active word highlighted.
- * Driven only by Caption[] word timings and the current frame (deterministic).
+ * Driven only by Caption[] word timings and the current frame (deterministic). Nothing is drawn before
+ * hiddenUntilMs (WR-03: the title card carries the hook until then).
  */
-export const CaptionPage: React.FC<{ captions: Caption[]; theme: Theme }> = ({ captions, theme }) => {
+export const CaptionPage: React.FC<{ captions: Caption[]; theme: Theme; hiddenUntilMs?: number }> = ({ captions, theme, hiddenUntilMs = 0 }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const ms = (frame / fps) * 1000;
 
   const pages = useMemo(() => toCaptionPages(captions, { mode: 'sentence' }), [captions]);
+  // WR-03: the title card is showing the same hook words; do not draw them twice.
+  if (ms < hiddenUntilMs) return null;
   const page = activePage(pages, ms);
   if (!page) return null;
 

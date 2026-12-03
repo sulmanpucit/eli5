@@ -130,3 +130,16 @@ function sentencePages(captions: readonly Caption[], opts: CaptionPagingOptions)
 function toPage(tokens: CaptionToken[]): CaptionPage {
   return { startMs: tokens[0]!.fromMs, endMs: tokens[tokens.length - 1]!.toMs, tokens };
 }
+
+/**
+ * WR-03: while the title card shows the hook (the first beat's narration), the caption pages for the
+ * same words are hidden so the hook is never drawn twice. The window ends when the card ends or when
+ * the hook's words have been spoken, whichever comes first, so no later word is left uncaptioned
+ * (a page still active at that moment is shown from then on).
+ */
+export function captionsHiddenUntilMs(hook: string, captions: readonly Caption[], titleCardMs: number): number {
+  const words = hook.trim().split(/\s+/).filter(Boolean).length;
+  if (words === 0 || captions.length === 0) return 0;
+  const lastHookWord = captions[Math.min(words, captions.length) - 1]!;
+  return Math.max(0, Math.min(titleCardMs, lastHookWord.endMs));
+}

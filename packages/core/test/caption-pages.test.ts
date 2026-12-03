@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { toCaptionPages, type Caption } from '../src/index.js';
+import { captionsHiddenUntilMs, toCaptionPages, type Caption } from '../src/index.js';
 
 function makeCaptions(n: number, msPerWord: number): Caption[] {
   return Array.from({ length: n }, (_, i) => {
@@ -109,5 +109,23 @@ describe('toCaptionPages sentence mode (D-22)', () => {
 
   it('leaves the default (window) mode unchanged', () => {
     expect(toCaptionPages(captions)).toEqual(toCaptionPages(captions, { mode: 'window' }));
+  });
+});
+
+describe('captionsHiddenUntilMs (WR-03)', () => {
+  it('hides captions until the title card ends when the hook is still being spoken', () => {
+    // 10 hook words at 340 ms each: the hook runs to ~3.4 s, past the 2 s card.
+    expect(captionsHiddenUntilMs('Why is the sky blue? Not green. Not pink. Blue.', makeCaptions(40, 340), 2000)).toBe(2000);
+  });
+
+  it('stops hiding when the hook words end before the card, so later words are captioned', () => {
+    const caps = makeCaptions(20, 300);
+    // 3 hook words end at 2*300 + 270 = 870 ms.
+    expect(captionsHiddenUntilMs('Why cats purr?', caps, 2000)).toBe(caps[2]!.endMs);
+  });
+
+  it('is 0 for an empty hook or no captions', () => {
+    expect(captionsHiddenUntilMs('  ', makeCaptions(5, 300), 2000)).toBe(0);
+    expect(captionsHiddenUntilMs('Why?', [], 2000)).toBe(0);
   });
 });
