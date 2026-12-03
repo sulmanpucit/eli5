@@ -17,6 +17,8 @@ export interface ProbeResult {
   audioCodec: string | null;
   durationSec: number | null;
   sampleRate: number | null;
+  /** Audio channel count of the first audio stream (WR-02). */
+  channels: number | null;
 }
 
 interface FfprobeStream {
@@ -25,6 +27,7 @@ interface FfprobeStream {
   width?: number;
   height?: number;
   sample_rate?: string;
+  channels?: number;
 }
 
 interface FfprobeJson {
@@ -66,6 +69,7 @@ export async function probe(file: string): Promise<ProbeResult> {
     audioCodec: audio?.codec_name ?? null,
     durationSec: duration !== null && Number.isFinite(duration) ? duration : null,
     sampleRate: rate !== null && Number.isFinite(rate) ? rate : null,
+    channels: audio?.channels ?? null,
   };
 }
 
@@ -211,7 +215,7 @@ function assertNum(name: string, n: number): void {
  *     in/out and sidechain-ducked under the voice; amix without normalization.
  *   Pass 2 (master): gain to targetLufs, 4x-oversampled alimiter at limiterDb (auto-level OFF), back to
  *     48 kHz. Re-run once with a corrected gain when the result misses targetLufs by > lufsTolerance.
- *   Mux: the video stream is copied, audio AAC 192k 48 kHz, +faststart.
+ *   Mux: the video stream is copied, audio stereo AAC 192k 48 kHz, +faststart (WR-02).
  */
 export async function mixMusic({ video, narration, track, durationSec: D, mix, out }: MixMusicInput): Promise<MixMusicResult> {
   for (const [k, v] of Object.entries({ D, ...mix, startSec: track?.startSec ?? 0, gainDb: track?.gainDb ?? 0 })) assertNum(k, v);
@@ -221,14 +225,16 @@ export async function mixMusic({ video, narration, track, durationSec: D, mix, o
   const tmpMp4 = `${out}.tmp.mp4`;
   const q = ['-y', '-hide_banner', '-loglevel', 'error'];
   try {
-    const voiceIn = narration ? ['-i', narration] : ['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=mono'];
-    const voice = `[0:a]aresample=48000,apad=whole_dur=${fmt(D)},atrim=0:${fmt(D)}`;
+    // WR-02: the shipped audio is stereo. The mono narration is upmixed (same signal on both channels)
+    // and the bed keeps its stereo image; without an explicit layout amix would settle on mono.
+    const voiceIn = narration ? ['-i', narration] : ['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo'];
+    const voice = `[0:a]aresample=48000,aformat=channel_layouts=stereo,apad=whole_dur=${fmt(D)},atrim=0:${fmt(D)}`;
     let args: string[];
     if (track) {
       const fadeOutStart = Math.max(0, D - mix.fadeOutSec);
       const graph = [
         `${voice},asplit=2[v][vk]`,
-        `[1:a]aresample=48000,atrim=0:${fmt(D)},asetpts=N/SR/TB,volume=${fmt(track.gainDb)}dB,` +
+        `[1:a]aresample=48000,aformat=channel_layouts=stereo,atrim=0:${fmt(D)},asetpts=N/SR/TB,volume=${fmt(track.gainDb)}dB,` +
           `afade=t=in:d=${fmt(mix.fadeInSec)},afade=t=out:st=${fmt(fadeOutStart)}:d=${fmt(mix.fadeOutSec)}[m]`,
         '[m][vk]sidechaincompress=threshold=0.03:ratio=4:attack=30:release=500:makeup=1[md]',
         '[v][md]amix=inputs=2:normalize=0:duration=first[a]',
@@ -237,7 +243,7 @@ export async function mixMusic({ video, narration, track, durationSec: D, mix, o
     } else {
       args = [...q, ...voiceIn, '-filter_complex', `${voice}[a]`];
     }
-    await run('ffmpeg', [...args, '-map', '[a]', '-t', fmt(D), '-c:a', 'pcm_s16le', '-ar', '48000', premaster]);
+    await run('ffmpeg', [...args, '-map', '[a]', '-t', fmt(D), '-c:a', 'pcm_s16le', '-ar', '48000', '-ac', '2', premaster]);
 
     const pre = await measureLoudness(premaster);
     const limit = fmt(Math.pow(10, mix.limiterDb / 20));
@@ -248,7 +254,7 @@ export async function mixMusic({ video, narration, track, durationSec: D, mix, o
     for (;;) {
       passes++;
       const filter = `volume=${fmt(gain)}dB,aresample=192000,alimiter=limit=${limit}:attack=5:release=50:level=0,aresample=48000`;
-      await run('ffmpeg', [...q, '-i', premaster, '-af', filter, '-c:a', 'pcm_s16le', '-ar', '48000', master]);
+      await run('ffmpeg', [...q, '-i', premaster, '-af', filter, '-c:a', 'pcm_s16le', '-ar', '48000', '-ac', '2', master]);
       measured = await measureLoudness(master);
       const miss = mix.targetLufs - measured.integratedLufs;
       if (passes >= 2 || !Number.isFinite(miss) || Math.abs(miss) <= mix.lufsTolerance || gain === 0) break;
@@ -257,7 +263,7 @@ export async function mixMusic({ video, narration, track, durationSec: D, mix, o
 
     await run('ffmpeg', [
       ...q, '-i', video, '-i', master,
-      '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000',
+      '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2',
       '-movflags', '+faststart', tmpMp4,
     ]);
     await rename(tmpMp4, out);

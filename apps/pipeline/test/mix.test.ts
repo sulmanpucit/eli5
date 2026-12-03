@@ -67,6 +67,8 @@ describe('mixMusic (AUD-04, D-16, D-19)', () => {
     expect(info.durationSec!).toBeLessThan(20.1);
     expect(info.audioCodec).toBe('aac');
     expect(info.sampleRate).toBe(48000);
+    // WR-02: the shipped audio is stereo even though the narration is mono.
+    expect(info.channels).toBe(2);
     const v = await videoStream(out);
     expect(v).toEqual(await videoStream(video));
     expect(v.codec).toBe('h264');
