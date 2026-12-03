@@ -198,6 +198,13 @@ describe('fal TTS adapter (AUD-01, AUD-02, D-01..D-04)', () => {
     expect(await readdir(out)).toEqual([]);
   });
 
+  it('a network error on the paid submit POST is not retried (WR-10)', async () => {
+    const m = mockFal({ submit: [() => Promise.reject(new TypeError('fetch failed')), () => json({ request_id: 'req-1', status_url: STATUS_URL, response_url: RESPONSE_URL })] });
+    const e = await provider(m).synthesize({ text: TEXT, outDir: out }).catch((x: unknown) => x);
+    expect((e as TtsError).kind).toBe('transient');
+    expect(m.count('submit')).toBe(1);
+  });
+
   it('persistent 5xx → TtsError kind transient after the configured retries', async () => {
     const m = mockFal({ submit: [() => json({}, 502)] });
     const e = await provider(m, cfg({ retries: 2 })).synthesize({ text: TEXT, outDir: out }).catch((x: unknown) => x);
@@ -255,6 +262,8 @@ describe('fal TTS adapter (AUD-01, AUD-02, D-01..D-04)', () => {
     const res = await provider(m).synthesize({ text: TEXT, outDir: out });
     expect(res.captions).toHaveLength(7);
     expect(m.count('submit')).toBe(2);
+    // WR-10: both generations are billed.
+    expect(res.estimatedCostUsd).toBeCloseTo((2 * TEXT.length * 0.08) / 1000, 9);
   });
 
   it('rejects text over 5000 characters before calling fal', async () => {

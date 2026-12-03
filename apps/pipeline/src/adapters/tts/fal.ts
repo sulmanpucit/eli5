@@ -110,8 +110,12 @@ export function createFalTtsProvider(cfg: FalTtsConfig, deps: FalTtsDeps): TtsPr
     return new AbortError(err(`fal ${what} failed with HTTP ${res.status}: ${detail}`, 'unknown'));
   }
 
-  /** One HTTP call with bounded retries for 429/5xx/network errors. */
-  async function withRetry<T>(what: string, fn: () => Promise<T>): Promise<T> {
+  /**
+   * One HTTP call with bounded retries for 429/5xx/network errors. WR-10: `retryNetwork: false` (the
+   * paid, non-idempotent submit POST) does not retry a network error or timeout, because the request
+   * may already have queued a generation whose response was lost.
+   */
+  async function withRetry<T>(what: string, fn: () => Promise<T>, opts: { retryNetwork?: boolean } = {}): Promise<T> {
     try {
       return await pRetry(
         async () => {
@@ -121,7 +125,9 @@ export function createFalTtsProvider(cfg: FalTtsConfig, deps: FalTtsDeps): TtsPr
             if (e instanceof AbortError || e instanceof TtsError) throw e;
             // Network failure (fetch TypeError, WR-05 TimeoutError etc.): retryable.
             const timedOut = (e as Error).name === 'TimeoutError';
-            throw err(`fal ${what} ${timedOut ? 'timed out' : 'network error'}: ${(e as Error).message}`, 'transient');
+            const netErr = err(`fal ${what} ${timedOut ? 'timed out' : 'network error'}: ${(e as Error).message}`, 'transient');
+            if (opts.retryNetwork === false) throw new AbortError(netErr);
+            throw netErr;
           }
         },
         { retries: cfg.retries, minTimeout, factor: 2 },
@@ -160,7 +166,7 @@ export function createFalTtsProvider(cfg: FalTtsConfig, deps: FalTtsDeps): TtsPr
       });
       if (!res.ok) throw await httpError(res, 'submit');
       return res.json();
-    });
+    }, { retryNetwork: false });
     const parsed = SubmitSchema.safeParse(json);
     if (!parsed.success) throw err('fal submit returned an unexpected response', 'unknown');
     return parsed.data;
@@ -266,7 +272,8 @@ export function createFalTtsProvider(cfg: FalTtsConfig, deps: FalTtsDeps): TtsPr
         try {
           const { captions, requestId } = await generate(text, outDir);
           const chars = text.length;
-          const estimatedCostUsd = Math.round(((chars * cfg.costPer1kChars) / 1000) * 1e6) / 1e6;
+          // WR-10: every generation is billed, including a take regenerated for unusable timings.
+          const estimatedCostUsd = Math.round(((chars * generations * cfg.costPer1kChars) / 1000) * 1e6) / 1e6;
           log.info({ requestId, chars, durationMs: Date.now() - started, estimatedCostUsd, generations }, 'fal narration ready');
           return { provider: 'fal', voice: cfg.voice, audioFile: AUDIO_FILE, captions, chars, estimatedCostUsd, requestId };
         } catch (e) {

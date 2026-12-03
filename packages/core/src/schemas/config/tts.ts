@@ -37,7 +37,7 @@ export const FalTtsConfigSchema = z.object({
   costPer1kChars: z.number().nonnegative().default(0.08),
   pollIntervalMs: z.number().int().positive().default(1500),
   pollTimeoutMs: z.number().int().positive().default(300000),
-  /** T-02-16: bounded retries for 429/5xx/network on submit, status and result calls. */
+  /** T-02-16: bounded retries for 429/5xx/network on status, result and download (WR-10: submit retries 429/5xx only). */
   retries: z.number().int().min(0).max(5).default(3),
   /** WR-05: per-request timeout for submit, status and result calls (a stalled socket is retried). */
   requestTimeoutMs: z.number().int().positive().default(30000),
