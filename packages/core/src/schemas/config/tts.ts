@@ -39,6 +39,10 @@ export const FalTtsConfigSchema = z.object({
   pollTimeoutMs: z.number().int().positive().default(300000),
   /** T-02-16: bounded retries for 429/5xx/network on submit, status and result calls. */
   retries: z.number().int().min(0).max(5).default(3),
+  /** WR-05: per-request timeout for submit, status and result calls (a stalled socket is retried). */
+  requestTimeoutMs: z.number().int().positive().default(30000),
+  /** WR-05: timeout for the whole audio download (headers and body). */
+  downloadTimeoutMs: z.number().int().positive().default(120000),
   /** T-02-13: download cap for the narration file. */
   maxDownloadBytes: z.number().int().positive().default(20000000),
 });

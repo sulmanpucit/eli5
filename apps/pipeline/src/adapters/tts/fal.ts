@@ -119,8 +119,9 @@ export function createFalTtsProvider(cfg: FalTtsConfig, deps: FalTtsDeps): TtsPr
             return await fn();
           } catch (e) {
             if (e instanceof AbortError || e instanceof TtsError) throw e;
-            // Network failure (fetch TypeError etc.): retryable.
-            throw err(`fal ${what} network error: ${(e as Error).message}`, 'transient');
+            // Network failure (fetch TypeError, WR-05 TimeoutError etc.): retryable.
+            const timedOut = (e as Error).name === 'TimeoutError';
+            throw err(`fal ${what} ${timedOut ? 'timed out' : 'network error'}: ${(e as Error).message}`, 'transient');
           }
         },
         { retries: cfg.retries, minTimeout, factor: 2 },
@@ -133,7 +134,7 @@ export function createFalTtsProvider(cfg: FalTtsConfig, deps: FalTtsDeps): TtsPr
 
   async function getJson(url: string, what: string): Promise<unknown> {
     return withRetry(what, async () => {
-      const res = await doFetch(url, { method: 'GET', headers: authHeaders });
+      const res = await doFetch(url, { method: 'GET', headers: authHeaders, signal: AbortSignal.timeout(cfg.requestTimeoutMs) });
       if (!res.ok) throw await httpError(res, what);
       return res.json();
     });
@@ -155,6 +156,7 @@ export function createFalTtsProvider(cfg: FalTtsConfig, deps: FalTtsDeps): TtsPr
         method: 'POST',
         headers: { ...authHeaders, 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
+        signal: AbortSignal.timeout(cfg.requestTimeoutMs),
       });
       if (!res.ok) throw await httpError(res, 'submit');
       return res.json();
@@ -198,7 +200,8 @@ export function createFalTtsProvider(cfg: FalTtsConfig, deps: FalTtsDeps): TtsPr
     const tmp = `${final}.tmp`;
     await withRetry('download', async () => {
       // No Authorization header: the key never goes to the media host.
-      const res = await doFetch(url, { method: 'GET' });
+      // WR-05: the signal also aborts a stalled body read (reader.read() rejects).
+      const res = await doFetch(url, { method: 'GET', signal: AbortSignal.timeout(cfg.downloadTimeoutMs) });
       if (!res.ok) {
         if (res.status >= 500 || res.status === 429) throw err(`fal audio download failed with HTTP ${res.status}`, 'transient');
         throw new AbortError(err(`fal audio download failed with HTTP ${res.status}`, 'download'));

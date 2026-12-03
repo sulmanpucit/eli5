@@ -34,6 +34,7 @@ interface Call {
   method: string;
   headers: Record<string, string>;
   body: unknown;
+  signal: AbortSignal | null;
 }
 
 type Handler = (call: Call) => Response | Promise<Response>;
@@ -67,7 +68,7 @@ function mockFal(routes: Routes = {}) {
   const fetchFn = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input instanceof Request ? input.url : input);
     const headers = Object.fromEntries(Object.entries((init?.headers ?? {}) as Record<string, string>));
-    const call: Call = { url, method: init?.method ?? 'GET', headers, body: init?.body ? JSON.parse(String(init.body)) : null };
+    const call: Call = { url, method: init?.method ?? 'GET', headers, body: init?.body ? JSON.parse(String(init.body)) : null, signal: init?.signal ?? null };
     calls.push(call);
     if (call.method === 'POST' && url === SUBMIT_URL) return pick('submit', call);
     if (url.endsWith('/status')) return pick('status', call);
@@ -164,6 +165,37 @@ describe('fal TTS adapter (AUD-01, AUD-02, D-01..D-04)', () => {
     const e = await provider(m).synthesize({ text: TEXT, outDir: out }).catch((x: unknown) => x);
     expect((e as TtsError).kind).toBe('unknown');
     expect(m.count('submit')).toBe(1);
+  });
+
+  it('a stalled status call times out and is retried as transient (WR-05)', async () => {
+    const hang: Handler = (call) =>
+      new Promise<Response>((_resolve, reject) => {
+        const signal = call.signal;
+        if (!signal) return; // would hang forever without a timeout
+        signal.addEventListener('abort', () => reject(signal.reason as Error));
+      });
+    const m = mockFal({ status: [hang, () => json({ status: 'COMPLETED' })] });
+    const res = await provider(m, cfg({ requestTimeoutMs: 20 })).synthesize({ text: TEXT, outDir: out });
+    expect(res.requestId).toBe('req-1');
+    expect(m.count('status')).toBe(2);
+    expect(m.calls.every((c) => c.signal instanceof AbortSignal)).toBe(true);
+  });
+
+  it('a stalled download body times out (WR-05)', async () => {
+    const stalled = (call: Call) =>
+      new Response(
+        new ReadableStream({
+          start(c) {
+            c.enqueue(new Uint8Array(4));
+            call.signal?.addEventListener('abort', () => c.error(call.signal!.reason));
+          },
+        }),
+      );
+    const m = mockFal({ audio: [stalled] });
+    const e = await provider(m, cfg({ downloadTimeoutMs: 20, retries: 1 })).synthesize({ text: TEXT, outDir: out }).catch((x: unknown) => x);
+    expect((e as TtsError).kind).toBe('transient');
+    expect(m.count('audio')).toBe(2);
+    expect(await readdir(out)).toEqual([]);
   });
 
   it('persistent 5xx → TtsError kind transient after the configured retries', async () => {
