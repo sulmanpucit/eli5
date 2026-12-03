@@ -2,16 +2,16 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-status: executing
-stopped_at: Completed 02-04-PLAN.md
-last_updated: "2026-12-02T23:56:57.919Z"
-last_activity: 2026-12-02
+status: verifying
+stopped_at: Completed 02-05-PLAN.md (owner listen pending)
+last_updated: "2026-12-03T10:04:16.533Z"
+last_activity: 2026-12-03
 progress:
   total_phases: 6
-  completed_phases: 1
+  completed_phases: 2
   total_plans: 12
-  completed_plans: 11
-  percent: 17
+  completed_plans: 12
+  percent: 33
 ---
 
 # Project State
@@ -27,8 +27,8 @@ See: .planning/PROJECT.md (updated 2026-10-29)
 
 Phase: 02 (content-and-voice-quality) — EXECUTING
 Plan: 5 of 5
-Status: Ready to execute
-Last activity: 2026-12-02
+Status: Phase complete — ready for verification
+Last activity: 2026-12-03
 
 Progress: [██░░░░░░░░] 17% (1 of 6 phases)
 
@@ -62,6 +62,7 @@ Progress: [██░░░░░░░░] 17% (1 of 6 phases)
 | Phase 02 P02 | 61min | 3 tasks | 41 files |
 | Phase 02 P03 | multi-session | 3 tasks | 41 files |
 | Phase 02 P04 | multi-session | 3 tasks | 40 files |
+| Phase 02 P05 | multi-session | 2 tasks | 5 files |
 
 ## Accumulated Context
 
@@ -99,8 +100,15 @@ Recent decisions affecting current work:
 - [Phase 02 / 2026-12-02]: Plan 02-03: owner chose Chris speed after listening to samples in ~/Desktop/TinyBigQuestions-speed-samples/: audio.speed engine atempo, factor 1.06, nudgeBand 0.02 (duration nudge allowed). No rubberband needed (D-05).
 - [Phase 02 / 2026-12-02]: Plan 02-04: 8 YouTube Audio Library tracks (no attribution) committed; repo must stay private or music/ leaves git
 - [Phase 02 / 2026-12-02]: Plan 02-04: default.yaml keeps music.provider fake; real runs use library (-14 LUFS master, alimiter -2 dBFS)
+- [Phase 02]: Plan 02-05: Phase 2 live run published private t_xFJm4DOO8 (sci-002), -14.7 LUFS, 68.9 s, about 0.25 USD; owner verdict pending
+
+### Phase 2 live run
+
+- 2026-12-03, job j_20261203095426_0ee289 (owner said "go"): video **t_xFJm4DOO8** (https://youtu.be/t_xFJm4DOO8), read-back privacyStatus=private, containsSyntheticMedia=true. Topic sci-002 "Why is the ocean salty?" (life-001 rejected on writer max_tokens, hist-001 rejected after 2 failed fact-checks). Duration 68.9 s, integrated -14.7 LUFS (0.2 LU outside the -14 +/- 0.5 band), true peak -1.8 dBTP, fal cost $0.085 (1 generation, Chris), speed 1.06 atempo, 3.06 words/s after speed-up, music track yt-al-003 "Lights" (Patrick Patrikios), captions 211/211 words. Total spend about $0.25. Desktop copy ~/Desktop/TinyBigQuestions-phase2-sci-002.mp4. Owner verdict: PENDING owner listen.
 
 ### Pending Todos
+
+- [Phase 2 / 02-05]: Owner listens to ~/Desktop/TinyBigQuestions-phase2-sci-002.mp4 and gives a verdict on voice, speed, music, captions and script. Follow-ups found by Claude: mix lands at -14.7 LUFS (tighten the gain loop), raise the writer max_tokens (life-001 hit it), audio is mono.
 
 - [Phase 2 / 02-04]: Owner listen-check of the 8 music/ tracks under a voice (picked by metadata + loudness analysis, not by ear). Set music.provider: library in config/local.yaml before the first real publish.
 
@@ -125,6 +133,6 @@ Recent decisions affecting current work:
 
 ## Session Continuity
 
-Last session: 2026-12-02T23:56:49.761Z
-Stopped at: Completed 02-04-PLAN.md
+Last session: 2026-12-03T10:04:10.913Z
+Stopped at: Completed 02-05-PLAN.md (owner listen pending)
 Resume file: None

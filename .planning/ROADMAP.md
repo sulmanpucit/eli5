@@ -14,7 +14,7 @@ Build a vertical MVP first. Phase 1 delivers a crude but real end-to-end slice (
 Decimal phases appear between their surrounding integers in numeric order.
 
 - [x] **Phase 1: Walking Skeleton and Long-Lead Setup** - One command takes a topic all the way to a private YouTube upload, locally and in Docker; external approvals are submitted (completed 2026-12-02)
-- [ ] **Phase 2: Content and Voice Quality** - Safe, deduplicated seed topics and varied simple-words scripts voiced by Chris (fal.ai) over a ducked music bed within 62-88s
+- [x] **Phase 2: Content and Voice Quality** - Safe, deduplicated seed topics and varied simple-words scripts voiced by Chris (fal.ai) over a ducked music bed within 62-88s (completed 2026-12-03)
 - [ ] **Phase 3: Visual Differentiation and QA Gate** - Diagram scenes, stock footage and themes that vary per video, plus an automated QA gate before publishing
 - [ ] **Phase 4: Unattended YouTube Publishing** - Scheduled, idempotent daily YouTube publishing with alerts, heartbeat, retries and backups (Core Value)
 - [ ] **Phase 5: Affiliate Link Hub** - Link-in-bio hub page and topic-matched affiliate links with disclosures
@@ -79,7 +79,7 @@ Plans:
   4. Every final voiceover measures 62-88s. Scripts outside that range are tightened or extended and re-voiced automatically, with a bounded number of attempts.
   5. One channel voice (Chris) is used for every video (no rotation), and a YouTube Audio Library music bed plays under the voice with audible ducking; the final mix measures -14 LUFS / -1.5 dBTP.
 
-**Plans:** 4/5 plans executed
+**Plans:** 5/5 plans complete
 Plans:
 **Wave 1**
 
@@ -99,7 +99,7 @@ Plans:
 
 **Wave 5** *(blocked on Wave 4 completion)*
 
-- [ ] 02-05-PLAN.md — Docker smoke, one real private video after owner go, owner listen and sign-off (all Phase 2 requirements)
+- [x] 02-05-PLAN.md — Docker smoke, one real private video after owner go, owner listen and sign-off (all Phase 2 requirements)
 
 **Research flag**: Owner approves the sped-up Chris sample (factor and engine) before the word targets are locked.
 
@@ -177,7 +177,7 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 (Phase 3 can overlap
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Walking Skeleton and Long-Lead Setup | 7/7 | Complete    | 2026-12-02 |
-| 2. Content and Voice Quality | 4/5 | In Progress|  |
+| 2. Content and Voice Quality | 5/5 | Complete   | 2026-12-03 |
 | 3. Visual Differentiation and QA Gate | 0/TBD | Not started | - |
 | 4. Unattended YouTube Publishing | 0/TBD | Not started | - |
 | 5. Affiliate Link Hub | 0/TBD | Not started | - |
