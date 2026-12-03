@@ -110,7 +110,7 @@ Recent decisions affecting current work:
 ### Pending Todos
 - [Phase 2 close / 2026-12-03]: Owner closed Phase 2 with real-voice confirmation deferred. On the next real private run, confirm the review fixes on real Chris: stereo AAC, -14 +/- 0.5 LUFS, true peak <= -1.5 dBTP. Optional follow-up: per-job resume-attempt cap (needs jobs.attempts migration).
 
-- [Phase 2 / 02-05]: Owner approved the live video 2026-12-03. Open follow-ups: mix lands at -14.7 LUFS (tighten the gain loop), raise the writer max_tokens (life-001 hit it), audio is mono, script near-repeat lines and loose fact-check claims, hook shown twice on first frame.
+- [Phase 2 / 02-05]: Owner approved the live video 2026-12-03. Loudness, mono, writer max_tokens and double hook fixed in review (8e74437..702fa8c). Still open: script near-repeat lines and loose fact-check claims (fact-check strictness).
 
 - [Phase 2 / 02-04]: Music heard under Chris in the live video ("Lights") and approved by owner 2026-12-03; remaining 7 tracks not individually listened to.
 
