@@ -107,6 +107,12 @@ export async function mixVideo(deps: Pick<Deps, 'config' | 'notifier' | 'repo'>,
     await deps.notifier.alert({ level: 'warn', stage: 'mix', jobId, message: 'no music track fits; published voice-only' });
   }
   if (res === null) res = await mixWith(null);
+  if (!res.withinTarget && narrationPath) {
+    // WR-01: never ship an out-of-band master silently.
+    const message = `master loudness ${res.integratedLufs.toFixed(1)} LUFS is outside ${mixCfg.targetLufs} +/- ${mixCfg.lufsTolerance} after ${res.passes} passes`;
+    logger.warn({ stage: 'mix', integratedLufs: res.integratedLufs, truePeakDb: res.truePeakDb, passes: res.passes }, message);
+    await deps.notifier.alert({ level: 'warn', stage: 'mix', jobId, message });
+  }
   await deps.repo.variations.setMusicTrack(jobId, track?.id ?? null);
   const mixMs = Math.round(performance.now() - t0);
   logger.info(

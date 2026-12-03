@@ -197,10 +197,17 @@ export interface MixMusicInput {
 }
 
 export interface MixMusicResult extends LoudnessResult {
-  /** Mastering passes used (1 or 2). */
+  /** Mastering passes used (1..MAX_MASTER_PASSES). */
   passes: number;
   masterGainDb: number;
+  /** WR-01: the shipped file is within targetLufs +/- lufsTolerance (false for silence). */
+  withinTarget: boolean;
 }
+
+/** WR-01: mastering passes cap (each pass re-limits, re-encodes and re-measures the final MP4). */
+export const MAX_MASTER_PASSES = 4;
+/** First-step estimate of dB loudness gained per dB of gain through the limiter (secant after). */
+const INITIAL_LIMITER_SLOPE = 0.9;
 
 const fmt = (n: number): string => String(Math.round(n * 1000) / 1000);
 
@@ -214,8 +221,10 @@ function assertNum(name: string, n: number): void {
  *   Pass 1 (premaster): voice padded to D, split as sidechain key; the bed trimmed to D, gained, faded
  *     in/out and sidechain-ducked under the voice; amix without normalization.
  *   Pass 2 (master): gain to targetLufs, 4x-oversampled alimiter at limiterDb (auto-level OFF), back to
- *     48 kHz. Re-run once with a corrected gain when the result misses targetLufs by > lufsTolerance.
- *   Mux: the video stream is copied, audio stereo AAC 192k 48 kHz, +faststart (WR-02).
+ *     48 kHz, then mux (video stream copied, stereo AAC 192k 48 kHz, +faststart; WR-02).
+ *   WR-01: the muxed MP4 is measured and the master re-run with a secant-corrected gain until it is
+ *     within lufsTolerance / 2 of targetLufs or MAX_MASTER_PASSES is reached; withinTarget reports
+ *     whether the shipped file is inside targetLufs +/- lufsTolerance.
  */
 export async function mixMusic({ video, narration, track, durationSec: D, mix, out }: MixMusicInput): Promise<MixMusicResult> {
   for (const [k, v] of Object.entries({ D, ...mix, startSec: track?.startSec ?? 0, gainDb: track?.gainDb ?? 0 })) assertNum(k, v);
@@ -250,25 +259,33 @@ export async function mixMusic({ video, narration, track, durationSec: D, mix, o
     // Silence (or near-silence) is not gained up.
     let gain = Number.isFinite(pre.integratedLufs) && pre.integratedLufs > -60 ? mix.targetLufs - pre.integratedLufs : 0;
     let passes = 0;
-    let measured: LoudnessResult = pre;
+    let final: LoudnessResult = pre;
+    let prev: { gain: number; lufs: number } | null = null;
+    // WR-01: iterate to convergence (bounded) and measure the encoded AAC that actually ships, not the
+    // intermediate WAV. The limiter eats part of every gain increase, so the step uses the measured
+    // slope (secant) instead of assuming 1 dB in = 1 dB out.
     for (;;) {
       passes++;
       const filter = `volume=${fmt(gain)}dB,aresample=192000,alimiter=limit=${limit}:attack=5:release=50:level=0,aresample=48000`;
       await run('ffmpeg', [...q, '-i', premaster, '-af', filter, '-c:a', 'pcm_s16le', '-ar', '48000', '-ac', '2', master]);
-      measured = await measureLoudness(master);
-      const miss = mix.targetLufs - measured.integratedLufs;
-      if (passes >= 2 || !Number.isFinite(miss) || Math.abs(miss) <= mix.lufsTolerance || gain === 0) break;
-      gain += miss;
+      await run('ffmpeg', [
+        ...q, '-i', video, '-i', master,
+        '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2',
+        '-movflags', '+faststart', tmpMp4,
+      ]);
+      final = await measureLoudness(tmpMp4);
+      const miss = mix.targetLufs - final.integratedLufs;
+      if (passes >= MAX_MASTER_PASSES || !Number.isFinite(miss) || Math.abs(miss) <= mix.lufsTolerance / 2 || gain === 0) break;
+      let slope = INITIAL_LIMITER_SLOPE;
+      if (prev && prev.gain !== gain) slope = (final.integratedLufs - prev.lufs) / (gain - prev.gain);
+      slope = Math.min(1, Math.max(0.3, Number.isFinite(slope) ? slope : INITIAL_LIMITER_SLOPE));
+      prev = { gain, lufs: final.integratedLufs };
+      gain += miss / slope;
     }
 
-    await run('ffmpeg', [
-      ...q, '-i', video, '-i', master,
-      '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2',
-      '-movflags', '+faststart', tmpMp4,
-    ]);
     await rename(tmpMp4, out);
-    const final = await measureLoudness(out);
-    return { ...final, passes, masterGainDb: Math.round(gain * 10) / 10 };
+    const withinTarget = Number.isFinite(final.integratedLufs) && Math.abs(mix.targetLufs - final.integratedLufs) <= mix.lufsTolerance;
+    return { ...final, passes, masterGainDb: Math.round(gain * 10) / 10, withinTarget };
   } finally {
     await Promise.all([premaster, master, tmpMp4].map((f) => rm(f, { force: true })));
   }

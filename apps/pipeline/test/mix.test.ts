@@ -96,7 +96,8 @@ describe('mixMusic (AUD-04, D-16, D-19)', () => {
         out,
       });
       await expectMaster(out, res);
-      expect(res.passes).toBeLessThanOrEqual(2);
+      expect(res.passes).toBeLessThanOrEqual(4);
+      expect(res.withinTarget).toBe(true);
       for (const f of ['video.mp4.premaster.wav', 'video.mp4.master.wav', 'video.mp4.tmp.mp4']) expect(existsSync(path.join(tmp, f))).toBe(false);
     },
     120_000,
