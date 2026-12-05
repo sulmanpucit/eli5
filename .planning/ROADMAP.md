@@ -112,11 +112,40 @@ Plans:
 **Success Criteria** (what must be TRUE):
 
   1. Scripts can call for at least 4 diagram scene types (labeled diagram, process flow, comparison, scale/zoom), and these render as Remotion motion graphics in the final video.
-  2. Each scene has relevant free Pexels/Pixabay background footage, and attribution is recorded for every clip used.
+  2. Script-selected cutaway beats (0-2 per video) show relevant free Pexels/Pixabay footage in a framed "real world" card (never a full-bleed background), and attribution is recorded for every clip used. (Reworded per Phase 3 D-07.)
   3. Caption style, color theme and layout change between consecutive videos, drawn from the configured pool. Each video gets a cover/thumbnail frame.
   4. A render that fails any QA check blocks the upload and alerts the operator. The checks are: duration outside 62-88s (ffprobe), bad loudness, black or frozen frames, caption-audio drift, and wrong resolution.
 
-**Plans**: TBD (target 2: diagram scenes and variation engine; stock fetch, thumbnail and QA gate with CI render smoke test)
+**Plans:** 10 plans
+Plans:
+**Wave 1**
+
+- [ ] 03-01-PLAN.md — Writer plans the scenes: diagram data, 0-2 cutaway beats with stockQuery, cast emoji; lint enforces diagram numbers match narration (D-04) and cutaway rules (VID-02, VID-03)
+- [ ] 03-02-PLAN.md — QA gate between mix and upload (all D-18 checks, one free retry, block + alert + qa_failed, topic parked after 2 QA failures), the single migration 0003 for all Phase 3 tables/columns with running-job guards on openDb and `db migrate`, and the [BLOCKING] owner-approved live Turso migration (VID-06)
+
+**Wave 2** *(blocked on Wave 1 completion, including the 03-02 live-migration checkpoint)*
+
+- [ ] 03-03-PLAN.md — Beats on a timeline: owner package check and install, beat ranges from caption indices, RenderProps v2 + WR-10, StyleSeed contract with DEFAULT_STYLE, emoji icon resolution, gl/jpeg/concurrency render config, per-beat Sequence skeleton (VID-02)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+
+- [ ] 03-04-PLAN.md — The spike look: ported 3D/2D kit, lite-3D island scenes with stickers, 2D labeled diagram with mini-Pip, error fallback, stroke captions, non-flat still test (VID-02)
+- [ ] 03-05-PLAN.md — Stock sources: Pexels/Pixabay/fake adapters, ranking, 24 h cache, guarded download, `pnpm eli5 stock search`, owner API keys (VID-03)
+
+**Wave 4** *(blocked on Wave 3 completion)*
+
+- [ ] 03-06-PLAN.md — All 4 diagram templates from beat data, 3D variants, Pip moods by role, PaperWipe transitions, stills of every scene type (VID-02)
+- [ ] 03-07-PLAN.md — Per-video style: config/style.yaml pools, contrast rule at load, seeded no-repeat topic-matched pick recorded per job, caption styles, settings, Pip props, camera presets (VID-04)
+- [ ] 03-08-PLAN.md — Cover card via renderStill on the shared bundle, YouTube thumbnail after processing (403 -> unsupported, never fatal) (VID-05)
+
+**Wave 5** *(blocked on Wave 4 completion)*
+
+- [ ] 03-09-PLAN.md — Stock stage with transcode and attribution rows, framed Cutaway card, description footage credits, fallback to the animated scene (VID-03)
+
+**Wave 6** *(blocked on Wave 5 completion)*
+
+- [ ] 03-10-PLAN.md — `pnpm eli5 bench` on a real-run fixture, Docker smoke, render-benchmark workflow + one real runner run, owner review of a verified full sample (all Phase 3 requirements)
+
 **Research flag**: Measure render time on a 2-vCPU runner, and decide how diagram scenes are described in the script schema.
 
 ### Phase 4: Unattended YouTube Publishing
@@ -178,7 +207,7 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 (Phase 3 can overlap
 |-------|----------------|--------|-----------|
 | 1. Walking Skeleton and Long-Lead Setup | 7/7 | Complete    | 2026-12-02 |
 | 2. Content and Voice Quality | 5/5 | Complete    | 2026-12-03 |
-| 3. Visual Differentiation and QA Gate | 0/TBD | Not started | - |
+| 3. Visual Differentiation and QA Gate | 0/10 | Planned | - |
 | 4. Unattended YouTube Publishing | 0/TBD | Not started | - |
 | 5. Affiliate Link Hub | 0/TBD | Not started | - |
 | 6. TikTok and Meta Publishing | 0/TBD | Not started | - |
