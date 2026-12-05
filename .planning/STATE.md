@@ -3,8 +3,8 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: verifying
-stopped_at: Completed 02-05-PLAN.md (owner approved video)
-last_updated: "2026-12-03T13:54:03.098Z"
+stopped_at: Phase 3 context gathered
+last_updated: "2026-12-05T17:49:41.767Z"
 last_activity: 2026-12-03
 progress:
   total_phases: 6
@@ -108,6 +108,7 @@ Recent decisions affecting current work:
 - 2026-12-03, job j_20261203095426_0ee289 (owner said "go"): video **t_xFJm4DOO8** (https://youtu.be/t_xFJm4DOO8), read-back privacyStatus=private, containsSyntheticMedia=true. Topic sci-002 "Why is the ocean salty?" (life-001 rejected on writer max_tokens, hist-001 rejected after 2 failed fact-checks). Duration 68.9 s, integrated -14.7 LUFS (0.2 LU outside the -14 +/- 0.5 band), true peak -1.8 dBTP, fal cost $0.085 (1 generation, Chris), speed 1.06 atempo, 3.06 words/s after speed-up, music track yt-al-003 "Lights" (Patrick Patrikios), captions 211/211 words. Total spend about $0.25. Desktop copy ~/Desktop/TinyBigQuestions-phase2-sci-002.mp4. Owner verdict 2026-12-03: approved ("looks good to me"). Follow-ups (loudness -14.7, mono AAC, writer max_tokens, script repetition/loose claims, double hook on first frame) carried to later phases.
 
 ### Pending Todos
+
 - [Phase 2 close / 2026-12-03]: Owner closed Phase 2 with real-voice confirmation deferred. On the next real private run, confirm the review fixes on real Chris: stereo AAC, -14 +/- 0.5 LUFS, true peak <= -1.5 dBTP. Optional follow-up: per-job resume-attempt cap (needs jobs.attempts migration).
 
 - [Phase 2 / 02-05]: Owner approved the live video 2026-12-03. Loudness, mono, writer max_tokens and double hook fixed in review (8e74437..702fa8c). Still open: script near-repeat lines and loose fact-check claims (fact-check strictness).
@@ -135,6 +136,6 @@ Recent decisions affecting current work:
 
 ## Session Continuity
 
-Last session: 2026-12-03T10:04:10.913Z
-Stopped at: Completed 02-05-PLAN.md (owner approved video)
-Resume file: None
+Last session: 2026-12-05T17:49:41.763Z
+Stopped at: Phase 3 context gathered
+Resume file: .planning/phases/03-visual-differentiation-and-qa-gate/03-CONTEXT.md
