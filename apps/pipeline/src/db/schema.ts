@@ -13,7 +13,11 @@ export const JOB_STATUSES = [
   'blocked_kill_switch',
   'failed',
   'exhausted',
+  /** VID-06 / D-17: the QA gate blocked the upload after its one free retry. */
+  'qa_failed',
 ] as const;
+/** VID-05 / D-19: custom thumbnail outcome per upload. */
+export const THUMBNAIL_STATUSES = ['set', 'unsupported', 'pending', 'failed'] as const;
 export const UPLOAD_STATUSES = [
   'pending',
   'uploading',
@@ -92,6 +96,8 @@ export const jobVariations = sqliteTable('job_variations', {
   analogyWorld: text().notNull(),
   /** AUD-04 (plan 02-04): the music bed used, so the same track never repeats back to back. */
   musicTrackId: text(),
+  /** VID-04 / D-14: the resolved visual style of the job as JSON (parsed by the caller). */
+  style: text(),
   createdAt: text().notNull(),
 });
 
@@ -108,9 +114,42 @@ export const uploads = sqliteTable(
     madeForKidsReported: integer({ mode: 'boolean' }),
     attempts: integer().notNull().default(0),
     lastError: text(),
+    /** VID-05 / D-19: custom thumbnail status; null when no thumbnail was attempted. */
+    thumbnail: text({ enum: THUMBNAIL_STATUSES }),
     updatedAt: text().notNull(),
   },
   (t) => [primaryKey({ columns: [t.jobId, t.platform] })],
+);
+
+/** VID-03 / D-11: attribution record for every stock clip used in a job (one per cutaway beat). */
+export const stockClips = sqliteTable(
+  'stock_clips',
+  {
+    jobId: text().notNull(),
+    beatId: text().notNull(),
+    provider: text().notNull(),
+    providerId: text().notNull(),
+    pageUrl: text().notNull(),
+    author: text(),
+    authorUrl: text(),
+    license: text().notNull(),
+    query: text().notNull(),
+    downloadedAt: text().notNull(),
+    fileSha256: text().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.jobId, t.beatId] })],
+);
+
+/** VID-03 / D-09: stock search responses cached for 24 h (Pixabay terms), keyed by normalized query. */
+export const stockSearchCache = sqliteTable(
+  'stock_search_cache',
+  {
+    provider: text().notNull(),
+    queryNorm: text().notNull(),
+    responseJson: text().notNull(),
+    fetchedAt: text().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.provider, t.queryNorm] })],
 );
 
 export const oauthTokens = sqliteTable(
@@ -136,3 +175,6 @@ export type JobStageRow = typeof jobStages.$inferSelect;
 export type UploadRow = typeof uploads.$inferSelect;
 export type JobVariationRow = typeof jobVariations.$inferSelect;
 export type OauthTokenRow = typeof oauthTokens.$inferSelect;
+export type ThumbnailStatus = (typeof THUMBNAIL_STATUSES)[number];
+export type StockClipRow = typeof stockClips.$inferSelect;
+export type StockSearchCacheRow = typeof stockSearchCache.$inferSelect;

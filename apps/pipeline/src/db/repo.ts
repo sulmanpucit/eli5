@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNotNull, ne } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, isNotNull, ne } from 'drizzle-orm';
 import type { Topic, Variation } from '@eli5/core';
 import type { Db } from './client.js';
 import {
@@ -6,6 +6,8 @@ import {
   jobVariations,
   jobs,
   oauthTokens,
+  stockClips,
+  stockSearchCache,
   topicPairs,
   topics,
   uploads,
@@ -15,9 +17,21 @@ import {
   type JobVariationRow,
   type OauthTokenRow,
   type PairVerdict,
+  type StockClipRow,
+  type ThumbnailStatus,
   type TopicStatus,
   type UploadRow,
 } from './schema.js';
+
+/** JSON.parse that returns null instead of throwing (a corrupt style row must not crash a run). */
+function parseJsonOrNull(text: string | null | undefined): unknown {
+  if (text == null) return null;
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return null;
+  }
+}
 
 const now = (): string => new Date().toISOString();
 
@@ -183,6 +197,15 @@ export function createRepo(db: Db) {
       async setStatus(id: string, status: JobStatus, error: string | null = null): Promise<void> {
         await db.update(jobs).set({ status, error, updatedAt: now() }).where(eq(jobs.id, id));
       },
+      /** D-17: how many jobs for this topic ended in `status` (the QA park cap counts qa_failed). */
+      async countByTopicAndStatus(topicId: string, status: JobStatus): Promise<number> {
+        const row = await db
+          .select({ n: count() })
+          .from(jobs)
+          .where(and(eq(jobs.topicId, topicId), eq(jobs.status, status)))
+          .get();
+        return row?.n ?? 0;
+      },
     },
 
     stages: {
@@ -271,6 +294,26 @@ export function createRepo(db: Db) {
       async setMusicTrack(jobId: string, trackId: string | null): Promise<void> {
         await db.update(jobVariations).set({ musicTrackId: trackId }).where(eq(jobVariations.jobId, jobId));
       },
+      /** VID-04 / D-14: store the job's resolved style (JSON). The variation row must exist (record first). */
+      async setStyle(jobId: string, style: unknown): Promise<void> {
+        await db.update(jobVariations).set({ style: JSON.stringify(style) }).where(eq(jobVariations.jobId, jobId));
+      },
+      /** The job's style, or null when absent or unparsable (typed parsing is the caller's job). */
+      async getStyle(jobId: string): Promise<unknown> {
+        const row = await db.select({ style: jobVariations.style }).from(jobVariations).where(eq(jobVariations.jobId, jobId)).get();
+        return parseJsonOrNull(row?.style);
+      },
+      /** The n most recent jobs that have a style, newest first (D-14 no-repeat history). */
+      async recentStyles(n: number): Promise<Array<{ jobId: string; style: unknown }>> {
+        const rows = await db
+          .select({ jobId: jobVariations.jobId, style: jobVariations.style })
+          .from(jobVariations)
+          .where(isNotNull(jobVariations.style))
+          .orderBy(desc(jobVariations.createdAt))
+          .limit(n)
+          .all();
+        return rows.map((r) => ({ jobId: r.jobId, style: parseJsonOrNull(r.style) })).filter((r) => r.style !== null);
+      },
     },
 
     uploads: {
@@ -293,6 +336,48 @@ export function createRepo(db: Db) {
         const row = await this.get(jobId, platform);
         if (!row) throw new Error(`upload row ${jobId}/${platform} missing after write`);
         return row;
+      },
+      /** VID-05 / D-19: record the custom thumbnail outcome on an existing upload row. */
+      async setThumbnail(jobId: string, platform: string, status: ThumbnailStatus): Promise<void> {
+        await db
+          .update(uploads)
+          .set({ thumbnail: status, updatedAt: now() })
+          .where(and(eq(uploads.jobId, jobId), eq(uploads.platform, platform)));
+      },
+    },
+
+    stockClips: {
+      /** VID-03 / D-11: attribution for the clip used on a beat (upsert on jobId + beatId). */
+      async record(row: StockClipRow): Promise<void> {
+        const { jobId, beatId, ...set } = row;
+        await db
+          .insert(stockClips)
+          .values(row)
+          .onConflictDoUpdate({ target: [stockClips.jobId, stockClips.beatId], set });
+      },
+      async listForJob(jobId: string): Promise<StockClipRow[]> {
+        return db.select().from(stockClips).where(eq(stockClips.jobId, jobId)).orderBy(stockClips.beatId).all();
+      },
+    },
+
+    stockCache: {
+      /** VID-03 / D-09: the cached response JSON when younger than maxAgeMs, else null. */
+      async get(provider: string, queryNorm: string, maxAgeMs: number): Promise<string | null> {
+        const row = await db
+          .select()
+          .from(stockSearchCache)
+          .where(and(eq(stockSearchCache.provider, provider), eq(stockSearchCache.queryNorm, queryNorm)))
+          .get();
+        if (!row) return null;
+        const age = Date.now() - Date.parse(row.fetchedAt);
+        return Number.isFinite(age) && age >= 0 && age <= maxAgeMs ? row.responseJson : null;
+      },
+      async put(provider: string, queryNorm: string, responseJson: string): Promise<void> {
+        const fetchedAt = now();
+        await db
+          .insert(stockSearchCache)
+          .values({ provider, queryNorm, responseJson, fetchedAt })
+          .onConflictDoUpdate({ target: [stockSearchCache.provider, stockSearchCache.queryNorm], set: { responseJson, fetchedAt } });
       },
     },
 

@@ -7,6 +7,8 @@ export const RunOutcomeSchema = z.enum([
   'blocked_kill_switch',
   'exhausted',
   'failed',
+  /** VID-06 / D-17: the QA gate blocked the upload. */
+  'qa_failed',
 ]);
 export type RunOutcome = z.infer<typeof RunOutcomeSchema>;
 

@@ -3,7 +3,8 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { loadConfig } from './config.js';
 import { buildContainer } from './container.js';
-import { openDb } from './db/client.js';
+import { MIGRATIONS_FOLDER, openDb } from './db/client.js';
+import { MigrationBlockedError, findRunningJobsRaw, pendingMigrations } from './db/preflight.js';
 import { EXIT_CODES } from './exit-codes.js';
 import { createLogger } from './logger.js';
 import { runPipeline } from './orchestrator/run.js';
@@ -26,7 +27,9 @@ Commands:
                                Produce one video (fake adapters by default). Resumes the
                                latest unfinished job, or the job given by --job.
                                --dry-run renders but never publishes.
-  db migrate                   Apply pending database migrations and exit
+  db migrate [--force]         Apply pending database migrations and exit. Refuses (exit 1) while a
+                               job is still running; finish or abandon it first. --force skips
+                               that check (not recommended).
   seeds check [--llm]          Report duplicate / near-duplicate seed pairs, safety prefilter hits
                                and kid-directed wording in seeds/seeds.json as JSON. Offline;
                                --llm also asks the configured LLM about near-duplicate pairs.
@@ -57,6 +60,7 @@ async function main(argv: string[]): Promise<number> {
       factors: { type: 'string' },
       engines: { type: 'string' },
       out: { type: 'string' },
+      force: { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
     },
   });
@@ -131,8 +135,19 @@ async function main(argv: string[]): Promise<number> {
   }
 
   if (isMigrate) {
+    // Pitfall 6 / T-03-06: never migrate under an in-flight job unless --force. Read-only preflight
+    // (no migrator); prints job ids and tags only, never the DB URL or token.
+    const force = values.force ?? false;
+    const pending = await pendingMigrations(config.db, MIGRATIONS_FOLDER);
+    if (pending.length > 0 && !force) {
+      const running = await findRunningJobsRaw(config.db);
+      if (running.length > 0) {
+        process.stderr.write(`eli5: ${new MigrationBlockedError(running, pending).message} (or pass --force)\n`);
+        return 1;
+      }
+    }
     // openDb always applies pending migrations.
-    const { close } = await openDb(config.db);
+    const { close } = await openDb(config.db, { force });
     close();
     process.stdout.write(JSON.stringify({ migrated: true }) + '\n');
     return 0;
