@@ -1,8 +1,9 @@
 import React from 'react';
 import { AbsoluteFill, interpolate, useCurrentFrame, useVideoConfig } from 'remotion';
-import type { Theme } from '@eli5/core';
+import { TITLE_CARD_MS, type Theme } from '@eli5/core';
 
-export const TITLE_CARD_MS = 2000;
+// Shared with the QA coverage check (VID-06); re-exported for existing imports.
+export { TITLE_CARD_MS };
 const FADE_MS = 300;
 
 /**

@@ -10,6 +10,8 @@ export * from './schemas/config/index.js';
 export * from './captions/pages.js';
 export * from './captions/fold.js';
 export * from './captions/align.js';
+export * from './qa/coverage.js';
+export * from './qa/drift.js';
 export * from './script/readability.js';
 export * from './script/targets.js';
 export * from './script/duration.js';

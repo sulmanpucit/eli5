@@ -143,3 +143,34 @@ export function captionsHiddenUntilMs(hook: string, captions: readonly Caption[]
   const lastHookWord = captions[Math.min(words, captions.length) - 1]!;
   return Math.max(0, Math.min(titleCardMs, lastHookWord.endMs));
 }
+
+/** How long the title card shows the hook (apps/video TitleCard); shared so QA uses the renderer's value. */
+export const TITLE_CARD_MS = 2000;
+
+/** How long the last page lingers after its final word ends. */
+export const LAST_PAGE_HOLD_MS = 400;
+
+/**
+ * VID-06: the renderer's visibility rule, shared with the QA coverage check. The active page is the last
+ * page whose startMs <= nowMs, shown until the next page starts; the last page stays LAST_PAGE_HOLD_MS
+ * after its final word ends. Returns the page index, or -1 when nothing is on screen.
+ */
+export function activePageIndex(pages: readonly CaptionPage[], nowMs: number): number {
+  let idx = -1;
+  for (let i = 0; i < pages.length; i++) {
+    if (pages[i]!.startMs <= nowMs) idx = i;
+    else break;
+  }
+  if (idx < 0) return -1;
+  if (idx === pages.length - 1 && nowMs >= pages[idx]!.endMs + LAST_PAGE_HOLD_MS) return -1;
+  return idx;
+}
+
+/** The page on screen at nowMs (see activePageIndex), or null. */
+export function activePage(pages: readonly CaptionPage[], nowMs: number): CaptionPage | null {
+  const idx = activePageIndex(pages, nowMs);
+  return idx < 0 ? null : pages[idx]!;
+}
+
+/** D-22: the paging the renderer uses (CaptionPage); QA pages captions with the same options. */
+export const RENDER_CAPTION_PAGING: Readonly<CaptionPagingOptions> = Object.freeze({ mode: 'sentence' });

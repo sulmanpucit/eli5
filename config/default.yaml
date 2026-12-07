@@ -110,6 +110,22 @@ pipeline:
     wordsPerSec: 2.8
     lengthRevisions: 1
 
+qa:
+  # VID-06 / D-18: the gate in front of every upload (RESEARCH Pattern 7), calibrated on the Phase 2 job.
+  durationSec: [62, 88]
+  lufsTarget: -14
+  lufsTolerance: 0.5
+  maxTruePeakDb: -1.5
+  # pix_th 0.05: dark palettes such as #0B1026 are flagged black at the ffmpeg default 0.10 (Pitfall 1).
+  black: { minSec: 0.5, pixTh: 0.05, picTh: 0.98 }
+  # Freezes that start after the last caption ends are the end tail and are ignored (Pitfall 2).
+  freeze: { noise: 0.001, minSec: 2 }
+  # Measured on the voice-only render: no silence over maxSec before the last caption ends.
+  deadAir: { noiseDb: -40, maxSec: 1.5, maxLeadSec: 0.5 }
+  drift: { noiseDb: -35, minSilenceSec: 0.25, maxMedianMs: 120, maxP90Ms: 250, maxTrendMs: 150, maxEndMs: 400, minOnsets: 10 }
+  # D-17: a QA-blocked topic is handed back; after this many qa_failed jobs it is parked (rejected 'qa_parked').
+  maxQaFailuresPerTopic: 2
+
 publishing:
   # FND-06 kill switch (config form). ELI5_KILL_SWITCH=1 blocks every publisher call; any value other
   # than unset, '', '0' or 'false' is treated as ON (fail closed).
