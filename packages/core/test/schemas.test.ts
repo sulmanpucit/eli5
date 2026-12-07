@@ -119,6 +119,31 @@ describe('ScriptSchema / scriptToNarration (D-06, D-09, WR-06)', () => {
   });
 });
 
+describe('ScriptSchema diagram / cutaway / emoji fields (VID-02, VID-03)', () => {
+  const raw = JSON.parse(readFileSync(new URL('./fixtures/sky-blue-script.json', import.meta.url), 'utf8'));
+
+  it('parses a script with diagram and cutaway set to null', () => {
+    const s = structuredClone(raw);
+    for (const b of s.beats) {
+      b.visual.diagram = null;
+      b.cutaway = null;
+    }
+    expect(() => ScriptSchema.parse(s)).not.toThrow();
+  });
+
+  it('fails when the cutaway key is missing', () => {
+    const s = structuredClone(raw);
+    delete s.beats[0].cutaway;
+    expect(() => ScriptSchema.parse(s)).toThrow();
+  });
+
+  it('fails when a cast member has no emoji', () => {
+    const s = structuredClone(raw);
+    delete s.cast[0].emoji;
+    expect(() => ScriptSchema.parse(s)).toThrow();
+  });
+});
+
 describe('AppConfigSchema', () => {
   it('defaults everything to fakes from an empty object', () => {
     const cfg = AppConfigSchema.parse({});

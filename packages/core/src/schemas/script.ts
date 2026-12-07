@@ -46,16 +46,50 @@ export const CastMemberSchema = z.object({
   id: CastId.describe('camelCase id reused by beats, e.g. "blueWave"'),
   label: z.string().describe('Short name, 1-3 words'),
   look: z.string().describe('One line: how it should be drawn, flat explainer style'),
+  emoji: z.string().describe('ONE emoji that best pictures it, e.g. "🧂"'),
 });
 export type CastMember = z.infer<typeof CastMemberSchema>;
+
+/** VID-02 / D-04: one part, step, side or level of a diagram scene. */
+export const DiagramItemSchema = z.object({
+  label: z.string().describe('1-3 words drawn on the diagram'),
+  value: z
+    .string()
+    .nullable()
+    .describe('An amount this beat says aloud, written the way it is said, e.g. "five times" -> "5x", "2 spoons"; null if none'),
+  cast: CastId.nullable().describe('Cast id drawn for this item, or null'),
+});
+export type DiagramItem = z.infer<typeof DiagramItemSchema>;
+
+/** VID-02: structured data for the four diagram scenes (counts are checked by lintScript). */
+export const DiagramSchema = z.object({
+  subject: CastId.nullable().describe('labeled_diagram: the thing labeled; scale_zoom: the biggest level; else null'),
+  items: z
+    .array(DiagramItemSchema)
+    .describe('labeled_diagram: 2-4 parts; process_flow: 3-4 steps in order; comparison: 2-3 sides; scale_zoom: 2-4 levels, big to small'),
+});
+export type Diagram = z.infer<typeof DiagramSchema>;
+
+/** VID-03 / D-07: a real-world stock footage cutaway shown inside a frame. */
+export const CutawaySchema = z.object({
+  stockQuery: z.string().describe('2-4 plain words naming something filmable, letters and digits only, e.g. "ocean waves beach"'),
+  frame: z.enum(['phone', 'window', 'polaroid']).describe('The frame the real footage is shown in'),
+  label: z.string().describe('1-3 word card label, e.g. "Real ocean"'),
+});
+export type Cutaway = z.infer<typeof CutawaySchema>;
 
 export const VisualSchema = z.object({
   scene: SceneTypeSchema.describe('Scene type for this beat'),
   description: z.string().describe('1-2 sentences: what is on screen, what moves, where it ends'),
   cast: z.array(CastId).describe('Cast ids visible in this scene'),
   motion: MotionSchema.describe('The main movement in this scene'),
-  labels: z.array(z.string()).describe('D-09: up to 4 short on-diagram labels, 1-3 words each, or an empty list'),
+  labels: z
+    .array(z.string())
+    .describe('Non-diagram scenes only: up to 4 short labels, 1-3 words each, or an empty list. Diagram scenes put labels in diagram.items and leave this empty'),
   emphasis: z.string().describe('Exact word or phrase from this beat narration; the key animation fires on it'),
+  diagram: DiagramSchema.nullable().describe(
+    'Required for labeled_diagram, process_flow, comparison and scale_zoom scenes; null for every other scene',
+  ),
 });
 export type Visual = z.infer<typeof VisualSchema>;
 
@@ -65,6 +99,7 @@ export const BeatSchema = z.object({
   role: BeatRoleSchema.describe('The job this beat does in the story'),
   narration: z.string().describe('Spoken text for this scene, 15-45 words, short simple sentences'),
   visual: VisualSchema.describe('The animated scene plan for this beat'),
+  cutaway: CutawaySchema.nullable().describe('D-07: real footage for a "you have seen this" moment; at most 2 per script, never the hook; else null'),
 });
 export type Beat = z.infer<typeof BeatSchema>;
 

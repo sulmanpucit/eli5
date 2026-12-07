@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { JargonConfig } from '../schemas/jargon.js';
-import { DIAGRAM_SCENES, countWords, scriptToNarration, type BeatRole, type Script } from '../schemas/script.js';
+import { DIAGRAM_SCENES, countWords, scriptToNarration, type BeatRole, type SceneType, type Script } from '../schemas/script.js';
+import { numbersInText, valueNumbersSpoken } from './numbers.js';
 import { readability, readabilityWords, splitSentences } from './readability.js';
 import type { WordTargets } from './targets.js';
 
@@ -31,6 +32,13 @@ export const LINT_CODES = [
   'forbidden_chars',
   'narration_chars',
   'meta_commentary',
+  'diagram_missing',
+  'diagram_shape',
+  'diagram_value',
+  'cutaway_count',
+  'cutaway_hook',
+  'cutaway_query',
+  'cast_emoji',
 ] as const;
 
 export const LintIssueSchema = z.object({
@@ -74,16 +82,38 @@ export const LINT_LIMITS = {
   minDiagramScenes: 2,
   /** RESEARCH Pitfall 1: fal eleven-v4 text maxLength. */
   maxNarrationChars: 5000,
+  /** D-08: cutaway beats per script. */
+  maxCutaways: 2,
+  cutawayQueryWords: [2, 4] as const,
+  cutawayQueryMaxChars: 60,
+  /** VID-02: items per diagram scene type. */
+  diagramItems: {
+    labeled_diagram: [2, 4],
+    process_flow: [3, 4],
+    comparison: [2, 3],
+    scale_zoom: [2, 4],
+  } as const satisfies Partial<Record<SceneType, readonly [number, number]>>,
+  maxDiagramLabelWords: 3,
 } as const;
+
+/** T-03-01: a stock query reaches a search API URL; plain words only. */
+const STOCK_QUERY = /^[A-Za-z0-9 ]+$/;
+const PICTOGRAPHIC = /\p{Extended_Pictographic}/u;
+
+/** T-03-05: exactly one grapheme cluster, and it is a pictographic emoji. */
+export function isSingleEmoji(s: string): boolean {
+  const graphemes = [...new Intl.Segmenter('en', { granularity: 'grapheme' }).segment(s)];
+  return graphemes.length === 1 && PICTOGRAPHIC.test(graphemes[0]!.segment);
+}
 
 const INFLECTIONS = '(?:s|es|ed|ing|ic|ical)?';
 
-function escapeRe(s: string): string {
+export function escapeRe(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 /** Whole word/phrase, case-insensitive; inner whitespace matches any run of whitespace. */
-function phraseRe(phrase: string, suffix = ''): RegExp {
+export function phraseRe(phrase: string, suffix = ''): RegExp {
   const body = phrase.trim().split(/\s+/).map(escapeRe).join('\\s+');
   return new RegExp(`(?<![A-Za-z0-9])${body}${suffix}(?![A-Za-z0-9])`, 'i');
 }
@@ -159,6 +189,76 @@ export function lintScript(script: Script, opts: LintOptions): LintIssue[] {
         err('labels', b.id, `label "${label}" must be 1 to ${L.maxLabelWords} words`);
       }
     }
+  }
+
+  // --- Diagrams (VID-02, D-04) ---
+  for (const b of beats) {
+    const scene = b.visual.scene;
+    const diagram = b.visual.diagram;
+    const range = (L.diagramItems as Partial<Record<SceneType, readonly [number, number]>>)[scene];
+    if (!range) {
+      if (diagram !== null) err('diagram_missing', b.id, `${scene} is not a diagram scene; set visual.diagram to null`);
+      continue;
+    }
+    const [lo, hi] = range;
+    if (diagram === null) {
+      err('diagram_missing', b.id, `${scene} scene needs visual.diagram with ${lo} to ${hi} items`);
+      continue;
+    }
+    if (diagram.items.length < lo || diagram.items.length > hi) {
+      err('diagram_shape', b.id, `${scene} diagram has ${diagram.items.length} items; use ${lo} to ${hi}`);
+    }
+    if (b.visual.labels.length > 0) {
+      err('diagram_shape', b.id, 'diagram scenes keep their labels in visual.diagram.items; set visual.labels to []');
+    }
+    for (const id of [diagram.subject, ...diagram.items.map((it) => it.cast)]) {
+      if (id !== null && !castIds.has(id)) err('cast_missing', b.id, `diagram cast id "${id}" is not defined in the top-level cast`);
+    }
+    for (const item of diagram.items) {
+      const n = countWords(item.label);
+      if (n === 0 || n > L.maxDiagramLabelWords) {
+        err('diagram_shape', b.id, `diagram label "${item.label}" must be 1 to ${L.maxDiagramLabelWords} words`);
+      }
+      if (item.value !== null && !valueNumbersSpoken(item.value, b.narration)) {
+        const said = [...numbersInText(b.narration)];
+        const hint = said.length > 0 ? `this beat says ${said.join(', ')}` : 'this beat says no number';
+        err(
+          'diagram_value',
+          b.id,
+          `diagram value "${item.value}" (${item.label}) is not said in this beat's narration (${hint}); write the value the way the beat says it, or set value to null`,
+        );
+      }
+    }
+  }
+
+  // --- Cutaways (D-07, D-08) ---
+  const cutaways = beats.filter((b) => b.cutaway !== null);
+  if (cutaways.length > L.maxCutaways) {
+    err('cutaway_count', null, `script has ${cutaways.length} cutaway beats; use at most ${L.maxCutaways}`);
+  }
+  for (const [i, b] of beats.entries()) {
+    const c = b.cutaway;
+    if (c === null) continue;
+    if (i === 0 || b.role === 'hook') {
+      err('cutaway_hook', b.id, 'no cutaway on the first beat or the hook; set cutaway to null here');
+    }
+    const q = c.stockQuery.trim();
+    const [qlo, qhi] = L.cutawayQueryWords;
+    const qn = countWords(q);
+    if (qn < qlo || qn > qhi || q.length > L.cutawayQueryMaxChars || !STOCK_QUERY.test(q)) {
+      err(
+        'cutaway_query',
+        b.id,
+        `stockQuery "${c.stockQuery}" must be ${qlo} to ${qhi} plain words (letters, digits, spaces), at most ${L.cutawayQueryMaxChars} characters`,
+      );
+    }
+    const ln = countWords(c.label);
+    if (ln === 0 || ln > L.maxLabelWords) err('labels', b.id, `cutaway label "${c.label}" must be 1 to ${L.maxLabelWords} words`);
+  }
+
+  // --- Cast emoji (T-03-05) ---
+  for (const c of script.cast) {
+    if (!isSingleEmoji(c.emoji)) err('cast_emoji', null, `cast "${c.id}" emoji "${c.emoji}" must be exactly one emoji`);
   }
 
   const scenes = beats.map((b) => b.visual.scene);
