@@ -29,6 +29,8 @@ export interface WriteScriptInput {
   structureRoles: readonly BeatRole[];
   /** D-08: spoken-word target derived in code (targetWordRange). */
   targetWords: { min: number; max: number };
+  /** D-08 nudge: cutaway beats to aim for (cutawayTarget(jobId)); lint only enforces at most 2. */
+  cutawayTarget: 0 | 1 | 2;
   /** WR-05: the script being revised, or null for a first draft. */
   previous: Script | null;
   feedback: WriteScriptFeedback;

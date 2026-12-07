@@ -2,7 +2,8 @@ import type { Script } from '@eli5/core';
 
 /**
  * The owner-approved "Why is the sky blue?" beat script (220 words, lints clean), embedded for the fake
- * writer. Identical to packages/core/test/fixtures/sky-blue-script.json (asserted by fake-llm.test.ts).
+ * writer. It exercises all 4 diagram scenes (process_flow, scale_zoom, labeled_diagram, comparison with a
+ * spoken "five times" -> "5x" value), one cutaway beat (b5) and an emoji on every cast member. Identical to packages/core/test/fixtures/sky-blue-script.json (asserted by fake-llm.test.ts).
  */
 export const SKY_BLUE_SCRIPT: Script = {
   "angle": "the sky and the sunset are the same trick",
@@ -15,27 +16,32 @@ export const SKY_BLUE_SCRIPT: Script = {
     {
       "id": "sunbeam",
       "label": "Sunbeam",
-      "look": "a thick white beam of light from the sun"
+      "look": "a thick white beam of light from the sun",
+      "emoji": "☀️"
     },
     {
       "id": "airBit",
       "label": "Air bit",
-      "look": "a tiny round speck, many of them floating"
+      "look": "a tiny round speck, many of them floating",
+      "emoji": "🫧"
     },
     {
       "id": "blueWave",
       "label": "Blue light",
-      "look": "short, tight, fast blue squiggle"
+      "look": "short, tight, fast blue squiggle",
+      "emoji": "🌊"
     },
     {
       "id": "redWave",
       "label": "Red light",
-      "look": "long, slow, wide red squiggle"
+      "look": "long, slow, wide red squiggle",
+      "emoji": "🔴"
     },
     {
       "id": "viewer",
       "label": "You",
-      "look": "simple flat silhouette of a person looking up"
+      "look": "simple flat silhouette of a person looking up",
+      "emoji": "🧍"
     }
   ],
   "beats": [
@@ -49,8 +55,10 @@ export const SKY_BLUE_SCRIPT: Script = {
         "cast": [],
         "motion": "swap",
         "labels": [],
-        "emphasis": "Blue"
-      }
+        "emphasis": "Blue",
+        "diagram": null
+      },
+      "cutaway": null
     },
     {
       "id": "b2",
@@ -63,12 +71,30 @@ export const SKY_BLUE_SCRIPT: Script = {
           "sunbeam"
         ],
         "motion": "split",
-        "labels": [
-          "White light",
-          "Every color"
-        ],
-        "emphasis": "every color"
-      }
+        "labels": [],
+        "emphasis": "every color",
+        "diagram": {
+          "subject": null,
+          "items": [
+            {
+              "label": "White light",
+              "value": null,
+              "cast": "sunbeam"
+            },
+            {
+              "label": "Every color",
+              "value": null,
+              "cast": null
+            },
+            {
+              "label": "One beam",
+              "value": null,
+              "cast": "sunbeam"
+            }
+          ]
+        }
+      },
+      "cutaway": null
     },
     {
       "id": "b3",
@@ -82,12 +108,30 @@ export const SKY_BLUE_SCRIPT: Script = {
           "viewer"
         ],
         "motion": "zoom_in",
-        "labels": [
-          "One breath",
-          "All the sand"
-        ],
-        "emphasis": "One breath"
-      }
+        "labels": [],
+        "emphasis": "One breath",
+        "diagram": {
+          "subject": "viewer",
+          "items": [
+            {
+              "label": "All the sand",
+              "value": null,
+              "cast": null
+            },
+            {
+              "label": "One breath",
+              "value": null,
+              "cast": "viewer"
+            },
+            {
+              "label": "Tiny bits",
+              "value": null,
+              "cast": "airBit"
+            }
+          ]
+        }
+      },
+      "cutaway": null
     },
     {
       "id": "b4",
@@ -101,11 +145,25 @@ export const SKY_BLUE_SCRIPT: Script = {
           "airBit"
         ],
         "motion": "bounce",
-        "labels": [
-          "Tiny air bits"
-        ],
-        "emphasis": "the same"
-      }
+        "labels": [],
+        "emphasis": "the same",
+        "diagram": {
+          "subject": "sunbeam",
+          "items": [
+            {
+              "label": "Sunbeam",
+              "value": null,
+              "cast": "sunbeam"
+            },
+            {
+              "label": "Tiny air bits",
+              "value": null,
+              "cast": "airBit"
+            }
+          ]
+        }
+      },
+      "cutaway": null
     },
     {
       "id": "b5",
@@ -120,11 +178,28 @@ export const SKY_BLUE_SCRIPT: Script = {
           "airBit"
         ],
         "motion": "compare",
-        "labels": [
-          "Long red wave",
-          "Short blue wave"
-        ],
-        "emphasis": "five times"
+        "labels": [],
+        "emphasis": "five times",
+        "diagram": {
+          "subject": null,
+          "items": [
+            {
+              "label": "Long red wave",
+              "value": null,
+              "cast": "redWave"
+            },
+            {
+              "label": "Short blue wave",
+              "value": "5x",
+              "cast": "blueWave"
+            }
+          ]
+        }
+      },
+      "cutaway": {
+        "stockQuery": "ocean waves beach",
+        "frame": "window",
+        "label": "Real ocean"
       }
     },
     {
@@ -139,11 +214,30 @@ export const SKY_BLUE_SCRIPT: Script = {
           "blueWave"
         ],
         "motion": "converge",
-        "labels": [
-          "Less purple"
-        ],
-        "emphasis": "every direction"
-      }
+        "labels": [],
+        "emphasis": "every direction",
+        "diagram": {
+          "subject": "viewer",
+          "items": [
+            {
+              "label": "Blue light",
+              "value": null,
+              "cast": "blueWave"
+            },
+            {
+              "label": "Less purple",
+              "value": null,
+              "cast": null
+            },
+            {
+              "label": "You",
+              "value": null,
+              "cast": "viewer"
+            }
+          ]
+        }
+      },
+      "cutaway": null
     },
     {
       "id": "b7",
@@ -158,12 +252,25 @@ export const SKY_BLUE_SCRIPT: Script = {
           "airBit"
         ],
         "motion": "travel",
-        "labels": [
-          "Noon path",
-          "Sunset path"
-        ],
-        "emphasis": "longer trip"
-      }
+        "labels": [],
+        "emphasis": "longer trip",
+        "diagram": {
+          "subject": null,
+          "items": [
+            {
+              "label": "Noon path",
+              "value": null,
+              "cast": "sunbeam"
+            },
+            {
+              "label": "Sunset path",
+              "value": null,
+              "cast": "sunbeam"
+            }
+          ]
+        }
+      },
+      "cutaway": null
     },
     {
       "id": "b8",
@@ -177,8 +284,10 @@ export const SKY_BLUE_SCRIPT: Script = {
         ],
         "motion": "merge",
         "labels": [],
-        "emphasis": "Same air"
-      }
+        "emphasis": "Same air",
+        "diagram": null
+      },
+      "cutaway": null
     }
   ]
 };

@@ -13,6 +13,7 @@ import {
   type DurationDecision,
   VariationSchema,
   countWords,
+  cutawayTarget,
   factCheckPasses,
   failingClaims,
   lintFeedback,
@@ -220,7 +221,7 @@ export async function runTopicLoop(deps: Deps, ctx: JobCtx, opts: TopicLoopOptio
     const write = async (key: string, previous: Script | null, feedback: Partial<WriteScriptFeedback>): Promise<Script | null> => {
       try {
         const script = await runStage(ctx, `script.${key}`, ScriptSchema, async () => {
-          const res = await writeScript(deps, topic, { variation, previous, feedback });
+          const res = await writeScript(deps, topic, { variation, cutawayTarget: cutawayTarget(ctx.jobId), previous, feedback });
           return { value: res.output, meta: res };
         });
         // WR-06: the word count is computed in code, never taken from the model.

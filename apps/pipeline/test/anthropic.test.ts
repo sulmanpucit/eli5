@@ -90,7 +90,37 @@ describe('Anthropic LlmClient (CONT-03, CONT-04)', () => {
     expect(user).toContain('Hook style: contrast');
     expect(user).toContain('Analogy world: weather');
     expect(user).toContain('Target words: 208-232');
+    expect(user).toContain('Cutaways: aim for 1 cutaway beat(s) (0 to 2 allowed)');
     expect(user).not.toContain('Previous script (JSON):');
+  });
+
+  it('D-08: the cutaway line follows the input cutawayTarget', async () => {
+    for (const n of [0, 2] as const) {
+      const captured: Captured[] = [];
+      await client(scriptFixture, captured).writeScript(writerInput({ cutawayTarget: n }));
+      expect(userText(captured[0]!)).toContain(`Cutaways: aim for ${n} cutaway beat(s)`);
+    }
+  });
+
+  it('the fact-check request carries every diagram label and value and every cutaway label', async () => {
+    const captured: Captured[] = [];
+    await client(factcheckFixture, captured).factCheck({ question: 'Why is the sky blue?', script: sampleScript });
+    const user = userText(captured[0]!);
+    let diagrams = 0;
+    let cutaways = 0;
+    for (const b of sampleScript.beats) {
+      for (const item of b.visual.diagram?.items ?? []) {
+        diagrams++;
+        expect(user).toContain(JSON.stringify(item.label));
+        if (item.value !== null) expect(user).toContain(JSON.stringify(item.value));
+      }
+      if (b.cutaway) {
+        cutaways++;
+        expect(user).toContain(JSON.stringify(b.cutaway.label));
+      }
+    }
+    expect(diagrams).toBeGreaterThan(0);
+    expect(cutaways).toBeGreaterThan(0);
   });
 
   it('the system prompt is rendered from jargon.yaml and the targets (no placeholders left)', async () => {

@@ -11,6 +11,7 @@ export function writerInput(overrides: Partial<WriteScriptInput> = {}): WriteScr
     variation: { structure: 'A-classic', hookStyle: 'contrast', analogyWorld: 'weather' },
     structureRoles: A_CLASSIC,
     targetWords: { min: 208, max: 232 },
+    cutawayTarget: 1,
     previous: null,
     feedback: { fact: null, lint: null, length: null },
     ...overrides,
