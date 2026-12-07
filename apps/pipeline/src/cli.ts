@@ -30,6 +30,8 @@ Commands:
   db migrate [--force]         Apply pending database migrations and exit. Refuses (exit 1) while a
                                job is still running; finish or abandon it first. --force skips
                                that check (not recommended).
+  db status                    Read-only preflight: print pending migration tags and running job ids
+                               as JSON. Never migrates.
   seeds check [--llm]          Report duplicate / near-duplicate seed pairs, safety prefilter hits
                                and kid-directed wording in seeds/seeds.json as JSON. Offline;
                                --llm also asks the configured LLM about near-duplicate pairs.
@@ -67,11 +69,12 @@ async function main(argv: string[]): Promise<number> {
   const [command, sub] = positionals;
   const isRun = command === 'run' && sub === undefined;
   const isMigrate = command === 'db' && sub === 'migrate';
+  const isDbStatus = command === 'db' && sub === 'status';
   const isOauthYoutube = command === 'oauth' && sub === 'youtube';
   const isSeedsCheck = command === 'seeds' && sub === 'check';
   const isVoiceSample = command === 'voice-sample' && sub === undefined;
   const isMusicScan = command === 'music' && sub === 'scan';
-  if (values.help || (!isRun && !isMigrate && !isOauthYoutube && !isSeedsCheck && !isVoiceSample && !isMusicScan)) {
+  if (values.help || (!isRun && !isMigrate && !isDbStatus && !isOauthYoutube && !isSeedsCheck && !isVoiceSample && !isMusicScan)) {
     process.stderr.write(USAGE);
     return values.help ? 0 : 64;
   }
@@ -131,6 +134,14 @@ async function main(argv: string[]): Promise<number> {
       report = await checkSeeds({ seeds, jargon, grey: config.topics.dedupe.grey });
     }
     process.stdout.write(JSON.stringify(report, null, 2) + '\n');
+    return 0;
+  }
+
+  if (isDbStatus) {
+    // Read-only preflight (no migrator, nothing written): pending migration tags and running job ids.
+    const pending = await pendingMigrations(config.db, MIGRATIONS_FOLDER);
+    const runningJobs = await findRunningJobsRaw(config.db);
+    process.stdout.write(JSON.stringify({ pending, runningJobs, safeToMigrate: runningJobs.length === 0 }) + '\n');
     return 0;
   }
 

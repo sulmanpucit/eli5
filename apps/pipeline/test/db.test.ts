@@ -287,6 +287,14 @@ describe('Phase 3 schema: migration 0003 (VID-03, VID-04, VID-05, VID-06)', () =
       });
     }, 60_000);
 
+    it('`pnpm eli5 db status` is read-only: reports pending tags and running jobs, applies nothing', async () => {
+      const url = await db0002(true);
+      const res = runCli(url, ['db', 'status']);
+      expect(res.status, res.stderr).toBe(0);
+      expect(JSON.parse(res.stdout)).toEqual({ pending: [journalTags().at(-1)], runningJobs: ['j_inflight'], safeToMigrate: false });
+      expect(await hasPendingMigrations({ url }, MIGRATIONS_FOLDER)).toBe(true);
+    }, 60_000);
+
     it('with no running job, openDb and `db migrate` both apply 0003', async () => {
       const urlA = await db0002(false);
       (await openDb({ url: urlA })).close();
@@ -316,7 +324,11 @@ function journalTags(): string[] {
 }
 
 function runMigrateCli(url: string, extra: string[]) {
-  return spawnSync('node', ['--import', 'tsx', 'apps/pipeline/src/cli.ts', 'db', 'migrate', ...extra], {
+  return runCli(url, ['db', 'migrate', ...extra]);
+}
+
+function runCli(url: string, args: string[]) {
+  return spawnSync('node', ['--import', 'tsx', 'apps/pipeline/src/cli.ts', ...args], {
     cwd: findRepoRoot(),
     encoding: 'utf8',
     env: { PATH: process.env.PATH, HOME: process.env.HOME, ELI5_NO_DOTENV: '1', ELI5_CONFIG_FILE: 'config/default.yaml', DATABASE_URL: url },
