@@ -45,7 +45,13 @@ vi.mock('../src/stages/mix.js', async (importOriginal) => {
   };
 });
 
-const ENV_KEYS = ['ELI5_KILL_SWITCH', 'ELI5_DRY_RUN'] as const;
+// VID-06: the QA gate needs real media; these stand-ins pass it (qa-stage.test.ts and e2e cover QA).
+vi.mock('../src/stages/qa.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/stages/qa.js')>();
+  return { ...actual, runQa: vi.fn(async () => ({ passed: true, checks: [], videoSha256: 'stand-in', qaMs: 0, grabsDir: null })) };
+});
+
+const ENV_KEYS =['ELI5_KILL_SWITCH', 'ELI5_DRY_RUN'] as const;
 
 /** WR-08: both publish gates read the container's injected env; tests flip switches there. */
 function setEnv(t: TestDeps, name: string, value: string): void {

@@ -46,7 +46,13 @@ vi.mock('../src/stages/mix.js', async (importOriginal) => {
   };
 });
 
-const meta = { provider: 'stub', model: 'stub-model', promptVersion: 'stub-v1' };
+// VID-06: the QA gate needs real media; these stand-ins pass it (qa-stage.test.ts and e2e cover QA).
+vi.mock('../src/stages/qa.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/stages/qa.js')>();
+  return { ...actual, runQa: vi.fn(async () => ({ passed: true, checks: [], videoSha256: 'stand-in', qaMs: 0, grabsDir: null })) };
+});
+
+const meta ={ provider: 'stub', model: 'stub-model', promptVersion: 'stub-v1' };
 
 const good: FactCheck = {
   claims: [{ claim: 'Sunlight bounces', label: 'accurate', reason: 'Rayleigh scattering', fix: null, beatId: 'b5', where: 'narration' }],

@@ -60,6 +60,10 @@ export interface MixVideoInput {
   /** Already picked by the caller (chooseTrack), so the choice feeds the stage's inputSha. */
   track: MusicTrack | null;
   logger: Logger;
+  /** D-17 QA audio retry: added to audio.mix.limiterDb (e.g. -0.5). Default 0. */
+  limiterOffsetDb?: number;
+  /** Output file name inside jobDir (default video.mp4; QA retries write their own file). */
+  outFile?: string;
 }
 
 const finite = (n: number): number | null => (Number.isFinite(n) ? Math.round(n * 10) / 10 : null);
@@ -72,7 +76,9 @@ const finite = (n: number): number | null => (Number.isFinite(n) ? Math.round(n 
  */
 export async function mixVideo(deps: Pick<Deps, 'config' | 'notifier' | 'repo'>, input: MixVideoInput): Promise<MixArtifact> {
   const { jobDir, jobId, voiceVideoPath, narrationPath, logger } = input;
-  const mixCfg = deps.config.audio.mix;
+  const limiterOffsetDb = input.limiterOffsetDb ?? 0;
+  if (!Number.isFinite(limiterOffsetDb)) throw new RangeError(`invalid limiterOffsetDb ${limiterOffsetDb}`);
+  const mixCfg = { ...deps.config.audio.mix, limiterDb: deps.config.audio.mix.limiterDb + limiterOffsetDb };
   const t0 = performance.now();
   const durationSec = (await probe(voiceVideoPath)).durationSec;
   if (durationSec === null) throw new Error('could not probe the rendered video duration');
@@ -80,7 +86,9 @@ export async function mixVideo(deps: Pick<Deps, 'config' | 'notifier' | 'repo'>,
   let voiceLufs: number | null = null;
   if (narrationPath) voiceLufs = finite((await measureLoudness(narrationPath)).integratedLufs);
 
-  const out = path.join(jobDir, MIXED_VIDEO_FILE);
+  const outFile = input.outFile ?? MIXED_VIDEO_FILE;
+  if (path.basename(outFile) !== outFile) throw new Error(`mix output must be a plain file name, got ${outFile}`);
+  const out = path.join(jobDir, outFile);
   if (path.resolve(voiceVideoPath) === path.resolve(out)) throw new Error('the voice-only render must not be the mix output');
   const mixWith = (bed: { file: string; startSec: number; gainDb: number } | null) =>
     mixMusic({ video: voiceVideoPath, narration: narrationPath, track: bed, durationSec, mix: mixCfg, out });

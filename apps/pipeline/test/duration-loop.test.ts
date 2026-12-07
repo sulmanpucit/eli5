@@ -45,6 +45,12 @@ vi.mock('../src/stages/mix.js', async (importOriginal) => {
   };
 });
 
+// VID-06: the QA gate needs real media; these stand-ins pass it (qa-stage.test.ts and e2e cover QA).
+vi.mock('../src/stages/qa.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/stages/qa.js')>();
+  return { ...actual, runQa: vi.fn(async () => ({ passed: true, checks: [], videoSha256: 'stand-in', qaMs: 0, grabsDir: null })) };
+});
+
 function fakeTts(patch: Record<string, number>): (cfg: AppConfig) => void {
   return (cfg) => {
     if (cfg.tts.provider !== 'fake') throw new Error('expected the fake tts provider');
