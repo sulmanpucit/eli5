@@ -4,7 +4,7 @@ import type { Variation, VariationCatalog } from '../schemas/variation.js';
 export const VARIATION_HISTORY = 5;
 
 /** 32-bit string hash (cyrb53 folded to 32 bits); no node:crypto so core stays portable. */
-function hashSeed(seed: string): number {
+export function hashSeed(seed: string): number {
   let h1 = 0xdeadbeef;
   let h2 = 0x41c6ce57;
   for (let i = 0; i < seed.length; i++) {
@@ -18,13 +18,21 @@ function hashSeed(seed: string): number {
 }
 
 /** mulberry32: small deterministic PRNG returning [0, 1). */
-function mulberry32(a: number): () => number {
+export function mulberry32(a: number): () => number {
   return () => {
     a = (a + 0x6d2b79f5) | 0;
     let t = Math.imul(a ^ (a >>> 15), 1 | a);
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+}
+
+/**
+ * D-08 nudge: how many cutaway beats the writer should aim for (0, 1 or 2), seeded by job id so a
+ * resume asks for the same number. Lint only enforces the max of 2, so a missed target costs nothing.
+ */
+export function cutawayTarget(jobId: string): 0 | 1 | 2 {
+  return (hashSeed(jobId) % 3) as 0 | 1 | 2;
 }
 
 const key = (v: Variation): string => `${v.structure}|${v.hookStyle}|${v.analogyWorld}`;

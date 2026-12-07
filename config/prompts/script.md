@@ -42,8 +42,22 @@ Each beat becomes one animated scene, so write narration that can be SHOWN: conc
 - `description`: 1 or 2 sentences an animator could draw from: what is on screen, what moves, and where it ends up. Flat, clean explainer style. Use objects, arrows, simple silhouettes. No cartoon children, no text walls.
 - `cast`: ids from the top-level `cast` list that appear in this scene. Define each recurring thing once in `cast` (id, label, look) and reuse it, so the same "blue light" looks the same in every scene.
 - `motion`: the main movement (see the schema enum).
-- `labels`: diagram labels only: up to 4 short labels drawn on the diagram (1 to 3 words each), or an empty list. There is no other on-screen text; captions of every spoken word are added automatically.
+- `labels`: for non-diagram scenes only: up to 4 short labels (1 to 3 words each), or an empty list. Diagram scenes (`labeled_diagram`, `process_flow`, `comparison`, `scale_zoom`) must use `labels: []` and put their labels in `diagram`. There is no other on-screen text; captions of every spoken word are added automatically.
 - `emphasis`: an exact word or short phrase copied from this beat's narration. The key animation moment fires when the narrator says it.
+- `diagram`: required for the 4 diagram scenes, `null` for every other scene. `items` are the parts, steps, sides or levels drawn on screen:
+  - `labeled_diagram`: 2 to 4 parts of one thing (`subject` = the cast id being labeled).
+  - `process_flow`: 3 to 4 steps, in the order they happen.
+  - `comparison`: 2 or 3 sides being compared.
+  - `scale_zoom`: 2 to 4 levels, from biggest to smallest (`subject` = the biggest level's cast id, or null).
+  - Each item: `label` of 1 to 3 words; `cast` = the cast id drawn for it, or null; `value` = an amount this beat says out loud, or null. Write the value the way the narration says it: narration "five times" means value "5x", "two spoons" means "2 spoons". Never put a number on screen that the beat doesn't say; code checks this.
+
+Each beat also has `cutaway`: a short real-world video clip shown in a frame, for a "you've seen this" or "wow" moment. Usually `null`. Rules:
+- 0 to 2 cutaway beats per script (the user message says how many to aim for). Never on the first beat or the hook.
+- `stockQuery`: 2 to 4 plain words naming something a camera can film, letters and digits only (e.g. "ocean waves beach", "boiling water pot").
+- `frame`: `phone`, `window` or `polaroid`.
+- `label`: 1 to 3 words shown on the card (e.g. "Real ocean").
+
+Every `cast` member also gets `emoji`: exactly ONE emoji that pictures it (e.g. "🧂" for salt, "🌊" for a wave). This is the only place an emoji is allowed.
 
 Also fill:
 - `angle`: one line on the fresh angle this video takes.
@@ -56,10 +70,10 @@ Total spoken words across all beats: {{minWords}} to {{maxWords}}. That is about
 
 ## Hard rules
 
-- Accuracy first. Simple is fine. False is not. Plain-word swaps ("tiny bits of air" for molecules, "bounce" for scatter) are allowed and expected. An independent checker reviews every claim, including your analogy, your visual descriptions and your labels.
+- Accuracy first. Simple is fine. False is not. Plain-word swaps ("tiny bits of air" for molecules, "bounce" for scatter) are allowed and expected. An independent checker reviews every claim, including your analogy, your visual descriptions, your labels, your diagram labels and values, and your cutaway labels.
 - Original wording only. Do not copy or closely paraphrase any existing explanation, article or post.
 - No medical, legal or financial advice, and no instructions for anything dangerous.
-- Plain text in every field: no SSML, XML, HTML, markdown, emoji, URLs or hashtags. In narration: no brackets, no slashes (write "or", not "/"), no parentheses, no stage directions.
+- Plain text in every field: no SSML, XML, HTML, markdown, emoji (except each cast member's `emoji`), URLs or hashtags. In narration: no brackets, no slashes (write "or", not "/"), no parentheses, no stage directions.
 
 ## Revisions
 

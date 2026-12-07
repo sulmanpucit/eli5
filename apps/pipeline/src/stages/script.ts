@@ -4,6 +4,8 @@ import { structureRoles, wordTargets } from './lint.js';
 
 export interface WriteScriptOptions {
   variation: Variation;
+  /** D-08 nudge: cutaway beats to aim for, seeded by job id (cutawayTarget). */
+  cutawayTarget: 0 | 1 | 2;
   /** WR-05: the script being revised, or null for a first draft. */
   previous?: Script | null;
   feedback?: Partial<WriteScriptFeedback>;
@@ -18,6 +20,7 @@ export async function writeScript(deps: Deps, topic: Topic, opts: WriteScriptOpt
     variation: opts.variation,
     structureRoles: structureRoles(deps, opts.variation.structure),
     targetWords: { min: targets.min, max: targets.max },
+    cutawayTarget: opts.cutawayTarget,
     previous: opts.previous ?? null,
     feedback: { fact: opts.feedback?.fact ?? null, lint: opts.feedback?.lint ?? null, length: opts.feedback?.length ?? null },
   });

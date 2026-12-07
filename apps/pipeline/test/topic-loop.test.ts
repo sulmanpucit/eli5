@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { LlmOutputError, type Claim, type FactCheck, type LlmClient, type Script, type WriteScriptInput } from '@eli5/core';
+import { LlmOutputError, cutawayTarget, type Claim, type FactCheck, type LlmClient, type Script, type WriteScriptInput } from '@eli5/core';
 import { fakeScriptFor } from '../src/adapters/llm/fake.js';
 import type { JobCtx } from '../src/orchestrator/checkpoint.js';
 import { SimulatedCrash, runPipeline } from '../src/orchestrator/run.js';
@@ -169,6 +169,16 @@ describe('runTopicLoop (D-09..D-12)', () => {
     expect(second.feedback.lint).toContain('molecule');
     expect(second.feedback.fact).toBeNull();
     expect(llm.factCheck).toHaveBeenCalledTimes(1);
+  });
+
+  it('D-08: every writer call (draft and revision) carries cutawayTarget(jobId)', async () => {
+    const llm = stubLlm([], [withMolecule]);
+    const ctx = await setup(llm);
+    await runTopicLoop(t!.deps, ctx, { topicOverride: null });
+    expect(llm.writeScript.mock.calls.length).toBeGreaterThanOrEqual(2);
+    for (const [input] of llm.writeScript.mock.calls as Array<[WriteScriptInput]>) {
+      expect(input.cutawayTarget).toBe(cutawayTarget('j_loop'));
+    }
   });
 
   it('a hard lint error left after maxLintRevisions rejects the topic with a lint: reason and no fact-check', async () => {

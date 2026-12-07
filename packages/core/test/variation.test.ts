@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { VariationCatalogSchema, isCompatible, pickVariation, type Variation } from '../src/index.js';
+import {
+  VariationCatalogSchema,
+  cutawayTarget,
+  hashSeed,
+  isCompatible,
+  mulberry32,
+  pickVariation,
+  type Variation,
+} from '../src/index.js';
 import { CATALOG } from './fixtures/jargon.js';
 
 const catalog = VariationCatalogSchema.parse(CATALOG);
@@ -44,5 +52,39 @@ describe('pickVariation (CONT-06, D-07)', () => {
     });
     const only: Variation = { structure: 'B-myth-first', hookStyle: 'wrong_answer', analogyWorld: 'kitchen' };
     expect(pickVariation(tiny, [only, only], 'x')).toEqual(only);
+  });
+});
+
+describe('hashSeed / mulberry32 / cutawayTarget (D-08 nudge)', () => {
+  it('hashSeed and mulberry32 are exported, deterministic and in range', () => {
+    expect(hashSeed('j_x')).toBe(hashSeed('j_x'));
+    expect(hashSeed('j_x')).not.toBe(hashSeed('j_y'));
+    expect(Number.isInteger(hashSeed('j_x')) && hashSeed('j_x') >= 0 && hashSeed('j_x') < 2 ** 32).toBe(true);
+    const a = mulberry32(hashSeed('seed'));
+    const b = mulberry32(hashSeed('seed'));
+    for (let i = 0; i < 5; i++) {
+      const x = a();
+      expect(x).toBe(b());
+      expect(x >= 0 && x < 1).toBe(true);
+    }
+  });
+
+  it('pickVariation still uses mulberry32(hashSeed(seed)) (picks unchanged)', () => {
+    const r = mulberry32(hashSeed('job1topic1'));
+    const all: Variation[] = [];
+    for (const structure of Object.keys(catalog.structures)) {
+      for (const hookStyle of catalog.hookStyles) {
+        if (!isCompatible(catalog, { structure, hookStyle })) continue;
+        for (const analogyWorld of catalog.analogyWorlds) all.push({ structure, hookStyle, analogyWorld });
+      }
+    }
+    expect(pickVariation(catalog, [], 'job1topic1')).toEqual(all[Math.floor(r() * all.length)]);
+  });
+
+  it('cutawayTarget is 0, 1 or 2, stable per id, and spreads across ids', () => {
+    expect(cutawayTarget('j_x')).toBe(cutawayTarget('j_x'));
+    expect([0, 1, 2]).toContain(cutawayTarget('j_x'));
+    const seen = new Set(Array.from({ length: 30 }, (_, i) => cutawayTarget(`j_${i}`)));
+    expect(seen).toEqual(new Set([0, 1, 2]));
   });
 });

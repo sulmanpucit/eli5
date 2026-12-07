@@ -34,7 +34,16 @@ function fromPhase1(p1: { hook: string; beats: Array<{ narration: string }>; loo
       id: `b${i + 1}`,
       role: b.role,
       narration: b.narration,
-      visual: { scene: 'labeled_diagram', description: 'd', cast: [], motion: 'appear', labels: [], emphasis: b.narration.split(' ')[0] },
+      visual: {
+        scene: 'labeled_diagram',
+        description: 'd',
+        cast: [],
+        motion: 'appear',
+        labels: [],
+        emphasis: b.narration.split(' ')[0],
+        diagram: { subject: null, items: [{ label: 'a', value: null, cast: null }, { label: 'b', value: null, cast: null }] },
+      },
+      cutaway: null,
     })),
   });
 }
@@ -185,5 +194,92 @@ describe('lintFeedback', () => {
       { code: 'words_total', beatId: null, message: 'too short', severity: 'warning' },
     ]);
     expect(text).toBe('- [banned_word] beat b3: banned word "molecule" (say: "tiny bits")\n- [words_total] script: too short');
+  });
+});
+
+describe('lintScript diagrams (VID-02, D-04)', () => {
+  it('a diagram scene without diagram, or a non-diagram scene with one, is diagram_missing', () => {
+    const s = structuredClone(sky);
+    s.beats[3]!.visual.diagram = null; // b4 labeled_diagram
+    s.beats[0]!.visual.diagram = { subject: null, items: [{ label: 'x', value: null, cast: null }] }; // b1 title_card
+    const hits = errors(lintScript(s, opts)).filter((i) => i.code === 'diagram_missing');
+    expect(hits.map((i) => i.beatId).sort()).toEqual(['b1', 'b4']);
+  });
+
+  it('wrong item counts per type and long labels are diagram_shape', () => {
+    const item = (label: string) => ({ label, value: null, cast: null });
+    const cases: Array<[number, string[]]> = [
+      [1, ['a', 'b']], // b2 process_flow with 2
+      [4, ['a', 'b', 'c', 'd']], // b5 comparison with 4
+      [3, ['a', 'b', 'c', 'd', 'e']], // b4 labeled_diagram with 5
+      [2, ['a', 'too many words here']], // b3 scale_zoom label of 4 words
+    ];
+    for (const [i, labels] of cases) {
+      const s = structuredClone(sky);
+      s.beats[i]!.visual.diagram!.items = labels.map(item);
+      const hit = errors(lintScript(s, opts)).find((x) => x.code === 'diagram_shape');
+      expect(hit, `beat index ${i}`).toBeDefined();
+      expect(hit!.beatId).toBe(s.beats[i]!.id);
+    }
+  });
+
+  it('a diagram beat with visual.labels is diagram_shape', () => {
+    const s = structuredClone(sky);
+    s.beats[3]!.visual.labels = ['Tiny air bits'];
+    expect(codes(lintScript(s, opts))).toContain('diagram_shape');
+  });
+
+  it('a value not spoken in the beat is diagram_value, naming the spoken number', () => {
+    const s = structuredClone(sky);
+    s.beats[4]!.visual.diagram!.items[1]!.value = '3x'; // b5 says "five times"
+    const hit = errors(lintScript(s, opts)).find((i) => i.code === 'diagram_value');
+    expect(hit).toBeDefined();
+    expect(hit!.beatId).toBe('b5');
+    expect(hit!.message).toContain('3x');
+    expect(hit!.message).toContain('5');
+  });
+});
+
+describe('lintScript cutaways (D-07, D-08)', () => {
+  const cut = { stockQuery: 'ocean waves beach', frame: 'window' as const, label: 'Real ocean' };
+
+  it('more than 2 cutaways is cutaway_count', () => {
+    const s = structuredClone(sky);
+    for (const i of [3, 4, 5]) s.beats[i]!.cutaway = { ...cut };
+    expect(codes(lintScript(s, opts))).toContain('cutaway_count');
+  });
+
+  it('a cutaway on beat 1 or a hook beat is cutaway_hook', () => {
+    const s = structuredClone(sky);
+    s.beats[0]!.cutaway = { ...cut };
+    expect(codes(lintScript(s, opts))).toContain('cutaway_hook');
+    const t = structuredClone(sky);
+    t.beats[1]!.role = 'hook';
+    t.beats[1]!.cutaway = { ...cut };
+    const hit = errors(lintScript(t, opts)).find((i) => i.code === 'cutaway_hook');
+    expect(hit?.beatId).toBe('b2');
+  });
+
+  it.each(['ocean', 'a b c d e', 'ocean<script>', `ocean ${'w'.repeat(60)}`])('stockQuery %s is cutaway_query', (q) => {
+    const s = structuredClone(sky);
+    s.beats[4]!.cutaway!.stockQuery = q;
+    expect(codes(lintScript(s, opts))).toContain('cutaway_query');
+  });
+});
+
+describe('lintScript cast emoji', () => {
+  it.each(['', '🌊🌊', 'ab'])('emoji %j is cast_emoji', (e) => {
+    const s = structuredClone(sky);
+    s.cast[0]!.emoji = e;
+    expect(codes(lintScript(s, opts))).toContain('cast_emoji');
+  });
+
+  it('a single emoji and a ZWJ sequence pass', () => {
+    const scientist = String.fromCodePoint(0x1f469, 0x200d, 0x1f52c);
+    for (const e of ['🧂', scientist]) {
+      const s = structuredClone(sky);
+      s.cast[0]!.emoji = e;
+      expect(codes(lintScript(s, opts))).not.toContain('cast_emoji');
+    }
   });
 });

@@ -153,6 +153,7 @@ export function buildWriterMessage(input: WriteScriptInput): string {
     `Structure: ${input.variation.structure} (${input.structureRoles.join(' -> ')})`,
     `Hook style: ${input.variation.hookStyle}`,
     `Analogy world: ${input.variation.analogyWorld}`,
+    `Cutaways: aim for ${input.cutawayTarget} cutaway beat(s) (0 to 2 allowed)`,
     `Target words: ${input.targetWords.min}-${input.targetWords.max}`,
   ];
   if (input.previous) {
