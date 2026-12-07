@@ -1,0 +1,1513 @@
+{
+ "source": "runs/j_20261203095426_0ee289 (Phase 2 live job): props.json captions and hook, script.t3.rev1.lint1.json narration (the approved script), silencedetect n=-35dB d=0.25 silence_end values of video.voice.mp4 (EOF row dropped)",
+ "hook": "Why is the ocean salty? You've probably splashed it up your nose.",
+ "narration": "Why is the ocean salty? You've probably splashed it up your nose. Picture a pot of pasta water on the stove. The salt was hidden in the water the whole time. Let it boil for a long time. The steam floats away into the air. But the salt stays behind in the pot. So the water leaves and the salt stays. But here's the weird part. The ocean is not a pot on a stove. Think about the whole ocean, with no pot at all. So where does all that salt come from? Rain washes tiny bits of salt out of rocks into rivers. Rivers carry that salt down to the sea. Sunshine turns seawater into vapor, but the salt stays. Rivers keep adding salt and some settles into mud on the sea floor. Here's the wow. Every liter of seawater holds about two tablespoons of salt. That balance has held steady for billions of years. The same thing happens in a puddle on a hot sidewalk. Let it dry, and a crust of salt is left behind. Salty lakes work the same way, too. The Dead Sea is so salty you float easily. You float there with almost no effort. So next time you taste the sea and wonder why,",
+ "captions": [
+  {
+   "text": "Why",
+   "startMs": 0,
+   "endMs": 301.88679245283015,
+   "timestampMs": 150.94339622641508,
+   "confidence": null
+  },
+  {
+   "text": " is",
+   "startMs": 377.35849056603774,
+   "endMs": 452.8301886792453,
+   "timestampMs": 415.0943396226415,
+   "confidence": null
+  },
+  {
+   "text": " the",
+   "startMs": 490.566037735849,
+   "endMs": 528.3018867924528,
+   "timestampMs": 509.4339622641509,
+   "confidence": null
+  },
+  {
+   "text": " ocean",
+   "startMs": 679.2452830188679,
+   "endMs": 981.132075471698,
+   "timestampMs": 830.188679245283,
+   "confidence": null
+  },
+  {
+   "text": " salty?",
+   "startMs": 1132.0754716981132,
+   "endMs": 1962.264150943396,
+   "timestampMs": 1547.1698113207547,
+   "confidence": null
+  },
+  {
+   "text": " You've",
+   "startMs": 2037.7358490566037,
+   "endMs": 2264.1509433962265,
+   "timestampMs": 2150.943396226415,
+   "confidence": null
+  },
+  {
+   "text": " probably",
+   "startMs": 2452.830188679245,
+   "endMs": 2641.509433962264,
+   "timestampMs": 2547.1698113207544,
+   "confidence": null
+  },
+  {
+   "text": " splashed",
+   "startMs": 2716.9811320754716,
+   "endMs": 3169.811320754717,
+   "timestampMs": 2943.396226415094,
+   "confidence": null
+  },
+  {
+   "text": " it",
+   "startMs": 3207.547169811321,
+   "endMs": 3245.283018867925,
+   "timestampMs": 3226.415094339623,
+   "confidence": null
+  },
+  {
+   "text": " up",
+   "startMs": 3320.7547169811323,
+   "endMs": 3396.2264150943397,
+   "timestampMs": 3358.4905660377362,
+   "confidence": null
+  },
+  {
+   "text": " your",
+   "startMs": 3471.698113207547,
+   "endMs": 3547.169811320755,
+   "timestampMs": 3509.433962264151,
+   "confidence": null
+  },
+  {
+   "text": " nose.",
+   "startMs": 3584.905660377359,
+   "endMs": 4188.679245283019,
+   "timestampMs": 3886.7924528301883,
+   "confidence": null
+  },
+  {
+   "text": " Picture",
+   "startMs": 4452.830188679246,
+   "endMs": 4754.7169811320755,
+   "timestampMs": 4603.77358490566,
+   "confidence": null
+  },
+  {
+   "text": " a",
+   "startMs": 4792.452830188679,
+   "endMs": 4830.188679245282,
+   "timestampMs": 4811.32075471698,
+   "confidence": null
+  },
+  {
+   "text": " pot",
+   "startMs": 4905.66037735849,
+   "endMs": 5056.603773584905,
+   "timestampMs": 4981.132075471698,
+   "confidence": null
+  },
+  {
+   "text": " of",
+   "startMs": 5132.075471698113,
+   "endMs": 5207.5471698113215,
+   "timestampMs": 5169.811320754717,
+   "confidence": null
+  },
+  {
+   "text": " pasta",
+   "startMs": 5283.018867924529,
+   "endMs": 5660.377358490566,
+   "timestampMs": 5471.698113207547,
+   "confidence": null
+  },
+  {
+   "text": " water",
+   "startMs": 5735.8490566037735,
+   "endMs": 5962.264150943396,
+   "timestampMs": 5849.056603773584,
+   "confidence": null
+  },
+  {
+   "text": " on",
+   "startMs": 6000,
+   "endMs": 6037.735849056604,
+   "timestampMs": 6018.867924528302,
+   "confidence": null
+  },
+  {
+   "text": " the",
+   "startMs": 6113.207547169811,
+   "endMs": 6188.67924528302,
+   "timestampMs": 6150.943396226415,
+   "confidence": null
+  },
+  {
+   "text": " stove.",
+   "startMs": 6264.150943396227,
+   "endMs": 7094.339622641509,
+   "timestampMs": 6679.245283018868,
+   "confidence": null
+  },
+  {
+   "text": " The",
+   "startMs": 7169.811320754717,
+   "endMs": 7245.2830188679245,
+   "timestampMs": 7207.547169811321,
+   "confidence": null
+  },
+  {
+   "text": " salt",
+   "startMs": 7320.754716981131,
+   "endMs": 7547.169811320754,
+   "timestampMs": 7433.962264150943,
+   "confidence": null
+  },
+  {
+   "text": " was",
+   "startMs": 7660.377358490565,
+   "endMs": 7773.5849056603765,
+   "timestampMs": 7716.981132075472,
+   "confidence": null
+  },
+  {
+   "text": " hidden",
+   "startMs": 7849.056603773584,
+   "endMs": 8000,
+   "timestampMs": 7924.528301886792,
+   "confidence": null
+  },
+  {
+   "text": " in",
+   "startMs": 8075.471698113207,
+   "endMs": 8150.943396226415,
+   "timestampMs": 8113.207547169811,
+   "confidence": null
+  },
+  {
+   "text": " the",
+   "startMs": 8226.41509433962,
+   "endMs": 8301.88679245283,
+   "timestampMs": 8264.150943396226,
+   "confidence": null
+  },
+  {
+   "text": " water",
+   "startMs": 8452.830188679243,
+   "endMs": 8603.77358490566,
+   "timestampMs": 8528.301886792453,
+   "confidence": null
+  },
+  {
+   "text": " the",
+   "startMs": 8716.98113207547,
+   "endMs": 8830.188679245282,
+   "timestampMs": 8773.584905660377,
+   "confidence": null
+  },
+  {
+   "text": " whole",
+   "startMs": 8981.132075471698,
+   "endMs": 9132.075471698112,
+   "timestampMs": 9056.603773584906,
+   "confidence": null
+  },
+  {
+   "text": " time.",
+   "startMs": 9547.169811320755,
+   "endMs": 10012.264150943396,
+   "timestampMs": 9779.716981132075,
+   "confidence": null
+  },
+  {
+   "text": " Let",
+   "startMs": 10063.20754716981,
+   "endMs": 10113.20754716981,
+   "timestampMs": 10088.20754716981,
+   "confidence": null
+  },
+  {
+   "text": " it",
+   "startMs": 10188.679245283018,
+   "endMs": 10264.150943396224,
+   "timestampMs": 10226.415094339622,
+   "confidence": null
+  },
+  {
+   "text": " boil",
+   "startMs": 10339.622641509432,
+   "endMs": 10641.509433962263,
+   "timestampMs": 10490.566037735849,
+   "confidence": null
+  },
+  {
+   "text": " for",
+   "startMs": 10679.245283018867,
+   "endMs": 10716.98113207547,
+   "timestampMs": 10698.113207547169,
+   "confidence": null
+  },
+  {
+   "text": " a",
+   "startMs": 10943.396226415094,
+   "endMs": 11068.867924528302,
+   "timestampMs": 11006.132075471698,
+   "confidence": null
+  },
+  {
+   "text": " long",
+   "startMs": 11195.283018867924,
+   "endMs": 11320.754716981131,
+   "timestampMs": 11258.018867924528,
+   "confidence": null
+  },
+  {
+   "text": " time.",
+   "startMs": 11698.113207547169,
+   "endMs": 12150.943396226414,
+   "timestampMs": 11924.528301886792,
+   "confidence": null
+  },
+  {
+   "text": " The",
+   "startMs": 12226.415094339622,
+   "endMs": 12301.886792452831,
+   "timestampMs": 12264.150943396226,
+   "confidence": null
+  },
+  {
+   "text": " steam",
+   "startMs": 12528.301886792455,
+   "endMs": 12754.716981132076,
+   "timestampMs": 12641.509433962265,
+   "confidence": null
+  },
+  {
+   "text": " floats",
+   "startMs": 12867.924528301886,
+   "endMs": 13056.603773584906,
+   "timestampMs": 12962.264150943396,
+   "confidence": null
+  },
+  {
+   "text": " away",
+   "startMs": 13169.811320754716,
+   "endMs": 13283.018867924528,
+   "timestampMs": 13226.415094339622,
+   "confidence": null
+  },
+  {
+   "text": " into",
+   "startMs": 13396.226415094341,
+   "endMs": 13509.433962264151,
+   "timestampMs": 13452.830188679245,
+   "confidence": null
+  },
+  {
+   "text": " the",
+   "startMs": 13547.169811320755,
+   "endMs": 13584.905660377357,
+   "timestampMs": 13566.037735849055,
+   "confidence": null
+  },
+  {
+   "text": " air.",
+   "startMs": 13660.377358490565,
+   "endMs": 14314.150943396227,
+   "timestampMs": 13987.264150943396,
+   "confidence": null
+  },
+  {
+   "text": " But",
+   "startMs": 14365.094339622641,
+   "endMs": 14415.094339622643,
+   "timestampMs": 14390.094339622641,
+   "confidence": null
+  },
+  {
+   "text": " the",
+   "startMs": 14528.301886792453,
+   "endMs": 14641.509433962265,
+   "timestampMs": 14584.905660377357,
+   "confidence": null
+  },
+  {
+   "text": " salt",
+   "startMs": 14830.188679245282,
+   "endMs": 15018.867924528302,
+   "timestampMs": 14924.528301886792,
+   "confidence": null
+  },
+  {
+   "text": " stays",
+   "startMs": 15094.339622641508,
+   "endMs": 15320.754716981133,
+   "timestampMs": 15207.54716981132,
+   "confidence": null
+  },
+  {
+   "text": " behind",
+   "startMs": 15433.962264150947,
+   "endMs": 15698.113207547169,
+   "timestampMs": 15566.037735849055,
+   "confidence": null
+  },
+  {
+   "text": " in",
+   "startMs": 15735.849056603773,
+   "endMs": 15773.58490566038,
+   "timestampMs": 15754.716981132075,
+   "confidence": null
+  },
+  {
+   "text": " the",
+   "startMs": 15849.056603773584,
+   "endMs": 15924.528301886796,
+   "timestampMs": 15886.792452830188,
+   "confidence": null
+  },
+  {
+   "text": " pot.",
+   "startMs": 16264.15094339623,
+   "endMs": 16679.245283018867,
+   "timestampMs": 16471.698113207545,
+   "confidence": null
+  },
+  {
+   "text": " So",
+   "startMs": 16754.716981132075,
+   "endMs": 16830.188679245282,
+   "timestampMs": 16792.45283018868,
+   "confidence": null
+  },
+  {
+   "text": " the",
+   "startMs": 16905.66037735849,
+   "endMs": 16981.132075471698,
+   "timestampMs": 16943.396226415094,
+   "confidence": null
+  },
+  {
+   "text": " water",
+   "startMs": 17132.075471698114,
+   "endMs": 17283.018867924526,
+   "timestampMs": 17207.54716981132,
+   "confidence": null
+  },
+  {
+   "text": " leaves",
+   "startMs": 17358.490566037734,
+   "endMs": 17886.79245283019,
+   "timestampMs": 17622.64150943396,
+   "confidence": null
+  },
+  {
+   "text": " and",
+   "startMs": 17962.264150943396,
+   "endMs": 18037.735849056604,
+   "timestampMs": 18000,
+   "confidence": null
+  },
+  {
+   "text": " the",
+   "startMs": 18113.20754716981,
+   "endMs": 18188.67924528302,
+   "timestampMs": 18150.943396226416,
+   "confidence": null
+  },
+  {
+   "text": " salt",
+   "startMs": 18339.62264150943,
+   "endMs": 18490.566037735847,
+   "timestampMs": 18415.09433962264,
+   "confidence": null
+  },
+  {
+   "text": " stays.",
+   "startMs": 18566.037735849055,
+   "endMs": 19433.96226415094,
+   "timestampMs": 19000,
+   "confidence": null
+  },
+  {
+   "text": " But",
+   "startMs": 19471.698113207545,
+   "endMs": 19547.169811320753,
+   "timestampMs": 19509.43396226415,
+   "confidence": null
+  },
+  {
+   "text": " here's",
+   "startMs": 19622.64150943396,
+   "endMs": 19849.056603773584,
+   "timestampMs": 19735.849056603773,
+   "confidence": null
+  },
+  {
+   "text": " the",
+   "startMs": 19924.528301886792,
+   "endMs": 20075.471698113208,
+   "timestampMs": 20000,
+   "confidence": null
+  },
+  {
+   "text": " weird",
+   "startMs": 20113.20754716981,
+   "endMs": 20377.358490566035,
+   "timestampMs": 20245.28301886792,
+   "confidence": null
+  },
+  {
+   "text": " part.",
+   "startMs": 20679.245283018867,
+   "endMs": 21018.867924528302,
+   "timestampMs": 20849.056603773584,
+   "confidence": null
+  },
+  {
+   "text": " The",
+   "startMs": 21056.603773584906,
+   "endMs": 21132.075471698117,
+   "timestampMs": 21094.33962264151,
+   "confidence": null
+  },
+  {
+   "text": " ocean",
+   "startMs": 21207.547169811318,
+   "endMs": 21433.96226415094,
+   "timestampMs": 21320.75471698113,
+   "confidence": null
+  },
+  {
+   "text": " is",
+   "startMs": 21509.43396226415,
+   "endMs": 21660.377358490565,
+   "timestampMs": 21584.905660377357,
+   "confidence": null
+  },
+  {
+   "text": " not",
+   "startMs": 21735.849056603773,
+   "endMs": 21886.79245283019,
+   "timestampMs": 21811.32075471698,
+   "confidence": null
+  },
+  {
+   "text": " a",
+   "startMs": 22037.735849056604,
+   "endMs": 22075.471698113208,
+   "timestampMs": 22056.603773584906,
+   "confidence": null
+  },
+  {
+   "text": " pot",
+   "startMs": 22113.207547169808,
+   "endMs": 22339.62264150943,
+   "timestampMs": 22226.41509433962,
+   "confidence": null
+  },
+  {
+   "text": " on",
+   "startMs": 22377.358490566035,
+   "endMs": 22415.094339622636,
+   "timestampMs": 22396.226415094337,
+   "confidence": null
+  },
+  {
+   "text": " a",
+   "startMs": 22490.566037735847,
+   "endMs": 22566.03773584905,
+   "timestampMs": 22528.30188679245,
+   "confidence": null
+  },
+  {
+   "text": " stove.",
+   "startMs": 22641.509433962263,
+   "endMs": 23433.96226415094,
+   "timestampMs": 23037.735849056604,
+   "confidence": null
+  },
+  {
+   "text": " Think",
+   "startMs": 23471.698113207545,
+   "endMs": 23547.169811320753,
+   "timestampMs": 23509.43396226415,
+   "confidence": null
+  },
+  {
+   "text": " about",
+   "startMs": 23622.64150943396,
+   "endMs": 23773.584905660377,
+   "timestampMs": 23698.11320754717,
+   "confidence": null
+  },
+  {
+   "text": " the",
+   "startMs": 23849.056603773584,
+   "endMs": 23999.999999999996,
+   "timestampMs": 23924.528301886792,
+   "confidence": null
+  },
+  {
+   "text": " whole",
+   "startMs": 24075.471698113208,
+   "endMs": 24301.886792452824,
+   "timestampMs": 24188.679245283016,
+   "confidence": null
+  },
+  {
+   "text": " ocean,",
+   "startMs": 24377.358490566032,
+   "endMs": 25056.603773584906,
+   "timestampMs": 24716.98113207547,
+   "confidence": null
+  },
+  {
+   "text": " with",
+   "startMs": 25132.07547169811,
+   "endMs": 25207.547169811318,
+   "timestampMs": 25169.811320754714,
+   "confidence": null
+  },
+  {
+   "text": " no",
+   "startMs": 25320.754716981126,
+   "endMs": 25433.962264150938,
+   "timestampMs": 25377.358490566032,
+   "confidence": null
+  },
+  {
+   "text": " pot",
+   "startMs": 25547.169811320753,
+   "endMs": 25660.377358490565,
+   "timestampMs": 25603.77358490566,
+   "confidence": null
+  },
+  {
+   "text": " at",
+   "startMs": 25698.11320754717,
+   "endMs": 25735.84905660377,
+   "timestampMs": 25716.98113207547,
+   "confidence": null
+  },
+  {
+   "text": " all.",
+   "startMs": 25811.32075471698,
+   "endMs": 26566.03773584905,
+   "timestampMs": 26188.679245283016,
+   "confidence": null
+  },
+  {
+   "text": " So",
+   "startMs": 26754.71698113207,
+   "endMs": 26943.39622641509,
+   "timestampMs": 26849.05660377358,
+   "confidence": null
+  },
+  {
+   "text": " where",
+   "startMs": 27018.8679245283,
+   "endMs": 27094.339622641506,
+   "timestampMs": 27056.603773584902,
+   "confidence": null
+  },
+  {
+   "text": " does",
+   "startMs": 27169.811320754714,
+   "endMs": 27245.283018867918,
+   "timestampMs": 27207.547169811314,
+   "confidence": null
+  },
+  {
+   "text": " all",
+   "startMs": 27320.754716981126,
+   "endMs": 27396.226415094334,
+   "timestampMs": 27358.49056603773,
+   "confidence": null
+  },
+  {
+   "text": " that",
+   "startMs": 27471.69811320754,
+   "endMs": 27622.641509433957,
+   "timestampMs": 27547.16981132075,
+   "confidence": null
+  },
+  {
+   "text": " salt",
+   "startMs": 27698.113207547165,
+   "endMs": 27924.52830188679,
+   "timestampMs": 27811.320754716977,
+   "confidence": null
+  },
+  {
+   "text": " come",
+   "startMs": 27999.999999999996,
+   "endMs": 28150.943396226412,
+   "timestampMs": 28075.471698113204,
+   "confidence": null
+  },
+  {
+   "text": " from?",
+   "startMs": 28264.15094339622,
+   "endMs": 28905.660377358487,
+   "timestampMs": 28584.905660377353,
+   "confidence": null
+  },
+  {
+   "text": " Rain",
+   "startMs": 28981.132075471694,
+   "endMs": 29283.018867924522,
+   "timestampMs": 29132.07547169811,
+   "confidence": null
+  },
+  {
+   "text": " washes",
+   "startMs": 29433.962264150938,
+   "endMs": 29735.84905660377,
+   "timestampMs": 29584.905660377353,
+   "confidence": null
+  },
+  {
+   "text": " tiny",
+   "startMs": 29811.320754716973,
+   "endMs": 30113.207547169808,
+   "timestampMs": 29962.26415094339,
+   "confidence": null
+  },
+  {
+   "text": " bits",
+   "startMs": 30188.679245283012,
+   "endMs": 30264.150943396224,
+   "timestampMs": 30226.41509433962,
+   "confidence": null
+  },
+  {
+   "text": " of",
+   "startMs": 30339.622641509428,
+   "endMs": 30415.094339622636,
+   "timestampMs": 30377.358490566032,
+   "confidence": null
+  },
+  {
+   "text": " salt",
+   "startMs": 30490.56603773584,
+   "endMs": 30716.981132075467,
+   "timestampMs": 30603.77358490565,
+   "confidence": null
+  },
+  {
+   "text": " out",
+   "startMs": 30792.45283018867,
+   "endMs": 30867.924528301886,
+   "timestampMs": 30830.18867924528,
+   "confidence": null
+  },
+  {
+   "text": " of",
+   "startMs": 30943.396226415094,
+   "endMs": 31018.867924528295,
+   "timestampMs": 30981.132075471698,
+   "confidence": null
+  },
+  {
+   "text": " rocks",
+   "startMs": 31094.339622641503,
+   "endMs": 31471.698113207538,
+   "timestampMs": 31283.01886792452,
+   "confidence": null
+  },
+  {
+   "text": " into",
+   "startMs": 31547.169811320753,
+   "endMs": 31773.584905660377,
+   "timestampMs": 31660.377358490565,
+   "confidence": null
+  },
+  {
+   "text": " rivers.",
+   "startMs": 32050,
+   "endMs": 32641.509433962256,
+   "timestampMs": 32345.75471698113,
+   "confidence": null
+  },
+  {
+   "text": " Rivers",
+   "startMs": 32679.245283018867,
+   "endMs": 33056.6037735849,
+   "timestampMs": 32867.92452830188,
+   "confidence": null
+  },
+  {
+   "text": " carry",
+   "startMs": 33132.07547169811,
+   "endMs": 33358.49056603773,
+   "timestampMs": 33245.28301886792,
+   "confidence": null
+  },
+  {
+   "text": " that",
+   "startMs": 33433.96226415094,
+   "endMs": 33584.90566037735,
+   "timestampMs": 33509.43396226415,
+   "confidence": null
+  },
+  {
+   "text": " salt",
+   "startMs": 33735.84905660377,
+   "endMs": 33886.79245283018,
+   "timestampMs": 33811.32075471698,
+   "confidence": null
+  },
+  {
+   "text": " down",
+   "startMs": 33999.99999999999,
+   "endMs": 34113.20754716981,
+   "timestampMs": 34056.6037735849,
+   "confidence": null
+  },
+  {
+   "text": " to",
+   "startMs": 34150.94339622641,
+   "endMs": 34188.67924528301,
+   "timestampMs": 34169.81132075471,
+   "confidence": null
+  },
+  {
+   "text": " the",
+   "startMs": 34264.15094339622,
+   "endMs": 34339.62264150943,
+   "timestampMs": 34301.886792452824,
+   "confidence": null
+  },
+  {
+   "text": " sea.",
+   "startMs": 34415.09433962264,
+   "endMs": 35094.3396226415,
+   "timestampMs": 34754.71698113207,
+   "confidence": null
+  },
+  {
+   "text": " Sunshine",
+   "startMs": 35169.81132075471,
+   "endMs": 35622.64150943396,
+   "timestampMs": 35396.22641509434,
+   "confidence": null
+  },
+  {
+   "text": " turns",
+   "startMs": 35698.11320754716,
+   "endMs": 35962.264150943396,
+   "timestampMs": 35830.18867924528,
+   "confidence": null
+  },
+  {
+   "text": " seawater",
+   "startMs": 36000,
+   "endMs": 36452.83018867924,
+   "timestampMs": 36226.41509433962,
+   "confidence": null
+  },
+  {
+   "text": " into",
+   "startMs": 36566.03773584905,
+   "endMs": 36679.245283018856,
+   "timestampMs": 36622.641509433946,
+   "confidence": null
+  },
+  {
+   "text": " vapor,",
+   "startMs": 36754.716981132064,
+   "endMs": 37408.490566037726,
+   "timestampMs": 37081.603773584895,
+   "confidence": null
+  },
+  {
+   "text": " but",
+   "startMs": 37459.43396226414,
+   "endMs": 37509.43396226414,
+   "timestampMs": 37484.43396226414,
+   "confidence": null
+  },
+  {
+   "text": " the",
+   "startMs": 37622.641509433946,
+   "endMs": 37735.849056603765,
+   "timestampMs": 37679.245283018856,
+   "confidence": null
+  },
+  {
+   "text": " salt",
+   "startMs": 37924.52830188678,
+   "endMs": 38113.207547169804,
+   "timestampMs": 38018.867924528284,
+   "confidence": null
+  },
+  {
+   "text": " stays.",
+   "startMs": 38188.67924528301,
+   "endMs": 39056.603773584895,
+   "timestampMs": 38622.64150943395,
+   "confidence": null
+  },
+  {
+   "text": " Rivers",
+   "startMs": 39094.3396226415,
+   "endMs": 39471.69811320754,
+   "timestampMs": 39283.01886792452,
+   "confidence": null
+  },
+  {
+   "text": " keep",
+   "startMs": 39584.90566037734,
+   "endMs": 39698.11320754716,
+   "timestampMs": 39641.50943396225,
+   "confidence": null
+  },
+  {
+   "text": " adding",
+   "startMs": 39773.58490566037,
+   "endMs": 40075.4716981132,
+   "timestampMs": 39924.528301886785,
+   "confidence": null
+  },
+  {
+   "text": " salt",
+   "startMs": 40339.62264150943,
+   "endMs": 40603.77358490565,
+   "timestampMs": 40471.69811320753,
+   "confidence": null
+  },
+  {
+   "text": " and",
+   "startMs": 40679.245283018856,
+   "endMs": 40830.188679245264,
+   "timestampMs": 40754.71698113206,
+   "confidence": null
+  },
+  {
+   "text": " some",
+   "startMs": 40981.13207547169,
+   "endMs": 41132.075471698095,
+   "timestampMs": 41056.60377358489,
+   "confidence": null
+  },
+  {
+   "text": " settles",
+   "startMs": 41207.5471698113,
+   "endMs": 41358.490566037726,
+   "timestampMs": 41283.01886792451,
+   "confidence": null
+  },
+  {
+   "text": " into",
+   "startMs": 41433.96226415093,
+   "endMs": 41660.37735849056,
+   "timestampMs": 41547.16981132074,
+   "confidence": null
+  },
+  {
+   "text": " mud",
+   "startMs": 41735.84905660376,
+   "endMs": 41886.792452830174,
+   "timestampMs": 41811.320754716966,
+   "confidence": null
+  },
+  {
+   "text": " on",
+   "startMs": 41962.26415094339,
+   "endMs": 42037.73584905659,
+   "timestampMs": 41999.999999999985,
+   "confidence": null
+  },
+  {
+   "text": " the",
+   "startMs": 42113.2075471698,
+   "endMs": 42188.679245283005,
+   "timestampMs": 42150.9433962264,
+   "confidence": null
+  },
+  {
+   "text": " sea",
+   "startMs": 42301.886792452824,
+   "endMs": 42415.09433962263,
+   "timestampMs": 42358.49056603772,
+   "confidence": null
+  },
+  {
+   "text": " floor.",
+   "startMs": 42754.71698113206,
+   "endMs": 43132.075471698095,
+   "timestampMs": 42943.396226415076,
+   "confidence": null
+  },
+  {
+   "text": " Here's",
+   "startMs": 43169.81132075471,
+   "endMs": 43396.22641509432,
+   "timestampMs": 43283.01886792451,
+   "confidence": null
+  },
+  {
+   "text": " the",
+   "startMs": 43471.69811320753,
+   "endMs": 43622.641509433946,
+   "timestampMs": 43547.16981132074,
+   "confidence": null
+  },
+  {
+   "text": " wow.",
+   "startMs": 43999.999999999985,
+   "endMs": 44415.094339622636,
+   "timestampMs": 44207.5471698113,
+   "confidence": null
+  },
+  {
+   "text": " Every",
+   "startMs": 44452.83018867924,
+   "endMs": 44754.716981132064,
+   "timestampMs": 44603.77358490565,
+   "confidence": null
+  },
+  {
+   "text": " liter",
+   "startMs": 44830.188679245264,
+   "endMs": 45056.603773584895,
+   "timestampMs": 44943.396226415076,
+   "confidence": null
+  },
+  {
+   "text": " of",
+   "startMs": 45132.0754716981,
+   "endMs": 45207.5471698113,
+   "timestampMs": 45169.8113207547,
+   "confidence": null
+  },
+  {
+   "text": " seawater",
+   "startMs": 45283.01886792451,
+   "endMs": 45886.792452830174,
+   "timestampMs": 45584.90566037734,
+   "confidence": null
+  },
+  {
+   "text": " holds",
+   "startMs": 45962.26415094338,
+   "endMs": 46113.20754716979,
+   "timestampMs": 46037.73584905659,
+   "confidence": null
+  },
+  {
+   "text": " about",
+   "startMs": 46188.679245283005,
+   "endMs": 46490.566037735836,
+   "timestampMs": 46339.62264150942,
+   "confidence": null
+  },
+  {
+   "text": " two",
+   "startMs": 46603.77358490564,
+   "endMs": 46716.98113207545,
+   "timestampMs": 46660.37735849055,
+   "confidence": null
+  },
+  {
+   "text": " tablespoons",
+   "startMs": 46792.45283018866,
+   "endMs": 47396.22641509432,
+   "timestampMs": 47094.33962264149,
+   "confidence": null
+  },
+  {
+   "text": " of",
+   "startMs": 47471.69811320753,
+   "endMs": 47547.16981132074,
+   "timestampMs": 47509.433962264135,
+   "confidence": null
+  },
+  {
+   "text": " salt.",
+   "startMs": 47622.641509433946,
+   "endMs": 48264.15094339621,
+   "timestampMs": 47943.396226415076,
+   "confidence": null
+  },
+  {
+   "text": " That",
+   "startMs": 48301.88679245281,
+   "endMs": 48452.83018867923,
+   "timestampMs": 48377.358490566025,
+   "confidence": null
+  },
+  {
+   "text": " balance",
+   "startMs": 48528.30188679244,
+   "endMs": 48830.188679245264,
+   "timestampMs": 48679.24528301885,
+   "confidence": null
+  },
+  {
+   "text": " has",
+   "startMs": 48905.66037735847,
+   "endMs": 48981.13207547168,
+   "timestampMs": 48943.396226415076,
+   "confidence": null
+  },
+  {
+   "text": " held",
+   "startMs": 49056.60377358489,
+   "endMs": 49283.01886792451,
+   "timestampMs": 49169.8113207547,
+   "confidence": null
+  },
+  {
+   "text": " steady",
+   "startMs": 49358.49056603772,
+   "endMs": 49660.37735849055,
+   "timestampMs": 49509.433962264135,
+   "confidence": null
+  },
+  {
+   "text": " for",
+   "startMs": 49811.320754716966,
+   "endMs": 49962.26415094338,
+   "timestampMs": 49886.792452830174,
+   "confidence": null
+  },
+  {
+   "text": " billions",
+   "startMs": 50037.73584905659,
+   "endMs": 50415.09433962263,
+   "timestampMs": 50226.41509433961,
+   "confidence": null
+  },
+  {
+   "text": " of",
+   "startMs": 50490.566037735836,
+   "endMs": 50641.509433962245,
+   "timestampMs": 50566.03773584904,
+   "confidence": null
+  },
+  {
+   "text": " years.",
+   "startMs": 51056.60377358489,
+   "endMs": 51509.433962264135,
+   "timestampMs": 51283.01886792451,
+   "confidence": null
+  },
+  {
+   "text": " The",
+   "startMs": 51547.16981132074,
+   "endMs": 51622.641509433946,
+   "timestampMs": 51584.90566037734,
+   "confidence": null
+  },
+  {
+   "text": " same",
+   "startMs": 51698.113207547154,
+   "endMs": 51849.05660377357,
+   "timestampMs": 51773.58490566036,
+   "confidence": null
+  },
+  {
+   "text": " thing",
+   "startMs": 51924.52830188678,
+   "endMs": 51999.999999999985,
+   "timestampMs": 51962.26415094338,
+   "confidence": null
+  },
+  {
+   "text": " happens",
+   "startMs": 52150.9433962264,
+   "endMs": 52377.358490566025,
+   "timestampMs": 52264.15094339621,
+   "confidence": null
+  },
+  {
+   "text": " in",
+   "startMs": 52415.09433962263,
+   "endMs": 52452.83018867923,
+   "timestampMs": 52433.96226415093,
+   "confidence": null
+  },
+  {
+   "text": " a",
+   "startMs": 52603.77358490564,
+   "endMs": 52629.24528301885,
+   "timestampMs": 52616.509433962245,
+   "confidence": null
+  },
+  {
+   "text": " puddle",
+   "startMs": 52653.77358490564,
+   "endMs": 52905.66037735847,
+   "timestampMs": 52779.71698113206,
+   "confidence": null
+  },
+  {
+   "text": " on",
+   "startMs": 52943.396226415076,
+   "endMs": 52981.13207547168,
+   "timestampMs": 52962.26415094338,
+   "confidence": null
+  },
+  {
+   "text": " a",
+   "startMs": 53132.075471698095,
+   "endMs": 53207.5471698113,
+   "timestampMs": 53169.8113207547,
+   "confidence": null
+  },
+  {
+   "text": " hot",
+   "startMs": 53283.01886792451,
+   "endMs": 53358.49056603772,
+   "timestampMs": 53320.754716981115,
+   "confidence": null
+  },
+  {
+   "text": " sidewalk.",
+   "startMs": 53433.96226415093,
+   "endMs": 54226.41509433961,
+   "timestampMs": 53830.188679245264,
+   "confidence": null
+  },
+  {
+   "text": " Let",
+   "startMs": 54264.15094339621,
+   "endMs": 54339.62264150942,
+   "timestampMs": 54301.88679245282,
+   "confidence": null
+  },
+  {
+   "text": " it",
+   "startMs": 54415.09433962263,
+   "endMs": 54490.56603773583,
+   "timestampMs": 54452.83018867923,
+   "confidence": null
+  },
+  {
+   "text": " dry,",
+   "startMs": 54566.037735849044,
+   "endMs": 55119.8113207547,
+   "timestampMs": 54842.92452830187,
+   "confidence": null
+  },
+  {
+   "text": " and",
+   "startMs": 55144.33962264149,
+   "endMs": 55169.81132075471,
+   "timestampMs": 55157.075471698095,
+   "confidence": null
+  },
+  {
+   "text": " a",
+   "startMs": 55320.754716981115,
+   "endMs": 55370.754716981115,
+   "timestampMs": 55345.754716981115,
+   "confidence": null
+  },
+  {
+   "text": " crust",
+   "startMs": 55421.69811320753,
+   "endMs": 55622.641509433946,
+   "timestampMs": 55522.16981132074,
+   "confidence": null
+  },
+  {
+   "text": " of",
+   "startMs": 55698.113207547154,
+   "endMs": 55773.58490566036,
+   "timestampMs": 55735.84905660376,
+   "confidence": null
+  },
+  {
+   "text": " salt",
+   "startMs": 55849.05660377357,
+   "endMs": 56075.47169811319,
+   "timestampMs": 55962.26415094338,
+   "confidence": null
+  },
+  {
+   "text": " is",
+   "startMs": 56150.9433962264,
+   "endMs": 56226.41509433961,
+   "timestampMs": 56188.679245283005,
+   "confidence": null
+  },
+  {
+   "text": " left",
+   "startMs": 56301.88679245282,
+   "endMs": 56452.83018867923,
+   "timestampMs": 56377.358490566025,
+   "confidence": null
+  },
+  {
+   "text": " behind.",
+   "startMs": 56566.03773584904,
+   "endMs": 57358.490566037726,
+   "timestampMs": 56962.26415094338,
+   "confidence": null
+  },
+  {
+   "text": " Salty",
+   "startMs": 57433.96226415093,
+   "endMs": 57735.84905660376,
+   "timestampMs": 57584.90566037734,
+   "confidence": null
+  },
+  {
+   "text": " lakes",
+   "startMs": 57811.320754716966,
+   "endMs": 58113.2075471698,
+   "timestampMs": 57962.26415094338,
+   "confidence": null
+  },
+  {
+   "text": " work",
+   "startMs": 58188.679245283005,
+   "endMs": 58264.15094339621,
+   "timestampMs": 58226.41509433961,
+   "confidence": null
+  },
+  {
+   "text": " the",
+   "startMs": 58339.62264150942,
+   "endMs": 58415.09433962263,
+   "timestampMs": 58377.358490566025,
+   "confidence": null
+  },
+  {
+   "text": " same",
+   "startMs": 58490.56603773583,
+   "endMs": 58566.03773584904,
+   "timestampMs": 58528.30188679243,
+   "confidence": null
+  },
+  {
+   "text": " way,",
+   "startMs": 58641.50943396225,
+   "endMs": 58993.396226415076,
+   "timestampMs": 58817.45283018866,
+   "confidence": null
+  },
+  {
+   "text": " too.",
+   "startMs": 59195.28301886791,
+   "endMs": 59433.96226415093,
+   "timestampMs": 59314.62264150942,
+   "confidence": null
+  },
+  {
+   "text": " The",
+   "startMs": 59471.69811320753,
+   "endMs": 59622.641509433946,
+   "timestampMs": 59547.16981132074,
+   "confidence": null
+  },
+  {
+   "text": " Dead",
+   "startMs": 59698.113207547154,
+   "endMs": 59773.58490566036,
+   "timestampMs": 59735.84905660376,
+   "confidence": null
+  },
+  {
+   "text": " Sea",
+   "startMs": 59924.52830188678,
+   "endMs": 59999.999999999985,
+   "timestampMs": 59962.26415094338,
+   "confidence": null
+  },
+  {
+   "text": " is",
+   "startMs": 60075.47169811319,
+   "endMs": 60226.415094339616,
+   "timestampMs": 60150.9433962264,
+   "confidence": null
+  },
+  {
+   "text": " so",
+   "startMs": 60301.88679245282,
+   "endMs": 60528.30188679243,
+   "timestampMs": 60415.09433962262,
+   "confidence": null
+  },
+  {
+   "text": " salty",
+   "startMs": 60603.77358490563,
+   "endMs": 61132.075471698095,
+   "timestampMs": 60867.92452830187,
+   "confidence": null
+  },
+  {
+   "text": " you",
+   "startMs": 61245.28301886791,
+   "endMs": 61358.49056603771,
+   "timestampMs": 61301.88679245282,
+   "confidence": null
+  },
+  {
+   "text": " float",
+   "startMs": 61433.96226415092,
+   "endMs": 61735.84905660376,
+   "timestampMs": 61584.90566037734,
+   "confidence": null
+  },
+  {
+   "text": " easily.",
+   "startMs": 61773.584905660355,
+   "endMs": 62528.30188679243,
+   "timestampMs": 62150.9433962264,
+   "confidence": null
+  },
+  {
+   "text": " You",
+   "startMs": 62566.03773584904,
+   "endMs": 62716.98113207544,
+   "timestampMs": 62641.50943396223,
+   "confidence": null
+  },
+  {
+   "text": " float",
+   "startMs": 62792.45283018866,
+   "endMs": 63018.867924528284,
+   "timestampMs": 62905.66037735847,
+   "confidence": null
+  },
+  {
+   "text": " there",
+   "startMs": 63094.33962264149,
+   "endMs": 63169.811320754714,
+   "timestampMs": 63132.07547169811,
+   "confidence": null
+  },
+  {
+   "text": " with",
+   "startMs": 63245.28301886791,
+   "endMs": 63320.754716981115,
+   "timestampMs": 63283.01886792451,
+   "confidence": null
+  },
+  {
+   "text": " almost",
+   "startMs": 63509.43396226415,
+   "endMs": 63698.113207547154,
+   "timestampMs": 63603.773584905655,
+   "confidence": null
+  },
+  {
+   "text": " no",
+   "startMs": 63773.58490566038,
+   "endMs": 63924.52830188678,
+   "timestampMs": 63849.056603773584,
+   "confidence": null
+  },
+  {
+   "text": " effort.",
+   "startMs": 63999.999999999985,
+   "endMs": 64754.71698113206,
+   "timestampMs": 64377.35849056602,
+   "confidence": null
+  },
+  {
+   "text": " So",
+   "startMs": 64830.188679245264,
+   "endMs": 65132.075471698095,
+   "timestampMs": 64981.13207547168,
+   "confidence": null
+  },
+  {
+   "text": " next",
+   "startMs": 65207.5471698113,
+   "endMs": 65358.49056603772,
+   "timestampMs": 65283.01886792451,
+   "confidence": null
+  },
+  {
+   "text": " time",
+   "startMs": 65433.96226415093,
+   "endMs": 65509.433962264135,
+   "timestampMs": 65471.69811320753,
+   "confidence": null
+  },
+  {
+   "text": " you",
+   "startMs": 65584.90566037734,
+   "endMs": 65660.37735849054,
+   "timestampMs": 65622.64150943395,
+   "confidence": null
+  },
+  {
+   "text": " taste",
+   "startMs": 65735.84905660375,
+   "endMs": 65962.26415094337,
+   "timestampMs": 65849.05660377357,
+   "confidence": null
+  },
+  {
+   "text": " the",
+   "startMs": 66037.73584905658,
+   "endMs": 66113.20754716979,
+   "timestampMs": 66075.4716981132,
+   "confidence": null
+  },
+  {
+   "text": " sea",
+   "startMs": 66188.679245283,
+   "endMs": 66566.03773584904,
+   "timestampMs": 66377.35849056602,
+   "confidence": null
+  },
+  {
+   "text": " and",
+   "startMs": 66641.50943396224,
+   "endMs": 66716.98113207545,
+   "timestampMs": 66679.24528301886,
+   "confidence": null
+  },
+  {
+   "text": " wonder",
+   "startMs": 66792.45283018866,
+   "endMs": 67094.33962264149,
+   "timestampMs": 66943.39622641508,
+   "confidence": null
+  },
+  {
+   "text": " why,",
+   "startMs": 67169.8113207547,
+   "endMs": 67698.11320754715,
+   "timestampMs": 67433.96226415092,
+   "confidence": null
+  }
+ ],
+ "onsetsMs": [
+  2086,
+  4520,
+  7181,
+  10026,
+  12190,
+  14348,
+  16703,
+  19504,
+  21077,
+  23462,
+  25020,
+  26530,
+  28922,
+  32658,
+  35097,
+  37432,
+  39116,
+  40681,
+  43120,
+  44411,
+  48313,
+  51580,
+  54284,
+  57351,
+  59509,
+  62566,
+  64748
+ ]
+}

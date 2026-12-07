@@ -4,11 +4,17 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { readFile } from 'node:fs/promises';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { RunSummarySchema } from '@eli5/core';
+import type { Deps } from '../src/container.js';
 import { openDb } from '../src/db/client.js';
 import { createRepo } from '../src/db/repo.js';
 import { measureLoudness } from '../src/audio/ffmpeg.js';
+import { EXIT_CODES } from '../src/exit-codes.js';
+import { SimulatedCrash, runPipeline } from '../src/orchestrator/run.js';
+import { QA_CHECK_IDS, QaArtifactSchema, type QaArtifact } from '../src/stages/qa.js';
+import { makeTestDeps, type TestDeps } from './helpers/deps.js';
 import { probe } from './helpers/ffprobe.js';
 
 const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
@@ -130,7 +136,144 @@ describe('e2e: pnpm eli5 run with fakes', () => {
       } finally {
         close();
       }
+
+      // VID-06: the fake output passes every QA check before the (fake) upload.
+      const qa = QaArtifactSchema.parse(JSON.parse(await readFile(path.join(jobDir, 'qa.json'), 'utf8')));
+      expect(qa.checks.map((c) => c.id)).toEqual([...QA_CHECK_IDS]);
+      expect(qa.checks.filter((c) => !c.passed)).toEqual([]);
+      expect(qa.passed).toBe(true);
+      expect(qa.grabsDir).toBeNull();
+      expect(existsSync(path.join(jobDir, 'qa.r2.json'))).toBe(false);
     },
     300_000,
   );
 });
+
+/** VID-06 / D-17: the QA gate in front of the upload (in-process, fake adapters). */
+describe('e2e: QA gate (VID-06, D-17)', () => {
+  const QUESTION = 'Why does the moon change shape?';
+  let t: TestDeps | undefined;
+  afterAll(async () => {
+    await t?.cleanup();
+  });
+
+  function spies(deps: Deps) {
+    return {
+      publish: vi.spyOn(deps.publishers.youtube, 'publish'),
+      alert: vi.spyOn(deps.notifier, 'alert'),
+    };
+  }
+
+  it(
+    'a duration failure blocks the upload (qa_failed, exit 3), keeps grabs, hands the topic back; a second failure parks it',
+    async () => {
+      t = await makeTestDeps({ config: (c) => void (c.qa.durationSec = [200, 300]) });
+      const { deps } = t;
+      const s = spies(deps);
+
+      const first = await runPipeline(deps, { topicOverride: QUESTION });
+      expect(first.outcome).toBe('qa_failed');
+      expect(EXIT_CODES[first.outcome]).toBe(3);
+      expect(first.uploads).toEqual([]);
+      expect(s.publish).not.toHaveBeenCalled();
+      expect((await deps.repo.jobs.get(first.jobId))?.status).toBe('qa_failed');
+      const job = (await deps.repo.jobs.get(first.jobId))!;
+      const topicId = job.topicId!;
+      expect((await deps.repo.topics.get(topicId))?.status).toBe('new');
+      expect(existsSync(path.join(job.dir, 'qa', 'contact.jpg'))).toBe(true);
+      // Duration blocks immediately: no retry attempt (no paid or free re-run).
+      expect(existsSync(path.join(job.dir, 'mix.r2.json'))).toBe(false);
+      expect(existsSync(path.join(job.dir, 'qa.r2.json'))).toBe(false);
+      const errors = s.alert.mock.calls.map((c) => c[0]).filter((e) => e.level === 'error' && e.stage === 'qa');
+      expect(errors).toHaveLength(1);
+      expect(errors[0]!.message).toContain('duration');
+      expect(errors[0]!.message).toContain(path.join(job.dir, 'qa'));
+      expect(errors[0]!.message).toContain('handed back (1/2 QA failures)');
+
+      // T-03-07: resuming the job re-runs the (failed) QA instead of reusing it as a pass; still blocked.
+      const qaRow = await deps.repo.stages.get(first.jobId, 'qa');
+      await new Promise((r) => setTimeout(r, 5));
+      const resumed = await runPipeline(deps, { jobId: first.jobId });
+      expect(resumed.outcome).toBe('qa_failed');
+      expect((await deps.repo.stages.get(first.jobId, 'qa'))?.finishedAt).not.toBe(qaRow?.finishedAt);
+      expect(s.publish).not.toHaveBeenCalled();
+
+      // A second qa_failed job on the same topic parks it.
+      s.alert.mockClear();
+      const second = await runPipeline(deps, { topicOverride: QUESTION });
+      expect(second.jobId).not.toBe(first.jobId);
+      expect(second.outcome).toBe('qa_failed');
+      expect(s.publish).not.toHaveBeenCalled();
+      expect(await deps.repo.topics.get(topicId)).toMatchObject({ status: 'rejected', rejectReason: 'qa_parked' });
+      const parked = s.alert.mock.calls.map((c) => c[0]).filter((e) => e.level === 'error' && e.stage === 'qa');
+      expect(parked).toHaveLength(1);
+      expect(parked[0]!.message).toContain('parked after 2 QA failures');
+    },
+    600_000,
+  );
+
+  it(
+    'an audio failure re-mixes once (mix.r2, qa.r2), then passes and uploads the retry video',
+    async () => {
+      await t?.cleanup();
+      t = await makeTestDeps();
+      const { deps } = t;
+      const s = spies(deps);
+      const hook = (stage: string, q: QaArtifact): QaArtifact => {
+        if (stage !== 'qa') return q;
+        const checks = q.checks.map((c) => (c.id === 'loudness' ? { ...c, passed: false, value: '-15.2 LUFS (test hook)' } : c));
+        return { ...q, checks, passed: false };
+      };
+      const summary = await runPipeline(deps, { topicOverride: QUESTION, qaTestHook: hook });
+      expect(summary.outcome).toBe('published');
+      const job = (await deps.repo.jobs.get(summary.jobId))!;
+      for (const stage of ['qa', 'mix.r2', 'qa.r2']) expect((await deps.repo.stages.get(job.id, stage))?.status).toBe('done');
+      expect(await deps.repo.stages.get(job.id, 'render.r2')).toBeNull();
+      expect(path.basename(summary.videoPath!)).toBe('video.r2.mp4');
+      expect(s.publish).toHaveBeenCalledTimes(1);
+      expect(s.publish.mock.calls[0]![0].videoPath).toBe(summary.videoPath);
+      const first = QaArtifactSchema.parse(JSON.parse(await readFile(path.join(job.dir, 'qa.json'), 'utf8')));
+      const retry = QaArtifactSchema.parse(JSON.parse(await readFile(path.join(job.dir, 'qa.r2.json'), 'utf8')));
+      expect(first.passed).toBe(false);
+      expect(retry.passed).toBe(true);
+      expect(retry.checks.map((c) => c.id)).toEqual([...QA_CHECK_IDS]);
+    },
+    600_000,
+  );
+
+  it(
+    'a crash after each QA retry stage resumes without repeating finished stages',
+    async () => {
+      await t?.cleanup();
+      t = await makeTestDeps();
+      const { deps } = t;
+      const hook = (stage: string, q: QaArtifact): QaArtifact => {
+        if (stage !== 'qa') return q;
+        return { ...q, passed: false, checks: q.checks.map((c) => (c.id === 'black' ? { ...c, passed: false, value: 'test hook' } : c)) };
+      };
+      await expect(runPipeline(deps, { topicOverride: QUESTION, qaTestHook: hook, crashAfter: 'qa' })).rejects.toBeInstanceOf(SimulatedCrash);
+      // The job is 'rendered' after the render stage, so it is resumed explicitly by id.
+      const jobId = await latestJobId(deps);
+      const renderRow = await deps.repo.stages.get(jobId, 'render');
+      for (const crashAfter of ['render.r2', 'mix.r2', 'qa.r2']) {
+        await expect(runPipeline(deps, { jobId, qaTestHook: hook, crashAfter })).rejects.toBeInstanceOf(SimulatedCrash);
+        expect((await deps.repo.stages.get(jobId, crashAfter))?.status).toBe('done');
+      }
+      const r2Row = await deps.repo.stages.get(jobId, 'render.r2');
+      const summary = await runPipeline(deps, { jobId, qaTestHook: hook });
+      // Finished renders were reused, not repeated.
+      expect((await deps.repo.stages.get(jobId, 'render'))?.finishedAt).toBe(renderRow?.finishedAt);
+      expect((await deps.repo.stages.get(jobId, 'render.r2'))?.finishedAt).toBe(r2Row?.finishedAt);
+      expect(summary.outcome).toBe('published');
+      expect(path.basename(summary.videoPath!)).toBe('video.r2.mp4');
+      const job = (await deps.repo.jobs.get(jobId))!;
+      expect(existsSync(path.join(job.dir, 'video.voice.r2.mp4'))).toBe(true);
+    },
+    600_000,
+  );
+});
+
+async function latestJobId(deps: Deps): Promise<string> {
+  const rows = await deps.repo.variations.recent(1);
+  return rows[0]!.jobId;
+}

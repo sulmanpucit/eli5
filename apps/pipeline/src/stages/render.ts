@@ -32,6 +32,8 @@ export interface RenderVideoInput {
   jobDir: string;
   props: RenderProps;
   logger: Logger;
+  /** Output file name inside jobDir (default video.voice.mp4; the D-17 QA re-render writes its own file). */
+  outFile?: string;
 }
 
 export interface RenderVideoResult {
@@ -44,13 +46,14 @@ export interface RenderVideoResult {
  * RESEARCH Pattern 5: bundle the @eli5/video entry with a per-job publicDir, then render
  * Eli5Short to <jobDir>/video.voice.mp4 (H.264 + AAC, voice only). Props are re-validated here (T-01-03).
  */
-export async function renderVideo({ jobDir, props, logger }: RenderVideoInput): Promise<RenderVideoResult> {
+export async function renderVideo({ jobDir, props, logger, outFile = VOICE_VIDEO_FILE }: RenderVideoInput): Promise<RenderVideoResult> {
   const inputProps = RenderPropsSchema.parse(props);
+  if (path.basename(outFile) !== outFile) throw new Error(`render output must be a plain file name, got ${outFile}`);
   const entryPoint = require.resolve('@eli5/video');
   const videoDir = path.dirname(require.resolve('@eli5/video/package.json'));
   const publicDir = path.join(jobDir, 'public');
   // The voice-only master (kept for Phase 6 per-platform remixes); the mix stage writes video.mp4.
-  const outputLocation = path.join(jobDir, VOICE_VIDEO_FILE);
+  const outputLocation = path.join(jobDir, outFile);
 
   await mkdir(publicDir, { recursive: true });
   // Fonts and other static assets of the composition (the job's publicDir replaces apps/video/public).

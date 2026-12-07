@@ -19,6 +19,10 @@ export interface ProbeResult {
   sampleRate: number | null;
   /** Audio channel count of the first audio stream (WR-02). */
   channels: number | null;
+  /** VID-06: r_frame_rate of the first video stream, e.g. "30/1". */
+  frameRate: string | null;
+  /** VID-06: pixel format of the first video stream, e.g. "yuv420p". */
+  pixFmt: string | null;
 }
 
 interface FfprobeStream {
@@ -28,6 +32,8 @@ interface FfprobeStream {
   height?: number;
   sample_rate?: string;
   channels?: number;
+  r_frame_rate?: string;
+  pix_fmt?: string;
 }
 
 interface FfprobeJson {
@@ -70,6 +76,8 @@ export async function probe(file: string): Promise<ProbeResult> {
     durationSec: duration !== null && Number.isFinite(duration) ? duration : null,
     sampleRate: rate !== null && Number.isFinite(rate) ? rate : null,
     channels: audio?.channels ?? null,
+    frameRate: video?.r_frame_rate ?? null,
+    pixFmt: video?.pix_fmt ?? null,
   };
 }
 
@@ -157,8 +165,8 @@ export async function measureLoudness(file: string): Promise<LoudnessResult> {
     '-',
   ]);
   const summary = stderr.slice(stderr.lastIndexOf('Summary:'));
-  const i = parseLevel(/\bI:\s+(-?(?:inf|[\d.]+))\s+LUFS/i.exec(summary)?.[1]);
-  const p = parseLevel(/\bPeak:\s+(-?(?:inf|[\d.]+))\s+dBFS/i.exec(summary)?.[1]);
+  const i = parseLevel(summary.match(/\bI:\s+(-?(?:inf|[\d.]+))\s+LUFS/i)?.[1]);
+  const p = parseLevel(summary.match(/\bPeak:\s+(-?(?:inf|[\d.]+))\s+dBFS/i)?.[1]);
   if (i === null || p === null) throw new Error('could not parse ebur128 summary');
   return { integratedLufs: i, truePeakDb: p };
 }
@@ -304,4 +312,120 @@ export async function mixMusic({ video, narration, track, durationSec: D, mix, o
   } finally {
     await Promise.all([premaster, master, tmpMp4].map((f) => rm(f, { force: true })));
   }
+}
+
+// ---------------------------------------------------------------------------------------------------
+// VID-06 / D-18 QA detectors (RESEARCH Pattern 7). T-03-09: argument arrays only, every interpolated
+// number checked with assertNum, output names come from code. T-03-11: every detector run passes
+// -nostdin (without a TTY ffmpeg otherwise waits on stdin and hangs).
+// ---------------------------------------------------------------------------------------------------
+
+export interface VideoDetectConfig {
+  black: { minSec: number; pixTh: number; picTh: number };
+  freeze: { noise: number; minSec: number };
+}
+
+export interface TimeInterval {
+  start: number;
+  /** null when the detector reported a start but no end (runs to the end of the file). */
+  end: number | null;
+}
+
+export interface VideoDetectResult {
+  /** blackdetect intervals (seconds). */
+  black: TimeInterval[];
+  /** freezedetect intervals (seconds). */
+  freezes: TimeInterval[];
+}
+
+const nums = (re: RegExp, text: string): number[] => [...text.matchAll(re)].map((m) => Number(m[1]));
+
+/** Pair start/end values in order; a trailing start without an end gets end null. */
+function pairIntervals(starts: number[], ends: number[]): TimeInterval[] {
+  return starts.map((start, i) => ({ start, end: ends[i] ?? null }));
+}
+
+/** blackdetect + freezedetect in one decode pass over the first video stream. */
+export async function detectVideo(file: string, cfg: VideoDetectConfig): Promise<VideoDetectResult> {
+  const { black, freeze } = cfg;
+  for (const [k, v] of Object.entries({ ...black, freezeNoise: freeze.noise, freezeMinSec: freeze.minSec })) assertNum(k, v);
+  const vf =
+    `blackdetect=d=${fmt(black.minSec)}:pic_th=${fmt(black.picTh)}:pix_th=${fmt(black.pixTh)},` +
+    `freezedetect=n=${fmt(freeze.noise)}:d=${fmt(freeze.minSec)}`;
+  const { stderr } = await run('ffmpeg', ['-nostdin', '-hide_banner', '-nostats', '-i', file, '-map', '0:v:0', '-vf', vf, '-an', '-f', 'null', '-']);
+  const blackIntervals = [...stderr.matchAll(/black_start:\s*([\d.]+)\s+black_end:\s*([\d.]+)/g)].map((m) => ({
+    start: Number(m[1]),
+    end: Number(m[2]),
+  }));
+  const freezes = pairIntervals(nums(/freeze_start:\s*([\d.]+)/g, stderr), nums(/freeze_end:\s*([\d.]+)/g, stderr));
+  return { black: blackIntervals, freezes };
+}
+
+export interface SilenceDetectConfig {
+  noiseDb: number;
+  minSilenceSec: number;
+}
+
+export interface SpeechOnsetsResult {
+  /** Speech onsets (seconds): silence_end values, without the one at end of file. */
+  onsets: number[];
+  /** Silence intervals (seconds); a silence running to the end of the file ends at durationSec. */
+  silences: Array<{ start: number; end: number }>;
+  /** Probed duration of the file (seconds). */
+  durationSec: number;
+}
+
+/** A silence_end this close to the end of the file is the EOF row, not a speech onset. */
+const EOF_EPSILON_SEC = 0.05;
+
+/** silencedetect on the first audio stream: speech onsets and silence intervals. */
+export async function speechOnsets(file: string, cfg: SilenceDetectConfig): Promise<SpeechOnsetsResult> {
+  assertNum('noiseDb', cfg.noiseDb);
+  assertNum('minSilenceSec', cfg.minSilenceSec);
+  const durationSec = (await probe(file)).durationSec;
+  if (durationSec === null) throw new Error('could not probe the media duration');
+  const { stderr } = await run('ffmpeg', [
+    '-nostdin', '-hide_banner', '-nostats', '-i', file, '-map', '0:a:0',
+    '-af', `silencedetect=n=${fmt(cfg.noiseDb)}dB:d=${fmt(cfg.minSilenceSec)}`, '-f', 'null', '-',
+  ]);
+  const silences = pairIntervals(nums(/silence_start:\s*(-?[\d.]+)/g, stderr), nums(/silence_end:\s*([\d.]+)/g, stderr)).map((s) => ({
+    start: Math.max(0, s.start),
+    end: s.end ?? durationSec,
+  }));
+  const onsets = silences.map((s) => s.end).filter((t) => t < durationSec - EOF_EPSILON_SEC);
+  return { onsets, silences, durationSec };
+}
+
+/** Run ffmpeg writing <out>.tmp.<ext> (args end just before the output), then rename it to `out`. */
+async function writeVia(out: string, ext: string, args: string[]): Promise<void> {
+  const tmp = `${out}.tmp.${ext}`;
+  try {
+    await run('ffmpeg', [...args, tmp]);
+    await rename(tmp, out);
+  } catch (e) {
+    await rm(tmp, { force: true });
+    throw e;
+  }
+}
+
+/** One JPEG frame at `sec` (D-17 QA frame grab). */
+export async function grabFrame(file: string, sec: number, out: string): Promise<void> {
+  assertNum('sec', sec);
+  if (sec < 0) throw new RangeError(`invalid frame time ${sec}`);
+  await writeVia(out, 'jpg', ['-nostdin', '-y', '-hide_banner', '-loglevel', 'error', '-ss', fmt(sec), '-i', file, '-frames:v', '1', '-q:v', '3']);
+}
+
+/** cols x rows contact sheet of evenly spaced frames, 270 px wide each (port of spike03 verify.sh). */
+export async function contactSheet(file: string, out: string, cols = 6, rows = 2): Promise<void> {
+  if (!Number.isInteger(cols) || !Number.isInteger(rows) || cols < 1 || rows < 1 || cols * rows > 100) {
+    throw new RangeError(`invalid contact sheet grid ${cols}x${rows}`);
+  }
+  const durationSec = (await probe(file)).durationSec;
+  if (durationSec === null || !(durationSec > 0)) throw new Error('could not probe the video duration');
+  const rate = (cols * rows) / durationSec;
+  assertNum('rate', rate);
+  await writeVia(out, 'jpg', [
+    '-nostdin', '-y', '-hide_banner', '-loglevel', 'error', '-i', file,
+    '-vf', `fps=${String(Math.round(rate * 1e6) / 1e6)},scale=270:-2,tile=${cols}x${rows}`, '-frames:v', '1', '-q:v', '4',
+  ]);
 }

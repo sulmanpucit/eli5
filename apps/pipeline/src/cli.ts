@@ -3,7 +3,8 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { loadConfig } from './config.js';
 import { buildContainer } from './container.js';
-import { openDb } from './db/client.js';
+import { MIGRATIONS_FOLDER, openDb } from './db/client.js';
+import { MigrationBlockedError, findRunningJobsRaw, pendingMigrations } from './db/preflight.js';
 import { EXIT_CODES } from './exit-codes.js';
 import { createLogger } from './logger.js';
 import { runPipeline } from './orchestrator/run.js';
@@ -26,7 +27,11 @@ Commands:
                                Produce one video (fake adapters by default). Resumes the
                                latest unfinished job, or the job given by --job.
                                --dry-run renders but never publishes.
-  db migrate                   Apply pending database migrations and exit
+  db migrate [--force]         Apply pending database migrations and exit. Refuses (exit 1) while a
+                               job is still running; finish or abandon it first. --force skips
+                               that check (not recommended).
+  db status                    Read-only preflight: print pending migration tags and running job ids
+                               as JSON. Never migrates.
   seeds check [--llm]          Report duplicate / near-duplicate seed pairs, safety prefilter hits
                                and kid-directed wording in seeds/seeds.json as JSON. Offline;
                                --llm also asks the configured LLM about near-duplicate pairs.
@@ -57,17 +62,19 @@ async function main(argv: string[]): Promise<number> {
       factors: { type: 'string' },
       engines: { type: 'string' },
       out: { type: 'string' },
+      force: { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
     },
   });
   const [command, sub] = positionals;
   const isRun = command === 'run' && sub === undefined;
   const isMigrate = command === 'db' && sub === 'migrate';
+  const isDbStatus = command === 'db' && sub === 'status';
   const isOauthYoutube = command === 'oauth' && sub === 'youtube';
   const isSeedsCheck = command === 'seeds' && sub === 'check';
   const isVoiceSample = command === 'voice-sample' && sub === undefined;
   const isMusicScan = command === 'music' && sub === 'scan';
-  if (values.help || (!isRun && !isMigrate && !isOauthYoutube && !isSeedsCheck && !isVoiceSample && !isMusicScan)) {
+  if (values.help || (!isRun && !isMigrate && !isDbStatus && !isOauthYoutube && !isSeedsCheck && !isVoiceSample && !isMusicScan)) {
     process.stderr.write(USAGE);
     return values.help ? 0 : 64;
   }
@@ -130,9 +137,28 @@ async function main(argv: string[]): Promise<number> {
     return 0;
   }
 
+  if (isDbStatus) {
+    // Read-only preflight (no migrator, nothing written): pending migration tags and running job ids.
+    const pending = await pendingMigrations(config.db, MIGRATIONS_FOLDER);
+    const runningJobs = await findRunningJobsRaw(config.db);
+    process.stdout.write(JSON.stringify({ pending, runningJobs, safeToMigrate: runningJobs.length === 0 }) + '\n');
+    return 0;
+  }
+
   if (isMigrate) {
+    // Pitfall 6 / T-03-06: never migrate under an in-flight job unless --force. Read-only preflight
+    // (no migrator); prints job ids and tags only, never the DB URL or token.
+    const force = values.force ?? false;
+    const pending = await pendingMigrations(config.db, MIGRATIONS_FOLDER);
+    if (pending.length > 0 && !force) {
+      const running = await findRunningJobsRaw(config.db);
+      if (running.length > 0) {
+        process.stderr.write(`eli5: ${new MigrationBlockedError(running, pending).message} (or pass --force)\n`);
+        return 1;
+      }
+    }
     // openDb always applies pending migrations.
-    const { close } = await openDb(config.db);
+    const { close } = await openDb(config.db, { force });
     close();
     process.stdout.write(JSON.stringify({ migrated: true }) + '\n');
     return 0;

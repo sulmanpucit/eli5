@@ -83,6 +83,54 @@ export const PipelineConfigSchema = z.object({
   duration: DurationConfigSchema.prefault({}),
 });
 
+/**
+ * VID-06 / D-18 (RESEARCH Pattern 7): QA gate thresholds, calibrated on the Phase 2 live job
+ * (j_20261203095426_0ee289: no black, only the 2.03 s end-tail freeze, drift median 37 ms).
+ */
+export const QaConfigSchema = z.object({
+  durationSec: z.tuple([z.number().positive(), z.number().positive()]).default([62, 88]),
+  lufsTarget: z.number().default(-14),
+  lufsTolerance: z.number().positive().default(0.5),
+  maxTruePeakDb: z.number().default(-1.5),
+  /** blackdetect: pix_th 0.05 so dark palettes (#0B1026) are not black (Pitfall 1). */
+  black: z
+    .object({
+      minSec: z.number().positive().default(0.5),
+      pixTh: z.number().min(0).max(1).default(0.05),
+      picTh: z.number().min(0).max(1).default(0.98),
+    })
+    .prefault({}),
+  /** freezedetect; freezes starting after the last caption ends are the end tail (Pitfall 2). */
+  freeze: z
+    .object({
+      noise: z.number().positive().default(0.001),
+      minSec: z.number().positive().default(2),
+    })
+    .prefault({}),
+  /** silencedetect on the voice-only render. */
+  deadAir: z
+    .object({
+      noiseDb: z.number().negative().default(-40),
+      maxSec: z.number().positive().default(1.5),
+      maxLeadSec: z.number().nonnegative().default(0.5),
+    })
+    .prefault({}),
+  drift: z
+    .object({
+      noiseDb: z.number().negative().default(-35),
+      minSilenceSec: z.number().positive().default(0.25),
+      maxMedianMs: z.number().positive().default(120),
+      maxP90Ms: z.number().positive().default(250),
+      maxTrendMs: z.number().positive().default(150),
+      maxEndMs: z.number().positive().default(400),
+      minOnsets: z.number().int().positive().default(10),
+    })
+    .prefault({}),
+  /** D-17: after this many qa_failed jobs a topic is parked (rejected 'qa_parked') instead of handed back. */
+  maxQaFailuresPerTopic: z.number().int().positive().default(2),
+});
+export type QaConfig = z.infer<typeof QaConfigSchema>;
+
 /** FND-06: publishing.enabled false is the config form of the kill switch (ELI5_KILL_SWITCH=1 is the env form). */
 export const PublishingConfigSchema = z.object({
   enabled: z.boolean().default(true),
@@ -101,5 +149,6 @@ export const AppConfigSchema = z.object({
   publisher: PublisherConfigSchema.prefault({}),
   pipeline: PipelineConfigSchema.prefault({}),
   publishing: PublishingConfigSchema.prefault({}),
+  qa: QaConfigSchema.prefault({}),
 });
 export type AppConfig = z.infer<typeof AppConfigSchema>;

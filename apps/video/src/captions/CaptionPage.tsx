@@ -1,22 +1,9 @@
 import React, { useMemo } from 'react';
 import { AbsoluteFill, useCurrentFrame, useVideoConfig } from 'remotion';
-import { toCaptionPages, type Caption, type CaptionPage as Page, type Theme } from '@eli5/core';
+import { RENDER_CAPTION_PAGING, activePage, toCaptionPages, type Caption, type Theme } from '@eli5/core';
 
-/** How long the last page lingers after its final word ends. */
-const LAST_PAGE_HOLD_MS = 400;
-
-/** The active page is the last page whose startMs <= ms, shown until the next page starts. */
-function activePage(pages: readonly Page[], ms: number): Page | null {
-  let idx = -1;
-  for (let i = 0; i < pages.length; i++) {
-    if (pages[i]!.startMs <= ms) idx = i;
-    else break;
-  }
-  if (idx < 0) return null;
-  const page = pages[idx]!;
-  if (idx === pages.length - 1 && ms >= page.endMs + LAST_PAGE_HOLD_MS) return null;
-  return page;
-}
+// VID-06: activePage, LAST_PAGE_HOLD_MS and the paging options live in @eli5/core so the QA coverage
+// check uses exactly the rule this component draws with.
 
 const OUTLINE =
   '0 0 2px #000, 3px 3px 0 rgba(0,0,0,0.85), -3px 3px 0 rgba(0,0,0,0.85), 3px -3px 0 rgba(0,0,0,0.85), -3px -3px 0 rgba(0,0,0,0.85), 0 8px 24px rgba(0,0,0,0.5)';
@@ -31,7 +18,7 @@ export const CaptionPage: React.FC<{ captions: Caption[]; theme: Theme; hiddenUn
   const { fps } = useVideoConfig();
   const ms = (frame / fps) * 1000;
 
-  const pages = useMemo(() => toCaptionPages(captions, { mode: 'sentence' }), [captions]);
+  const pages = useMemo(() => toCaptionPages(captions, RENDER_CAPTION_PAGING), [captions]);
   // WR-03: the title card is showing the same hook words; do not draw them twice.
   if (ms < hiddenUntilMs) return null;
   const page = activePage(pages, ms);

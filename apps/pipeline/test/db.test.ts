@@ -1,7 +1,16 @@
-import { describe, expect, it } from 'vitest';
+import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createClient } from '@libsql/client';
-import { openDb } from '../src/db/client.js';
+import { drizzle } from 'drizzle-orm/libsql';
+import { migrate } from 'drizzle-orm/libsql/migrator';
+import { MIGRATIONS_FOLDER, MigrationBlockedError, openDb } from '../src/db/client.js';
+import { findRunningJobsRaw, hasPendingMigrations, pendingMigrations } from '../src/db/preflight.js';
 import { createRepo } from '../src/db/repo.js';
+import { findRepoRoot } from '../src/repo-root.js';
 
 const TABLES = ['__drizzle_migrations', 'job_stages', 'jobs', 'oauth_tokens', 'topics', 'uploads'];
 
@@ -92,3 +101,236 @@ describe('libSQL state (FND-04)', () => {
     close();
   });
 });
+
+describe('Phase 3 schema: migration 0003 (VID-03, VID-04, VID-05, VID-06)', () => {
+  let tmp: string;
+  beforeAll(async () => {
+    tmp = await mkdtemp(path.join(os.tmpdir(), 'eli5-db3-'));
+  });
+  afterAll(async () => {
+    await rm(tmp, { recursive: true, force: true });
+  });
+  let n = 0;
+  const freshUrl = (): string => `file:${path.join(tmp, `s${++n}.db`)}`;
+
+  it('openDb applies 0003: new tables and columns exist and jobs accept qa_failed', async () => {
+    const { db, client, close } = await openDb({ url: freshUrl() });
+    try {
+      const tables = (await client.execute("select name from sqlite_master where type = 'table'")).rows.map((r) => String(r.name));
+      expect(tables).toEqual(expect.arrayContaining(['stock_clips', 'stock_search_cache']));
+      const cols = async (t: string) => (await client.execute(`pragma table_info(${t})`)).rows.map((r) => String(r.name));
+      expect(await cols('job_variations')).toContain('style');
+      expect(await cols('uploads')).toContain('thumbnail');
+      const repo = createRepo(db);
+      await repo.jobs.create({ id: 'j1', dir: '/tmp/j1' });
+      await repo.jobs.setStatus('j1', 'qa_failed', 'duration');
+      expect(await repo.jobs.get('j1')).toMatchObject({ status: 'qa_failed', error: 'duration' });
+      expect(await pendingMigrations(client, MIGRATIONS_FOLDER)).toEqual([]);
+    } finally {
+      close();
+    }
+  });
+
+  it('a brand-new empty file: DB (no jobs table) migrates cleanly to 0003 through openDb', async () => {
+    const url = freshUrl();
+    expect(await findRunningJobsRaw({ url })).toEqual([]);
+    expect(await hasPendingMigrations({ url }, MIGRATIONS_FOLDER)).toBe(true);
+    const { client, close } = await openDb({ url });
+    try {
+      const tags = (await client.execute('select count(*) as n from __drizzle_migrations')).rows[0]!.n;
+      expect(Number(tags)).toBe(journalTags().length);
+      expect(journalTags().at(-1)).toMatch(/^0003_/);
+    } finally {
+      close();
+    }
+    expect(await hasPendingMigrations({ url }, MIGRATIONS_FOLDER)).toBe(false);
+  });
+
+  it('style round-trip: setStyle / getStyle / recentStyles', async () => {
+    const { db, close } = await openDb({ url: freshUrl() });
+    try {
+      const repo = createRepo(db);
+      const v = { structure: 'A-x', hookStyle: 'h', analogyWorld: 'w' };
+      await repo.variations.record({ ...v, jobId: 'j1', topicId: 't1' });
+      await new Promise((r) => setTimeout(r, 5));
+      await repo.variations.record({ ...v, jobId: 'j2', topicId: 't2' });
+      await new Promise((r) => setTimeout(r, 5));
+      await repo.variations.record({ ...v, jobId: 'j3', topicId: 't3' });
+      expect(await repo.variations.getStyle('j1')).toBeNull();
+      await repo.variations.setStyle('j1', { palette: 'sunset', motion: 2 });
+      await repo.variations.setStyle('j3', { palette: 'ocean' });
+      expect(await repo.variations.getStyle('j1')).toEqual({ palette: 'sunset', motion: 2 });
+      expect(await repo.variations.getStyle('nope')).toBeNull();
+      expect(await repo.variations.recentStyles(10)).toEqual([
+        { jobId: 'j3', style: { palette: 'ocean' } },
+        { jobId: 'j1', style: { palette: 'sunset', motion: 2 } },
+      ]);
+      expect(await repo.variations.recentStyles(1)).toHaveLength(1);
+    } finally {
+      close();
+    }
+  });
+
+  it('getStyle returns null for an unparsable style', async () => {
+    const { db, client, close } = await openDb({ url: freshUrl() });
+    try {
+      const repo = createRepo(db);
+      await repo.variations.record({ structure: 'A', hookStyle: 'h', analogyWorld: 'w', jobId: 'j1', topicId: 't1' });
+      await client.execute("update job_variations set style = '{broken' where jobId = 'j1'");
+      expect(await repo.variations.getStyle('j1')).toBeNull();
+      expect(await repo.variations.recentStyles(5)).toEqual([]);
+    } finally {
+      close();
+    }
+  });
+
+  it('thumbnail status, stock clips and the stock search cache', async () => {
+    const { db, client, close } = await openDb({ url: freshUrl() });
+    try {
+      const repo = createRepo(db);
+      await repo.uploads.set('j1', 'youtube', { status: 'posted' });
+      await repo.uploads.setThumbnail('j1', 'youtube', 'unsupported');
+      expect((await repo.uploads.get('j1', 'youtube'))?.thumbnail).toBe('unsupported');
+
+      const clip = {
+        jobId: 'j1', beatId: 'b3', provider: 'pexels', providerId: '123', pageUrl: 'https://www.pexels.com/video/123/',
+        author: 'A', authorUrl: null, license: 'Pexels License', query: 'ocean waves', downloadedAt: new Date().toISOString(), fileSha256: 'aa',
+      };
+      await repo.stockClips.record(clip);
+      await repo.stockClips.record({ ...clip, providerId: '456' });
+      await repo.stockClips.record({ ...clip, beatId: 'b5' });
+      const listed = await repo.stockClips.listForJob('j1');
+      expect(listed.map((c) => [c.beatId, c.providerId])).toEqual([['b3', '456'], ['b5', '123']]);
+
+      await repo.stockCache.put('pixabay', 'ocean waves', '{"hits":[]}');
+      expect(await repo.stockCache.get('pixabay', 'ocean waves', 24 * 3600_000)).toBe('{"hits":[]}');
+      expect(await repo.stockCache.get('pexels', 'ocean waves', 24 * 3600_000)).toBeNull();
+      // Older than maxAgeMs: a miss.
+      const old = new Date(Date.now() - 25 * 3600_000).toISOString();
+      await client.execute({ sql: 'update stock_search_cache set fetchedAt = ? where provider = ?', args: [old, 'pixabay'] });
+      expect(await repo.stockCache.get('pixabay', 'ocean waves', 24 * 3600_000)).toBeNull();
+      await repo.stockCache.put('pixabay', 'ocean waves', '{"hits":[1]}');
+      expect(await repo.stockCache.get('pixabay', 'ocean waves', 24 * 3600_000)).toBe('{"hits":[1]}');
+    } finally {
+      close();
+    }
+  });
+
+  it('countByTopicAndStatus counts qa_failed jobs per topic', async () => {
+    const { db, close } = await openDb({ url: freshUrl() });
+    try {
+      const repo = createRepo(db);
+      await repo.jobs.create({ id: 'j1', topicId: 't1', dir: '/tmp/j1' });
+      await repo.jobs.create({ id: 'j2', topicId: 't1', dir: '/tmp/j2' });
+      await repo.jobs.create({ id: 'j3', topicId: 't2', dir: '/tmp/j3' });
+      expect(await repo.jobs.countByTopicAndStatus('t1', 'qa_failed')).toBe(0);
+      await repo.jobs.setStatus('j1', 'qa_failed');
+      await repo.jobs.setStatus('j3', 'qa_failed');
+      expect(await repo.jobs.countByTopicAndStatus('t1', 'qa_failed')).toBe(1);
+      await repo.jobs.setStatus('j2', 'qa_failed');
+      expect(await repo.jobs.countByTopicAndStatus('t1', 'qa_failed')).toBe(2);
+      expect(await repo.jobs.countByTopicAndStatus('t2', 'qa_failed')).toBe(1);
+    } finally {
+      close();
+    }
+  });
+
+  describe('migration guard (Pitfall 6, T-03-06)', () => {
+    /** A file DB migrated only through 0002, optionally with a running job. */
+    async function db0002(withRunningJob: boolean): Promise<string> {
+      const folder = path.join(tmp, `mig-${++n}`);
+      await cp(MIGRATIONS_FOLDER, folder, { recursive: true });
+      const journalFile = path.join(folder, 'meta', '_journal.json');
+      const journal = JSON.parse(await readFile(journalFile, 'utf8')) as { entries: Array<{ tag: string }> };
+      journal.entries = journal.entries.filter((e) => !e.tag.startsWith('0003_'));
+      await writeFile(journalFile, JSON.stringify(journal));
+      const url = freshUrl();
+      const client = createClient({ url });
+      try {
+        await migrate(drizzle(client), { migrationsFolder: folder });
+        if (withRunningJob) {
+          await client.execute(
+            "insert into jobs (id, dir, status, createdAt, updatedAt) values ('j_inflight', '/tmp/x', 'running', '2026-12-07T00:00:00Z', '2026-12-07T00:00:00Z')",
+          );
+        }
+      } finally {
+        client.close();
+      }
+      return url;
+    }
+
+    it('openDb throws MigrationBlockedError naming the running job on a 0002 DB', async () => {
+      const url = await db0002(true);
+      expect(await pendingMigrations({ url }, MIGRATIONS_FOLDER)).toEqual([journalTags().at(-1)]);
+      expect(await findRunningJobsRaw({ url })).toEqual(['j_inflight']);
+      const err = await openDb({ url }).then(
+        () => null,
+        (e: unknown) => e,
+      );
+      expect(err).toBeInstanceOf(MigrationBlockedError);
+      expect((err as Error).message).toContain('j_inflight');
+      expect((err as Error).message).toContain('finish or abandon these jobs, then run `pnpm eli5 db migrate`');
+      // Nothing was applied.
+      expect(await hasPendingMigrations({ url }, MIGRATIONS_FOLDER)).toBe(true);
+    });
+
+    it('`pnpm eli5 db migrate` exits 1 naming the job without --force, applies with --force', () => {
+      // Sync wrapper: build the DB first, then spawn the CLI twice.
+      return db0002(true).then((url) => {
+        const blocked = runMigrateCli(url, []);
+        expect(blocked.status).toBe(1);
+        expect(blocked.stderr).toContain('j_inflight');
+        expect(blocked.stdout).not.toContain('migrated');
+        const forced = runMigrateCli(url, ['--force']);
+        expect(forced.status, forced.stderr).toBe(0);
+        expect(forced.stdout.trim()).toBe('{"migrated":true}');
+      });
+    }, 60_000);
+
+    it('`pnpm eli5 db status` is read-only: reports pending tags and running jobs, applies nothing', async () => {
+      const url = await db0002(true);
+      const res = runCli(url, ['db', 'status']);
+      expect(res.status, res.stderr).toBe(0);
+      expect(JSON.parse(res.stdout)).toEqual({ pending: [journalTags().at(-1)], runningJobs: ['j_inflight'], safeToMigrate: false });
+      expect(await hasPendingMigrations({ url }, MIGRATIONS_FOLDER)).toBe(true);
+    }, 60_000);
+
+    it('with no running job, openDb and `db migrate` both apply 0003', async () => {
+      const urlA = await db0002(false);
+      (await openDb({ url: urlA })).close();
+      expect(await hasPendingMigrations({ url: urlA }, MIGRATIONS_FOLDER)).toBe(false);
+
+      const urlB = await db0002(false);
+      const res = runMigrateCli(urlB, []);
+      expect(res.status, res.stderr).toBe(0);
+      expect(res.stdout.trim()).toBe('{"migrated":true}');
+      expect(await hasPendingMigrations({ url: urlB }, MIGRATIONS_FOLDER)).toBe(false);
+    }, 60_000);
+
+    it('a running job on an up-to-date DB does not block openDb', async () => {
+      const url = freshUrl();
+      const first = await openDb({ url });
+      await createRepo(first.db).jobs.create({ id: 'j_live', dir: '/tmp/l' });
+      first.close();
+      const again = await openDb({ url });
+      again.close();
+    });
+  });
+});
+
+function journalTags(): string[] {
+  const j = JSON.parse(readFileSync(path.join(MIGRATIONS_FOLDER, 'meta', '_journal.json'), 'utf8')) as { entries: Array<{ tag: string }> };
+  return j.entries.map((e) => e.tag);
+}
+
+function runMigrateCli(url: string, extra: string[]) {
+  return runCli(url, ['db', 'migrate', ...extra]);
+}
+
+function runCli(url: string, args: string[]) {
+  return spawnSync('node', ['--import', 'tsx', 'apps/pipeline/src/cli.ts', ...args], {
+    cwd: findRepoRoot(),
+    encoding: 'utf8',
+    env: { PATH: process.env.PATH, HOME: process.env.HOME, ELI5_NO_DOTENV: '1', ELI5_CONFIG_FILE: 'config/default.yaml', DATABASE_URL: url },
+  });
+}
