@@ -401,7 +401,7 @@ export async function runPipeline(deps: Deps, opts: RunOptions = {}): Promise<Ru
 
   let upload;
   try {
-    upload = await uploadStage(deps, job, finalVideo, metadata, { dryRun: opts.dryRun ?? false, logger: log });
+    upload = await uploadStage(deps, job, finalVideo, metadata, { dryRun: opts.dryRun ?? false, logger: log, coverPath });
   } catch (e) {
     if (!(e instanceof UploadFailedError)) throw e;
     // A failed upload keeps burning the topic (unchanged; retry semantics are CR-01, Phase 2).
