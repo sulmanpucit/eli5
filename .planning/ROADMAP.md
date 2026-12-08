@@ -116,12 +116,12 @@ Plans:
   3. Caption style, color theme and layout change between consecutive videos, drawn from the configured pool. Each video gets a cover/thumbnail frame.
   4. A render that fails any QA check blocks the upload and alerts the operator. The checks are: duration outside 62-88s (ffprobe), bad loudness, black or frozen frames, caption-audio drift, and wrong resolution.
 
-**Plans:** 10 plans
+**Plans:** 2/10 plans executed
 Plans:
 **Wave 1**
 
-- [ ] 03-01-PLAN.md — Writer plans the scenes: diagram data, 0-2 cutaway beats with stockQuery, cast emoji; lint enforces diagram numbers match narration (D-04) and cutaway rules (VID-02, VID-03)
-- [ ] 03-02-PLAN.md — QA gate between mix and upload (all D-18 checks, one free retry, block + alert + qa_failed, topic parked after 2 QA failures), the single migration 0003 for all Phase 3 tables/columns with running-job guards on openDb and `db migrate`, and the [BLOCKING] owner-approved live Turso migration (VID-06)
+- [x] 03-01-PLAN.md — Writer plans the scenes: diagram data, 0-2 cutaway beats with stockQuery, cast emoji; lint enforces diagram numbers match narration (D-04) and cutaway rules (VID-02, VID-03)
+- [x] 03-02-PLAN.md — QA gate between mix and upload (all D-18 checks, one free retry, block + alert + qa_failed, topic parked after 2 QA failures), the single migration 0003 for all Phase 3 tables/columns with running-job guards on openDb and `db migrate`, and the [BLOCKING] owner-approved live Turso migration (VID-06)
 
 **Wave 2** *(blocked on Wave 1 completion, including the 03-02 live-migration checkpoint)*
 
@@ -207,7 +207,7 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 (Phase 3 can overlap
 |-------|----------------|--------|-----------|
 | 1. Walking Skeleton and Long-Lead Setup | 7/7 | Complete    | 2026-12-02 |
 | 2. Content and Voice Quality | 5/5 | Complete    | 2026-12-03 |
-| 3. Visual Differentiation and QA Gate | 0/10 | Planned | - |
+| 3. Visual Differentiation and QA Gate | 2/10 | In Progress|  |
 | 4. Unattended YouTube Publishing | 0/TBD | Not started | - |
 | 5. Affiliate Link Hub | 0/TBD | Not started | - |
 | 6. TikTok and Meta Publishing | 0/TBD | Not started | - |
