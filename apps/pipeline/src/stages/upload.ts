@@ -1,4 +1,5 @@
-import type { PublishMetadata, UploadSummary } from '@eli5/core';
+import { access } from 'node:fs/promises';
+import type { PublishMetadata, Publisher, ThumbnailResult, UploadSummary } from '@eli5/core';
 import type { Deps } from '../container.js';
 import type { JobRow, UploadRow } from '../db/schema.js';
 import type { Logger } from '../logger.js';
@@ -14,6 +15,8 @@ export interface UploadStageOptions {
   /** CLI --dry-run. */
   dryRun?: boolean;
   logger: Logger;
+  /** VID-05: <jobDir>/cover.jpg from the cover stage; null/absent or a missing file skips the thumbnail. */
+  coverPath?: string | null;
 }
 
 /** Thrown after the uploads row was marked 'failed'. The message is the publisher's error message only. */
@@ -35,6 +38,45 @@ export function toUploadSummary(row: UploadRow): UploadSummary {
     url: row.url,
     privacyReported: row.privacyReported,
   };
+}
+
+/**
+ * VID-05 / D-19 / T-03-25: set the cover as the thumbnail of a posted video and record the outcome on the
+ * upload row. Runs after 'posted' is persisted, in its own try/catch: nothing here can change the upload.
+ */
+async function attachThumbnail(
+  deps: Deps,
+  publisher: Publisher,
+  jobId: string,
+  remoteId: string,
+  coverPath: string | null | undefined,
+  log: Logger,
+): Promise<ThumbnailResult | null> {
+  if (!coverPath || !publisher.setThumbnail) return null;
+  const present = await access(coverPath).then(
+    () => true,
+    () => false,
+  );
+  if (!present) {
+    log.warn({ stage: 'upload', coverPath }, 'no cover file; thumbnail skipped');
+    return null;
+  }
+  let status: ThumbnailResult;
+  try {
+    status = await publisher.setThumbnail(remoteId, coverPath);
+  } catch (e) {
+    status = 'failed';
+    log.warn({ stage: 'upload', remoteId, error: e instanceof Error ? e.message : String(e) }, 'setThumbnail threw; recorded as failed');
+  }
+  try {
+    await deps.repo.uploads.setThumbnail(jobId, PLATFORM, status);
+  } catch (e) {
+    log.warn({ stage: 'upload', remoteId, thumbnail: status, error: e instanceof Error ? e.message : String(e) }, 'could not record the thumbnail status');
+    return null;
+  }
+  if (status === 'set') log.info({ stage: 'upload', remoteId, thumbnail: status }, 'thumbnail set');
+  else log.warn({ stage: 'upload', remoteId, thumbnail: status }, `thumbnail not set (${status})`);
+  return status;
 }
 
 /** Privacy the config asks for. Plan 05 adds publisher.youtube.privacy; the fake has none. */
@@ -64,6 +106,11 @@ export async function uploadStage(
   const existing = await repo.uploads.get(job.id, PLATFORM);
   if (existing?.status === 'posted') {
     log.info({ stage: 'upload', remoteId: existing.remoteId }, 'already posted, not re-publishing');
+    // A run killed between 'posted' and the thumbnail call tries the thumbnail once more on resume.
+    if (existing.thumbnail === null && existing.remoteId && !isKillSwitchOn(config, deps.env)) {
+      const thumbnail = await attachThumbnail(deps, publisher, job.id, existing.remoteId, opts.coverPath, log);
+      if (thumbnail !== null) return { ...existing, thumbnail };
+    }
     return existing;
   }
 
@@ -94,6 +141,7 @@ export async function uploadStage(
   // (e) Last check immediately before the publisher call.
   if (isKillSwitchOn(config, deps.env)) return block();
 
+  let posted: UploadRow;
   try {
     // (f)
     const res = await publisher.publish({ jobId: job.id, videoPath: video.videoPath, metadata });
@@ -107,11 +155,15 @@ export async function uploadStage(
       madeForKidsReported: res.madeForKidsReported,
     });
     log.info({ stage: 'upload', remoteId: res.remoteId, sent: res.sent, privacyReported: res.privacyReported }, 'published');
-    return row;
+    posted = row;
   } catch (e) {
     // (h) Message only: never persist request/response objects (T-01-09).
     const message = e instanceof Error ? e.message : String(e);
     const row = await repo.uploads.set(job.id, PLATFORM, { status: 'failed', lastError: message.slice(0, 1000) });
     throw new UploadFailedError(message, row);
   }
+
+  // (i) VID-05: the cover as the thumbnail, outside the publish try so it can never mark the upload failed.
+  const thumbnail = await attachThumbnail(deps, publisher, job.id, posted.remoteId ?? '', opts.coverPath, log);
+  return thumbnail === null ? posted : { ...posted, thumbnail };
 }

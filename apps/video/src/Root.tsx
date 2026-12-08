@@ -1,6 +1,7 @@
 import React from 'react';
 import { Composition } from 'remotion';
-import { DEFAULT_STYLE, RenderPropsSchema, type Caption, type RenderProps } from '@eli5/core';
+import { CoverPropsSchema, DEFAULT_STYLE, RenderPropsSchema, type Caption, type CoverProps, type RenderProps } from '@eli5/core';
+import { Cover } from './Cover';
 import { Eli5Short } from './Eli5Short';
 import { loadFonts } from './fonts';
 
@@ -38,19 +39,26 @@ const defaultProps: RenderProps = {
   clips: {},
 };
 
+/** Studio sample for the cover card (VID-05). */
+const coverDefaultProps: CoverProps = { question: 'Why is the sky blue?', keyWord: 'blue', style: DEFAULT_STYLE, pipPose: 'spark' };
+
 export const Root: React.FC = () => (
-  <Composition
-    id="Eli5Short"
-    component={Eli5Short}
-    schema={RenderPropsSchema}
-    width={WIDTH}
-    height={HEIGHT}
-    fps={FPS}
-    durationInFrames={Math.ceil((defaultProps.durationMs / 1000) * FPS)}
-    defaultProps={defaultProps}
-    calculateMetadata={({ props }) => ({
-      fps: props.fps,
-      durationInFrames: Math.max(1, Math.ceil((props.durationMs / 1000) * props.fps)),
-    })}
-  />
+  <>
+    <Composition
+      id="Eli5Short"
+      component={Eli5Short}
+      schema={RenderPropsSchema}
+      width={WIDTH}
+      height={HEIGHT}
+      fps={FPS}
+      durationInFrames={Math.ceil((defaultProps.durationMs / 1000) * FPS)}
+      defaultProps={defaultProps}
+      calculateMetadata={({ props }) => ({
+        fps: props.fps,
+        durationInFrames: Math.max(1, Math.ceil((props.durationMs / 1000) * props.fps)),
+      })}
+    />
+    {/* VID-05 / D-19: the 1-frame cover card, rendered with renderStill from the same bundle. */}
+    <Composition id="Cover" component={Cover} schema={CoverPropsSchema} durationInFrames={1} fps={FPS} width={WIDTH} height={HEIGHT} defaultProps={coverDefaultProps} />
+  </>
 );

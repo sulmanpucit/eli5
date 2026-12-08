@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { access, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import {
@@ -13,11 +13,12 @@ import {
 import { z } from 'zod';
 import type { Deps } from '../container.js';
 import type { JobRow } from '../db/schema.js';
+import { CoverArtifactSchema, coverKeyWord, renderCover } from '../stages/cover.js';
 import { buildMetadata } from '../stages/metadata.js';
 import { MIXED_VIDEO_FILE, MixArtifactSchema, chooseTrack, mixInputSha, mixVideo, type MixArtifact } from '../stages/mix.js';
 import { buildRenderProps } from '../stages/props.js';
 import { QaArtifactSchema, classifyQaFailures, describeQaFailures, runQa, type QaArtifact } from '../stages/qa.js';
-import { renderVideo } from '../stages/render.js';
+import { bundleComposition, renderVideo, resolveGl } from '../stages/render.js';
 import { UploadFailedError, toUploadSummary, uploadStage } from '../stages/upload.js';
 import { runStage, sha256File, sha256Json, type JobCtx } from './checkpoint.js';
 import { isKillSwitchOn } from './switches.js';
@@ -79,6 +80,12 @@ export const RenderArtifactSchema = z.object({
   renderMs: z.number(),
 });
 
+/** D-19: Pip's cover pose, seeded by the job id (varies per video, stable on resume). */
+export function coverPose(jobId: string): 'curious' | 'spark' | 'wave' {
+  const poses = ['curious', 'spark', 'wave'] as const;
+  return poses[createHash('sha256').update(jobId).digest()[0]! % poses.length]!;
+}
+
 /** --job, else the latest still-running job (resume), else a new job. */
 async function openJob(deps: Deps, opts: RunOptions): Promise<{ job: JobRow; resumed: boolean }> {
   const { repo, config } = deps;
@@ -97,7 +104,7 @@ async function openJob(deps: Deps, opts: RunOptions): Promise<{ job: JobRow; res
 /**
  * Topic loop (topic.cN → dedupe.cN → safety.cN → variation.tN → script/lint/factcheck → tts.tN.vK → speed.tN.vK
  * → duration check, see topic-loop.ts) → props →
- * render → mix → qa (VID-06 gate; one free retry: mix.r2 or render.r2 + mix.r2, then qa.r2) → upload,
+ * render → cover (D-19, never blocking) → mix → qa (VID-06 gate; one free retry: mix.r2 or render.r2 + mix.r2, then qa.r2) → upload,
  * each a checkpointed stage. A video that fails QA is never uploaded (outcome qa_failed). A killed run resumes the same job and skips every
  * finished stage (FND-03).
  */
@@ -208,6 +215,11 @@ export async function runPipeline(deps: Deps, opts: RunOptions = {}): Promise<Ru
   );
   crashCheck('props');
 
+  // Pattern 8: one webpack bundle per run, shared by the video render(s) and the cover still. It is made
+  // by the first stage that actually renders (a cached render on resume leaves it to the cover stage).
+  let serveUrl: string | undefined;
+  const sharedServeUrl = async (): Promise<string> => (serveUrl ??= (await bundleComposition(jobDir, log)).serveUrl);
+
   // 'render' writes video.voice.mp4; the D-17 QA re-render 'render.r2' writes video.voice.r2.mp4.
   const renderAs = (stage: string, outFile: string) =>
     runStage(
@@ -215,7 +227,8 @@ export async function runPipeline(deps: Deps, opts: RunOptions = {}): Promise<Ru
       stage,
       RenderArtifactSchema,
       async () => {
-        const r = await renderVideo({ jobDir, props, logger: log, render: config.render, outFile });
+        const { serveUrl: used, ...r } = await renderVideo({ jobDir, props, logger: log, render: config.render, outFile, serveUrl });
+        serveUrl ??= used;
         return { value: { ...r, videoSha256: await sha256File(r.videoPath) } };
       },
       {
@@ -229,6 +242,35 @@ export async function runPipeline(deps: Deps, opts: RunOptions = {}): Promise<Ru
   await repo.jobs.setStatus(jobId, 'rendered');
   // WR-03: the topic stays in_progress until the upload outcome is known (marked after the upload).
   crashCheck('render');
+
+  // VID-05 / D-19: the cover card (thumbnail), from the same bundle. CR-01 pattern: a cover failure is a
+  // warning only; the video still goes through QA and upload, just without a custom thumbnail.
+  let coverPath: string | null = null;
+  try {
+    const hook = props.beats.find((b) => b.role === 'hook') ?? props.beats[0];
+    const keyWord = coverKeyWord(topic.question, hook?.emphasis ?? '');
+    const pipPose = coverPose(jobId);
+    const coverProps = { question: topic.question, keyWord, style, pipPose };
+    const cover = await runStage(
+      ctx,
+      'cover',
+      CoverArtifactSchema,
+      async () => {
+        const c = await renderCover({ jobDir, serveUrl: await sharedServeUrl(), props: coverProps, gl: resolveGl(config.render.gl), logger: log });
+        return { value: c, meta: { meta: { bytes: c.bytes, keyWord, pipPose } } };
+      },
+      {
+        inputSha: sha256Json({ question: topic.question, keyWord, style, pipPose }),
+        isValid: async (c) => (await exists(c.coverPath)) && (await sha256File(c.coverPath)) === c.coverSha256,
+      },
+    );
+    coverPath = cover.coverPath;
+  } catch (e) {
+    const error = (e as Error).message;
+    log.warn({ stage: 'cover', error }, 'cover render failed; continuing without a thumbnail');
+    await notifier.alert({ level: 'warn', stage: 'cover', jobId, message: `cover render failed (${error.slice(0, 300)}); continuing without a thumbnail` });
+  }
+  crashCheck('cover');
 
   // AUD-04 / D-16 / D-19: music bed ducked under the voice, mastered to -14 LUFS; upload uses the mix.
   // CR-01: music never blocks publishing. A missing/invalid manifest or a probe failure would otherwise
@@ -359,7 +401,7 @@ export async function runPipeline(deps: Deps, opts: RunOptions = {}): Promise<Ru
 
   let upload;
   try {
-    upload = await uploadStage(deps, job, finalVideo, metadata, { dryRun: opts.dryRun ?? false, logger: log });
+    upload = await uploadStage(deps, job, finalVideo, metadata, { dryRun: opts.dryRun ?? false, logger: log, coverPath });
   } catch (e) {
     if (!(e instanceof UploadFailedError)) throw e;
     // A failed upload keeps burning the topic (unchanged; retry semantics are CR-01, Phase 2).

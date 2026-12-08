@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -138,6 +138,11 @@ describe('e2e: pnpm eli5 run with fakes', () => {
       expect(path.basename(summary.videoPath!)).toBe('video.mp4');
       expect(existsSync(path.join(jobDir, 'video.voice.mp4'))).toBe(true);
       expect(existsSync(path.join(jobDir, 'mix.json'))).toBe(true);
+      // VID-05: the cover card is rendered next to the video (1080x1920 JPEG, at most 2 MiB).
+      const cover = await probe(path.join(jobDir, 'cover.jpg'));
+      expect([cover.width, cover.height]).toEqual([1080, 1920]);
+      expect(statSync(path.join(jobDir, 'cover.jpg')).size).toBeLessThanOrEqual(2097152);
+      expect(existsSync(path.join(jobDir, 'cover.json'))).toBe(true);
       const voiceInfo = await probe(path.join(jobDir, 'video.voice.mp4'));
       expect(Math.abs((voiceInfo.durationSec ?? 0) - (info.durationSec ?? 0))).toBeLessThan(0.2);
       expect(info.sampleRate).toBe(48000);
@@ -150,6 +155,8 @@ describe('e2e: pnpm eli5 run with fakes', () => {
         expect(row).not.toBeNull();
         expect(row!.structure).toMatch(/^[A-D]-/);
         expect(row!.musicTrackId).toBe('fake-bed');
+        // VID-05 / D-19: the fake publisher accepted the cover as the thumbnail.
+        if (summary.outcome === 'published') expect((await createRepo(db).uploads.get(summary.jobId, 'youtube'))?.thumbnail).toBe('set');
       } finally {
         close();
       }
@@ -178,6 +185,7 @@ describe('e2e: QA gate (VID-06, D-17)', () => {
     return {
       publish: vi.spyOn(deps.publishers.youtube, 'publish'),
       alert: vi.spyOn(deps.notifier, 'alert'),
+      thumbnail: vi.spyOn(deps.publishers.youtube as Required<Deps['publishers']['youtube']>, 'setThumbnail'),
     };
   }
 
@@ -249,6 +257,11 @@ describe('e2e: QA gate (VID-06, D-17)', () => {
       expect(path.basename(summary.videoPath!)).toBe('video.r2.mp4');
       expect(s.publish).toHaveBeenCalledTimes(1);
       expect(s.publish.mock.calls[0]![0].videoPath).toBe(summary.videoPath);
+      // VID-05: the cover became the (fake) thumbnail after the upload; its status is on the upload row.
+      expect(s.thumbnail).toHaveBeenCalledTimes(1);
+      expect(s.thumbnail.mock.calls[0]).toEqual([`fake_${job.id}`, path.join(job.dir, 'cover.jpg')]);
+      expect((await deps.repo.uploads.get(job.id, 'youtube'))?.thumbnail).toBe('set');
+      expect(summary.uploads[0]?.status).toBe('posted');
       const first = QaArtifactSchema.parse(JSON.parse(await readFile(path.join(job.dir, 'qa.json'), 'utf8')));
       const retry = QaArtifactSchema.parse(JSON.parse(await readFile(path.join(job.dir, 'qa.r2.json'), 'utf8')));
       expect(first.passed).toBe(false);

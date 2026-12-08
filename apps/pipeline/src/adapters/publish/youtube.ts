@@ -1,7 +1,8 @@
 import { createReadStream } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import { youtube } from '@googleapis/youtube';
 import { OAuth2Client, type Credentials } from 'google-auth-library';
-import type { PublishInput, PublishResult, Publisher, TokenStore, YoutubePublisherConfig } from '@eli5/core';
+import type { PublishInput, PublishResult, Publisher, ThumbnailResult, TokenStore, YoutubePublisherConfig } from '@eli5/core';
 import type { Logger } from '../../logger.js';
 import { requireGoogleOAuthClient } from '../../oauth/youtube-helper.js';
 import { ReauthRequiredError } from '../../security/errors.js';
@@ -10,6 +11,16 @@ export type { YoutubePublisherConfig };
 
 const SHORTS_SUFFIX = ' #Shorts';
 const TITLE_MAX = 100;
+/** thumbnails.set single-part upload limit (RESEARCH Pattern 8). */
+const THUMBNAIL_MAX_BYTES = 2 * 1024 * 1024;
+/** thumbnails.set quota cost (determine_quota_cost). */
+const THUMBNAIL_QUOTA_UNITS = 50;
+/** Pitfall 5: wait for processing before setting the thumbnail; every 15 s, up to 5 min. */
+export const THUMBNAIL_POLL = Object.freeze({ intervalMs: 15_000, timeoutMs: 5 * 60_000 });
+
+interface ProcessingDetails {
+  processingStatus?: string | null;
+}
 
 interface VideoStatus {
   privacyStatus?: string | null;
@@ -29,7 +40,13 @@ export interface YoutubeClients {
         params: Record<string, unknown>,
         options?: { onUploadProgress?: (e: { bytesRead?: number }) => void },
       ): Promise<{ data: { id?: string | null } }>;
-      list(params: { part: string[]; id: string[] }): Promise<{ data: { items?: Array<{ status?: VideoStatus | null }> | null } }>;
+      list(params: {
+        part: string[];
+        id: string[];
+      }): Promise<{ data: { items?: Array<{ status?: VideoStatus | null; processingDetails?: ProcessingDetails | null }> | null } }>;
+    };
+    thumbnails: {
+      set(params: { videoId: string; media: { mimeType: string; body: NodeJS.ReadableStream } }): Promise<unknown>;
     };
   };
 }
@@ -41,6 +58,10 @@ export interface YoutubePublisherDeps {
   env: Readonly<Record<string, string | undefined>>;
   /** Called once per publish() so 'tokens' listeners never accumulate. */
   clientFactory?: () => YoutubeClients;
+  /** Test seam for the thumbnail processing poll (injected sleep). */
+  sleep?: (ms: number) => Promise<void>;
+  /** Thumbnail processing poll interval and cap (THUMBNAIL_POLL by default). */
+  thumbnailPoll?: { intervalMs: number; timeoutMs: number };
 }
 
 function defaultClientFactory(env: YoutubePublisherDeps['env']): () => YoutubeClients {
@@ -94,12 +115,123 @@ export function sanitizeGoogleError(err: unknown): Error {
   return new Error(`YouTube API error ${status === undefined ? 'unknown' : String(status)}: ${detail || 'request failed'}`);
 }
 
+/** HTTP status and first error reason of a googleapis/gaxios error (no request config is read). */
+function googleStatusReason(err: unknown): { status: number | null; reason: string | null } {
+  const e = (typeof err === 'object' && err !== null ? err : {}) as GoogleishError;
+  const raw = e.response?.status ?? e.status ?? e.code;
+  const status = typeof raw === 'number' ? raw : typeof raw === 'string' && /^\d+$/.test(raw) ? Number(raw) : null;
+  const data = e.response?.data as { error?: { errors?: Array<{ reason?: unknown }> } } | undefined;
+  const reason = data?.error?.errors?.[0]?.reason;
+  return { status, reason: typeof reason === 'string' ? reason : null };
+}
+
+/** Pitfall 5: 403 forbidden = the channel cannot use custom thumbnails; 429 = try again later. */
+export function classifyThumbnailError(err: unknown): ThumbnailResult {
+  const { status, reason } = googleStatusReason(err);
+  if (status === 429 || reason === 'uploadRateLimitExceeded') return 'pending';
+  if (status === 403 || reason === 'forbidden') return 'unsupported';
+  return 'failed';
+}
+
+const realSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
 /** PUB-01: private-by-default Short, made-for-kids false, synthetic-media flag, status read-back (D-15). */
-export function createYoutubePublisher({ config, tokenStore, logger, env, clientFactory }: YoutubePublisherDeps): Publisher {
+export function createYoutubePublisher({
+  config,
+  tokenStore,
+  logger,
+  env,
+  clientFactory,
+  sleep = realSleep,
+  thumbnailPoll = THUMBNAIL_POLL,
+}: YoutubePublisherDeps): Publisher {
   const makeClients = clientFactory ?? defaultClientFactory(env);
   const log = logger.child({ component: 'publisher.youtube' });
 
+  /** Authorised clients for one call; refreshed tokens are merged, saved and awaited before it settles. */
+  async function withClients<T>(ctx: Record<string, unknown>, fn: (yt: YoutubeClients['youtube']) => Promise<T>): Promise<T> {
+    const stored = await tokenStore.get('youtube', config.accountId);
+    if (!stored) throw new ReauthRequiredError('youtube', 'no stored OAuth token');
+    const { oauth, youtube: yt } = makeClients();
+    let current: Record<string, unknown> = { ...stored.tokens };
+    oauth.setCredentials(stored.tokens as Credentials);
+    const pendingSaves: Array<Promise<void>> = [];
+    oauth.on('tokens', (fresh) => {
+      current = { ...current, ...(fresh as Record<string, unknown>) };
+      pendingSaves.push(
+        tokenStore.save('youtube', stored.accountId, current, stored.scopes).catch((e: unknown) => {
+          log.warn({ ...ctx, err: (e as Error).name }, 'failed to persist refreshed youtube token');
+        }),
+      );
+    });
+    try {
+      return await fn(yt);
+    } finally {
+      await Promise.all(pendingSaves);
+    }
+  }
+
   return {
+    /**
+     * VID-05 / D-19 / Pitfall 5: wait until YouTube has processed the video, then set the cover as its
+     * thumbnail (single-part upload, so at most 2 MiB, image/jpeg). Never throws.
+     */
+    async setThumbnail(remoteId: string, coverPath: string): Promise<ThumbnailResult> {
+      const ctx = { remoteId, coverPath };
+      try {
+        const bytes = (await stat(coverPath)).size;
+        if (bytes > THUMBNAIL_MAX_BYTES) {
+          log.warn({ ...ctx, bytes }, 'cover above 2 MiB; not sent as the thumbnail');
+          return 'failed';
+        }
+        return await withClients(ctx, async (yt) => {
+          // (1) Poll processingDetails until succeeded (a thumbnail set earlier may not apply to the Short).
+          let waitedMs = 0;
+          for (;;) {
+            let processing: string | null = null;
+            try {
+              const res = await yt.videos.list({ part: ['processingDetails'], id: [remoteId] });
+              processing = res.data.items?.[0]?.processingDetails?.processingStatus ?? null;
+            } catch (e) {
+              const err = sanitizeGoogleError(e);
+              if (err instanceof ReauthRequiredError) throw err;
+              log.warn({ ...ctx, err: err.message }, 'youtube processing poll failed; retrying');
+            }
+            if (processing === 'succeeded') break;
+            if (processing === 'failed' || processing === 'terminated') {
+              log.warn({ ...ctx, processingStatus: processing }, 'youtube processing did not succeed; no thumbnail');
+              return 'failed';
+            }
+            if (waitedMs >= thumbnailPoll.timeoutMs) {
+              log.warn({ ...ctx, waitedMs, processingStatus: processing }, 'youtube still processing; thumbnail left pending');
+              return 'pending';
+            }
+            await sleep(thumbnailPoll.intervalMs);
+            waitedMs += thumbnailPoll.intervalMs;
+          }
+
+          // (2) thumbnails.set (50 quota units).
+          try {
+            await yt.thumbnails.set({ videoId: remoteId, media: { mimeType: 'image/jpeg', body: createReadStream(coverPath) } });
+            log.info({ ...ctx, bytes, waitedMs, quotaUnits: THUMBNAIL_QUOTA_UNITS, thumbnail: 'set' }, 'youtube thumbnail set');
+            return 'set';
+          } catch (e) {
+            const result = classifyThumbnailError(e);
+            const err = sanitizeGoogleError(e).message;
+            if (result === 'unsupported') {
+              log.warn({ ...ctx, quotaUnits: THUMBNAIL_QUOTA_UNITS, thumbnail: result, err }, 'custom thumbnails need a verified channel; thumbnail not set');
+            } else {
+              log.warn({ ...ctx, quotaUnits: THUMBNAIL_QUOTA_UNITS, thumbnail: result, err }, 'youtube thumbnail not set');
+            }
+            return result;
+          }
+        });
+      } catch (e) {
+        log.warn({ ...ctx, thumbnail: 'failed', err: sanitizeGoogleError(e).message }, 'youtube thumbnail failed');
+        return 'failed';
+      }
+    },
+
     platform: 'youtube',
     async publish({ jobId, videoPath, metadata }: PublishInput): Promise<PublishResult> {
       const privacyStatus = config.privacy;
