@@ -5,7 +5,7 @@ import { TITLE_CARD_MS, type RenderBeat, type SceneProps, type StyleSeed } from 
 import { FONT_FAMILY } from '../fonts';
 import { Icon } from '../paper/Icon';
 import { SH_DX, SH_DY, paperShadow, usePalette } from '../paper/PaletteContext';
-import { CONTENT_BOX, Pill, clampCenter } from '../paper/paper';
+import { CONTENT_BOX, Pill, clampCenter, pillWidth } from '../paper/paper';
 import { CameraRig, FRAME_H, FRAME_W, cameraAt, projectToScreen } from '../three/CameraRig';
 import { Island, PIP_HEAD, PIP_POS } from '../three/Island';
 import { Lights } from '../three/Lights';
@@ -48,11 +48,37 @@ export interface StickerSlot {
   y: number;
 }
 
+/** A box centred on (x, y). */
+export interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+const HEADLINE_SIZE = 64;
+
+/**
+ * Where a non-opening title_card puts its emphasis headline: the top of the content box (middle
+ * captions) or below Pip's feet (top captions). Stickers avoid this box.
+ */
+function headlineBox(text: string, captionPosition: StyleSeed['captionPosition']): Box {
+  const w = Math.min(CONTENT_BOX.x1 - CONTENT_BOX.x0, pillWidth(text, HEADLINE_SIZE));
+  const h = HEADLINE_SIZE * 1.15 + 40;
+  const c = clampCenter((CONTENT_BOX.x0 + CONTENT_BOX.x1) / 2, captionPosition === 'top' ? 1320 : 310, w, h);
+  return { x: c.x, y: c.y, w, h };
+}
+
 /**
  * Sticker positions for a beat: inside the key-content box (x 60-900, y 240-1420), out of the caption
  * band, and at least PIP_FACE_CLEAR from where Pip's head is on screen at any time in the beat (D-03).
  */
-export function stickerSlots(n: number, heads: ReadonlyArray<{ x: number; y: number }>, captionPosition: StyleSeed['captionPosition']): StickerSlot[] {
+export function stickerSlots(
+  n: number,
+  heads: ReadonlyArray<{ x: number; y: number }>,
+  captionPosition: StyleSeed['captionPosition'],
+  reserved: ReadonlyArray<Box> = [],
+): StickerSlot[] {
   const [b0, b1] = CAPTION_BAND[captionPosition];
   const out: StickerSlot[] = [];
   for (const [sx, sy] of SLOTS) {
@@ -60,6 +86,7 @@ export function stickerSlots(n: number, heads: ReadonlyArray<{ x: number; y: num
     const c = clampCenter(sx, sy, STICKER.w, STICKER.h);
     if (c.y + STICKER.h / 2 > b0 && c.y - STICKER.h / 2 < b1) continue;
     if (heads.some((h) => distToBox(h.x, h.y, c.x, c.y, STICKER.w, STICKER.h) < PIP_FACE_CLEAR)) continue;
+    if (reserved.some((r) => Math.abs(r.x - c.x) < (r.w + STICKER.w) / 2 && Math.abs(r.y - c.y) < (r.h + STICKER.h) / 2)) continue;
     out.push(c);
   }
   return out;
@@ -95,8 +122,10 @@ export const Scene3D: React.FC<SceneProps> = ({ beat, style, icons, threeDpr }) 
 
   const isOpening = beat.scene === 'title_card' && beat.startMs === 0;
   const fromS = isOpening ? TITLE_CARD_MS / 1000 + 0.2 : 0.35;
+  const headlineText = beat.scene === 'title_card' && !isOpening ? beat.emphasis.trim() : '';
+  const headline = headlineText ? headlineBox(headlineText, seed.captionPosition) : null;
   const cast = beat.cast.slice(0, MAX_STICKERS);
-  const slots = stickerSlots(cast.length, heads, seed.captionPosition);
+  const slots = stickerSlots(cast.length, heads, seed.captionPosition, headline ? [headline] : []);
   const cues = stickerCues(beat, slots.length, fromS);
 
   // Pip looks toward the newest sticker (clamped to keep his face on camera), else at the camera.
@@ -120,10 +149,10 @@ export const Scene3D: React.FC<SceneProps> = ({ beat, style, icons, threeDpr }) 
         <CameraRig cam={cam} />
         <Lights />
         <Island setting={setting} palette={palette} t={t} />
-        <PipLite t={t} position={PIP_POS} lookAt={look} camPos={camV} spark={mood.spark} squint={mood.squint} wave={mood.wave} />
+        <PipLite t={t} position={PIP_POS} lookAt={look} camPos={camV} spark={mood.spark} squint={mood.squint} wave={mood.wave} maxAway={0.55} />
       </ThreeCanvas>
       {isOpening ? <TitleCard hook={beat.narration} color={palette.ink} shadow={palette.paper} /> : null}
-      {beat.scene === 'title_card' && !isOpening ? <Headline beat={beat} t={t} captionPosition={seed.captionPosition} /> : null}
+      {headline ? <Headline beat={beat} text={headlineText} box={headline} t={t} /> : null}
       {cast.map((c, i) => {
         const slot = slots[i];
         if (!slot) return null;
@@ -135,12 +164,9 @@ export const Scene3D: React.FC<SceneProps> = ({ beat, style, icons, threeDpr }) 
 };
 
 /** A closing/title beat that is not the opener: the emphasis phrase as a big pill on its cue. */
-const Headline: React.FC<{ beat: RenderBeat; t: number; captionPosition: StyleSeed['captionPosition'] }> = ({ beat, t, captionPosition }) => {
-  const text = beat.emphasis.trim();
-  if (!text) return null;
+const Headline: React.FC<{ beat: RenderBeat; text: string; box: Box; t: number }> = ({ beat, text, box, t }) => {
   const cue = beat.emphasisMs === null ? 0.3 : Math.max(0, (beat.emphasisMs - beat.startMs) / 1000 - 0.1);
-  const y = captionPosition === 'top' ? 640 : 420;
-  return <Pill x={(CONTENT_BOX.x0 + CONTENT_BOX.x1) / 2} y={y} text={text} k={pop(t, cue, 0.45)} size={64} rot={-2} />;
+  return <Pill x={box.x} y={box.y} text={text} k={pop(t, cue, 0.45)} size={HEADLINE_SIZE} rot={-2} />;
 };
 
 /** A cast sticker: the icon on a paper disc plus its label pill; idles with a small bob and tilt. */

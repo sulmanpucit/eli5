@@ -5,6 +5,7 @@ import type { RenderProps } from '@eli5/core';
 import { CaptionPage } from './captions/CaptionPage';
 import { PaletteProvider } from './paper/PaletteContext';
 import { sceneFor } from './scenes/registry';
+import { SceneErrorBoundary } from './scenes/SceneErrorBoundary';
 
 const toFrame = (ms: number, fps: number) => Math.round((ms / 1000) * fps);
 
@@ -23,9 +24,13 @@ export const Eli5Short: React.FC<RenderProps> = ({ audioFile, captions, captionP
           const to = i === beats.length - 1 ? durationInFrames : toFrame(beat.endMs, fps);
           if (to <= from) return null;
           const Scene = sceneFor(beat.scene);
+          const sceneProps = { beat, style, icons, clips, threeDpr };
+          // A scene that throws shows the KeywordCard for its beat instead of failing the render.
           return (
             <Sequence key={beat.id} name={`${beat.id} ${beat.scene}`} from={from} durationInFrames={to - from}>
-              <Scene beat={beat} style={style} icons={icons} clips={clips} threeDpr={threeDpr} />
+              <SceneErrorBoundary scene={sceneProps}>
+                <Scene {...sceneProps} />
+              </SceneErrorBoundary>
             </Sequence>
           );
         })}

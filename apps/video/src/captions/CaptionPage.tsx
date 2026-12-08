@@ -6,8 +6,12 @@ import { FONT_FAMILY } from '../fonts';
 // VID-06: activePage and LAST_PAGE_HOLD_MS live in @eli5/core, and the paging comes from props
 // (WR-10), so the QA coverage check uses exactly the rule this component draws with.
 
-const outline = (c: string) =>
-  `0 0 2px ${c}, 3px 3px 0 ${c}, -3px 3px 0 ${c}, 3px -3px 0 ${c}, -3px -3px 0 ${c}, 0 8px 24px rgba(0,0,0,0.35)`;
+/**
+ * D-03 / Pitfall 8 (spike Captions.tsx technique): a solid captionStroke outline drawn under the fill
+ * with paint-order, instead of a soft text-shadow. No extra raster pass on a CPU renderer, and every
+ * word has a backing that passes the contrast rule against both bg and the 3D sky.
+ */
+const STROKE_PX = 14;
 
 /** Caption block top (px) per style.seed.captionPosition. */
 const TOP: Record<StyleSeed['captionPosition'], number> = { top: 270, middle: 1150 };
@@ -57,11 +61,18 @@ export const CaptionPage: React.FC<CaptionPageProps> = ({ captions, paging, pale
             fontSize: 84,
             lineHeight: 1.15,
             whiteSpace: 'pre-wrap',
-            textShadow: outline(palette.captionStroke),
           }}
         >
           {page.tokens.map((t, i) => (
-            <span key={`${page.startMs}-${i}`} style={{ color: ms >= t.fromMs && ms < t.toMs ? palette.captionHi : palette.captionText }}>
+            <span
+              key={`${page.startMs}-${i}`}
+              style={{
+                // captionStyle 'color': the active word in captionHi, the rest in captionText.
+                color: ms >= t.fromMs && ms < t.toMs ? palette.captionHi : palette.captionText,
+                WebkitTextStroke: `${STROKE_PX}px ${palette.captionStroke}`,
+                paintOrder: 'stroke fill',
+              }}
+            >
               {t.text}
             </span>
           ))}

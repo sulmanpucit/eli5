@@ -119,6 +119,11 @@ describe('e2e: pnpm eli5 run with fakes', () => {
       for (let i = 1; i < props.beats.length; i++) expect(props.beats[i]!.startMs).toBe(props.beats[i - 1]!.endMs);
       expect(props.beats.at(-1)!.endMs).toBe(props.durationMs);
       expect(props.beats.at(-1)!.lastWord).toBe(props.captions.length - 1);
+      // VID-02 / D-01: the fake script mixes lite-3D island beats and 2D labeled diagrams; the 3D canvas
+      // scale comes from config.render.threeDpr (D-03).
+      expect(props.beats.some((b) => b.renderer === '3d' && b.scene === 'title_card')).toBe(true);
+      expect(props.beats.some((b) => b.scene === 'labeled_diagram' && (b.diagram?.items.length ?? 0) >= 2)).toBe(true);
+      expect(props.threeDpr).toBe(0.75);
       // AUD-03 / D-08: the final video is 62-88 s (fake 220-word script, sped up by audio.speed.factor).
       expect(info.durationSec ?? 0).toBeGreaterThanOrEqual(62);
       expect(info.durationSec ?? 0).toBeLessThanOrEqual(88);
