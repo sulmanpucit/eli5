@@ -92,3 +92,22 @@ export interface SceneProps {
   /** Full-frame WebGL canvas scale (config render.threeDpr); 0.75 when absent. */
   threeDpr?: number;
 }
+
+/** VID-05: split a question into its words (letters, digits and inner apostrophes/hyphens). */
+export function coverWords(question: string): string[] {
+  return question.match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu) ?? [];
+}
+
+/**
+ * VID-05 / D-19: props of the 1-frame Cover composition (the designed thumbnail card). The question is
+ * drawn as a React text node only; keyWord must be one of its words (T-03-27).
+ */
+export const CoverPropsSchema = z
+  .object({
+    question: z.string().min(1).max(200),
+    keyWord: z.string().min(1),
+    style: ResolvedStyleSchema,
+    pipPose: z.enum(['curious', 'spark', 'wave']),
+  })
+  .refine((p) => coverWords(p.question).includes(p.keyWord), { message: 'keyWord must be a word of the question', path: ['keyWord'] });
+export type CoverProps = z.infer<typeof CoverPropsSchema>;

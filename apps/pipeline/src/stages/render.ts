@@ -70,6 +70,8 @@ export interface RenderVideoResult {
   videoPath: string;
   bundleMs: number;
   renderMs: number;
+  /** The bundle used (given or made here), so the cover still can reuse it (Pattern 8). */
+  serveUrl: string;
 }
 
 /**
@@ -119,5 +121,5 @@ export async function renderVideo({
     'rendered video',
   );
 
-  return { videoPath: outputLocation, bundleMs, renderMs };
+  return { videoPath: outputLocation, bundleMs, renderMs, serveUrl };
 }
