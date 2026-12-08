@@ -1,25 +1,39 @@
-import React, { useMemo } from 'react';
-import { AbsoluteFill, interpolate, staticFile, useCurrentFrame } from 'remotion';
+import React from 'react';
+import { AbsoluteFill, Sequence, staticFile, useVideoConfig } from 'remotion';
 import { Audio } from '@remotion/media';
-import { captionsHiddenUntilMs, type RenderProps } from '@eli5/core';
-import { TITLE_CARD_MS, TitleCard } from './TitleCard';
+import type { RenderProps } from '@eli5/core';
 import { CaptionPage } from './captions/CaptionPage';
+import { sceneFor } from './scenes/registry';
 
-/** D-13: slowly animated gradient, deterministic (angle derived from the frame only). */
-const Background: React.FC<{ from: string; to: string }> = ({ from, to }) => {
-  const frame = useCurrentFrame();
-  const angle = interpolate(frame, [0, 900], [160, 220], { extrapolateRight: 'extend' });
-  return <AbsoluteFill style={{ background: `linear-gradient(${angle}deg, ${from} 0%, ${to} 100%)` }} />;
-};
+const toFrame = (ms: number, fps: number) => Math.round((ms / 1000) * fps);
 
-export const Eli5Short: React.FC<RenderProps> = ({ hook, audioFile, captions, theme }) => {
-  // WR-03: captions for the hook words wait until the title card (which shows them) is done.
-  const hiddenUntilMs = useMemo(() => captionsHiddenUntilMs(hook, captions, TITLE_CARD_MS), [hook, captions]);
+/**
+ * VID-02: the video is a timeline of beats. Layers: palette background, one timed Sequence per beat
+ * (scene from the registry, local frame time), captions, then the narration at absolute time outside
+ * every Sequence. Deterministic: every value derives from props and the current frame only.
+ */
+export const Eli5Short: React.FC<RenderProps> = ({ audioFile, captions, captionPaging, hiddenUntilMs, beats, style, icons, clips }) => {
+  const { fps, durationInFrames } = useVideoConfig();
   return (
-    <AbsoluteFill style={{ backgroundColor: theme.bgFrom }}>
-      <Background from={theme.bgFrom} to={theme.bgTo} />
-      <TitleCard hook={hook} theme={theme} />
-      <CaptionPage captions={captions} theme={theme} hiddenUntilMs={hiddenUntilMs} />
+    <AbsoluteFill style={{ backgroundColor: style.palette.bg }}>
+      {beats.map((beat, i) => {
+        const from = toFrame(beat.startMs, fps);
+        const to = i === beats.length - 1 ? durationInFrames : toFrame(beat.endMs, fps);
+        if (to <= from) return null;
+        const Scene = sceneFor(beat.scene);
+        return (
+          <Sequence key={beat.id} name={`${beat.id} ${beat.scene}`} from={from} durationInFrames={to - from}>
+            <Scene beat={beat} style={style} icons={icons} clips={clips} />
+          </Sequence>
+        );
+      })}
+      <CaptionPage
+        captions={captions}
+        paging={captionPaging}
+        palette={style.palette}
+        position={style.seed.captionPosition}
+        hiddenUntilMs={hiddenUntilMs}
+      />
       {audioFile !== null ? <Audio src={staticFile(audioFile)} /> : null}
     </AbsoluteFill>
   );

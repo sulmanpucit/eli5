@@ -11,6 +11,7 @@
     "@eli5/core": "workspace:*",
     "@eli5/video": "workspace:*",
     "@googleapis/youtube": "40.0.2",
+    "@iconify-json/fluent-emoji-flat": "1.2.6",
     "@libsql/client": "0.18.0",
     "@remotion/bundler": "4.0.539",
     "@remotion/renderer": "4.0.539",

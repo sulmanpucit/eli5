@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { ThemeSchema } from '../render-props.js';
 import { AudioConfigSchema } from './audio.js';
 import { LlmConfigSchema } from './llm.js';
 import { PublisherConfigSchema } from './publisher.js';
@@ -35,19 +34,37 @@ export const MusicConfigSchema = z.object({
 });
 export type MusicConfig = z.infer<typeof MusicConfigSchema>;
 
-/** D-14: 1600 ms window plus a 3-5 word fix-up pass. */
+/**
+ * WR-10 / D-22: the caption paging the composition draws with. 'sentence' (D-22, the renderer's paging
+ * since Phase 2) breaks at sentence/clause ends, maxWords or windowMs; 'window' is the D-14 3-5 word window.
+ */
 export const CaptionPagingConfigSchema = z.object({
-  windowMs: z.number().positive().default(1600),
+  mode: z.enum(['window', 'sentence']).default('sentence'),
+  windowMs: z.number().positive().default(1400),
   minWords: z.number().int().positive().default(3),
   maxWords: z.number().int().positive().default(5),
 });
 
+/** x264 presets accepted by Remotion's renderMedia. */
+export const X264_PRESETS = ['ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium', 'slow', 'slower', 'veryslow', 'placebo'] as const;
+
+/**
+ * D-03 / RESEARCH Pattern 9: render settings. gl 'auto' = angle on macOS, swangle elsewhere (three.js
+ * renders blank with the default gl, Pitfall 4). jpeg frames and concurrency 2 follow the spike-A perf rules.
+ */
 export const RenderConfigSchema = z.object({
   fps: z.number().int().positive().default(30),
   tailMs: z.number().nonnegative().default(1200),
-  theme: ThemeSchema.prefault({}),
   captions: CaptionPagingConfigSchema.prefault({}),
+  gl: z.enum(['auto', 'swangle', 'angle']).default('auto'),
+  /** ELI5_RENDER_CONCURRENCY arrives as a string; it is coerced. */
+  concurrency: z.coerce.number().int().positive().default(2),
+  x264Preset: z.enum(X264_PRESETS).default('medium'),
+  jpegQuality: z.number().int().min(1).max(100).default(80),
+  /** Device pixel ratio of the full-frame 3D canvas (03-04). */
+  threeDpr: z.number().positive().max(2).default(0.75),
 });
+export type RenderConfig = z.infer<typeof RenderConfigSchema>;
 
 /**
  * FND-04: libSQL state. A relative `file:` URL is resolved against the repo root by loadConfig.

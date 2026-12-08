@@ -1,6 +1,7 @@
 import React from 'react';
 import { AbsoluteFill, interpolate, useCurrentFrame, useVideoConfig } from 'remotion';
-import { TITLE_CARD_MS, type Theme } from '@eli5/core';
+import { TITLE_CARD_MS } from '@eli5/core';
+import { FONT_FAMILY } from './fonts';
 
 // Shared with the QA coverage check (VID-06); re-exported for existing imports.
 export { TITLE_CARD_MS };
@@ -18,8 +19,11 @@ export function titleFontSize(text: string): number {
   return 60;
 }
 
-/** D-03 / D-13: the question shown for the first ~2s, centered in the upper half, fading in and out. */
-export const TitleCard: React.FC<{ hook: string; theme: Theme }> = ({ hook, theme }) => {
+/**
+ * D-03 / D-13: the question shown for the first ~2 s of its Sequence, centered in the upper half,
+ * fading in and out. The text is a React text node (LLM text is never injected as HTML).
+ */
+export const TitleCard: React.FC<{ hook: string; color: string; shadow: string }> = ({ hook, color, shadow }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const ms = (frame / fps) * 1000;
@@ -37,13 +41,13 @@ export const TitleCard: React.FC<{ hook: string; theme: Theme }> = ({ hook, them
         style={{
           opacity,
           transform: `translateY(${translateY}px)`,
-          fontFamily: theme.fontFamily,
+          fontFamily: FONT_FAMILY,
           fontWeight: 900,
           fontSize: titleFontSize(hook),
           lineHeight: 1.1,
-          color: theme.text,
+          color,
           textAlign: 'center',
-          textShadow: '0 6px 24px rgba(0,0,0,0.45)',
+          textShadow: `0 6px 24px ${shadow}`,
         }}
       >
         {hook}

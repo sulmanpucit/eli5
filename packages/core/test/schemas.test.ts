@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   AppConfigSchema,
+  DEFAULT_STYLE,
   FactCheckSchema,
   RenderPropsSchema,
   RunSummarySchema,
@@ -60,12 +61,18 @@ describe('factCheckPasses (D-09)', () => {
 });
 
 describe('RenderPropsSchema', () => {
+  // v2 shape (03-03); the full v2 contract is tested in render-props.test.ts.
   const base = {
-    hook: 'Why is the sky blue?',
+    fps: 30,
     audioFile: 'narration.wav',
     captions: [],
+    captionPaging: { mode: 'sentence', windowMs: 1400, minWords: 3, maxWords: 5 },
+    hiddenUntilMs: 0,
+    beats: [],
+    style: DEFAULT_STYLE,
+    icons: {},
+    clips: {},
     durationMs: 3000,
-    theme: { bgFrom: '#000000', bgTo: '#111111', text: '#FFFFFF', accent: '#FFD400', fontFamily: 'Inter' },
   };
 
   it('accepts valid props', () => {
@@ -154,7 +161,7 @@ describe('AppConfigSchema', () => {
     expect(cfg.paths.promptsDir).toBe('config/prompts');
     expect(cfg.paths.runsDir).toBe('runs');
     expect(cfg.paths.seedsFile).toBe('seeds/seeds.json');
-    expect(cfg.render.captions).toEqual({ windowMs: 1600, minWords: 3, maxWords: 5 });
+    expect(cfg.render.captions).toEqual({ mode: 'sentence', windowMs: 1400, minWords: 3, maxWords: 5 });
     expect(cfg.render.fps).toBe(30);
     expect(cfg.render.tailMs).toBe(1200);
     expect(cfg.paths.variationFile).toBe('config/variation.yaml');

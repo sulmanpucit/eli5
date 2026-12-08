@@ -1,0 +1,54 @@
+{
+  "source": "runs/j_20261203095426_0ee289/script.t3.rev1.lint1.json (Phase 2 live job, 211 words): beat id/role/scene/emphasis/narration only; captions are in phase2-qa.json",
+  "beats": [
+    {
+      "id": "b1",
+      "role": "hook",
+      "scene": "title_card",
+      "emphasis": "salty",
+      "narration": "Why is the ocean salty? You've probably splashed it up your nose."
+    },
+    {
+      "id": "b2",
+      "role": "picture",
+      "scene": "analogy_scene",
+      "emphasis": "stays behind",
+      "narration": "Picture a pot of pasta water on the stove. The salt was hidden in the water the whole time. Let it boil for a long time. The steam floats away into the air. But the salt stays behind in the pot."
+    },
+    {
+      "id": "b3",
+      "role": "question",
+      "scene": "comparison",
+      "emphasis": "the weird part",
+      "narration": "So the water leaves and the salt stays. But here's the weird part. The ocean is not a pot on a stove. Think about the whole ocean, with no pot at all. So where does all that salt come from?"
+    },
+    {
+      "id": "b4",
+      "role": "reveal",
+      "scene": "process_flow",
+      "emphasis": "Rivers keep adding salt",
+      "narration": "Rain washes tiny bits of salt out of rocks into rivers. Rivers carry that salt down to the sea. Sunshine turns seawater into vapor, but the salt stays. Rivers keep adding salt and some settles into mud on the sea floor."
+    },
+    {
+      "id": "b5",
+      "role": "wow",
+      "scene": "scale_zoom",
+      "emphasis": "billions of years",
+      "narration": "Here's the wow. Every liter of seawater holds about two tablespoons of salt. That balance has held steady for billions of years."
+    },
+    {
+      "id": "b6",
+      "role": "callback",
+      "scene": "labeled_diagram",
+      "emphasis": "hot sidewalk",
+      "narration": "The same thing happens in a puddle on a hot sidewalk. Let it dry, and a crust of salt is left behind. Salty lakes work the same way, too. The Dead Sea is so salty you float easily. You float there with almost no effort."
+    },
+    {
+      "id": "b7",
+      "role": "close",
+      "scene": "character_moment",
+      "emphasis": "wonder why",
+      "narration": "So next time you taste the sea and wonder why,"
+    }
+  ]
+}

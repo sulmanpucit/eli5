@@ -47,17 +47,22 @@ tts:
 render:
   fps: 30
   tailMs: 1200
-  theme:
-    bgFrom: '#0B1026'
-    bgTo: '#3B1E7A'
-    text: '#FFFFFF'
-    accent: '#FFD400'
-    fontFamily: Inter
   captions:
-    # D-14: 3-5 words on screen at a time.
-    windowMs: 1600
+    # WR-10 / D-22: the paging the video draws with (and QA checks coverage with).
+    # sentence: break at sentence/clause ends, maxWords or windowMs. window: the D-14 3-5 word window.
+    mode: sentence
+    windowMs: 1400
     minWords: 3
     maxWords: 5
+  # D-03 / Pattern 9: auto = angle on macOS, swangle elsewhere (Docker, Actions). Env: ELI5_RENDER_GL.
+  gl: auto
+  # Parallel frames. Env: ELI5_RENDER_CONCURRENCY.
+  concurrency: 2
+  # Env: ELI5_X264_PRESET (the benchmark compares veryfast with medium).
+  x264Preset: medium
+  jpegQuality: 80
+  # Device pixel ratio of the full-frame 3D canvas.
+  threeDpr: 0.75
 
 audio:
   speed:
