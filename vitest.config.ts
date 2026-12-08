@@ -18,6 +18,13 @@ export default defineConfig({
           testTimeout: 30000,
         },
       },
+      {
+        test: {
+          name: 'video',
+          root: 'apps/video',
+          include: ['test/**/*.test.ts'],
+        },
+      },
     ],
   },
 });

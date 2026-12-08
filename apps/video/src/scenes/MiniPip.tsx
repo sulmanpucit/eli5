@@ -6,8 +6,9 @@ import { useThree } from '@react-three/fiber';
 import type { PerspectiveCamera } from 'three';
 import type { RenderBeat, StyleSeed } from '@eli5/core';
 import { Lights } from '../three/Lights';
-import { PipLite, pipMood } from '../three/PipLite';
+import { PipLite } from '../three/PipLite';
 import { pop, type Vec3 } from '../timeline';
+import { moodLook, pipMood } from './pipMood';
 
 /** The mini canvas box (spike B: 360x440 at dpr 1, about 8% of the frame through SwiftShader). */
 export const MINI_PIP = Object.freeze({ w: 360, h: 440 });
@@ -34,8 +35,8 @@ const MiniCam: React.FC = () => {
 };
 
 /**
- * D-02: 3D Pip on a 2D beat, small and reacting: he looks toward the diagram and sparks on the beat's
- * emphasis cue. Only 2D frames mount this canvas; a 3D beat never does (Pitfall 10).
+ * D-02: 3D Pip on a 2D beat, small and reacting: he looks toward the diagram and his mood follows the
+ * beat role (pipMood: curious, squint, spark on the emphasis word, nod, wave). Only 2D frames mount this canvas; a 3D beat never does (Pitfall 10).
  */
 export const MiniPip: React.FC<{ beat: RenderBeat; box: { left: number; top: number; w: number; h: number }; lookSide: 'left' | 'right' }> = ({
   beat,
@@ -47,7 +48,7 @@ export const MiniPip: React.FC<{ beat: RenderBeat; box: { left: number; top: num
   const t = frame / fps;
   const mood = pipMood(beat, t);
   const pipIn = pop(t, 0.05, 0.5);
-  const look: Vec3 = [lookSide === 'right' ? 2.5 : -2.5, 2.4, 2];
+  const look = moodLook([lookSide === 'right' ? 2.5 : -2.5, 2.4, 2], mood);
   return (
     <div style={{ position: 'absolute', left: box.left, top: box.top, width: box.w, height: box.h, transform: `translateY(${(1 - pipIn) * 120}px)` }}>
       <ThreeCanvas width={box.w} height={box.h} dpr={1} flat gl={{ antialias: true, alpha: true, preserveDrawingBuffer: true }}>
