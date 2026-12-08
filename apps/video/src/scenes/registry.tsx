@@ -1,19 +1,23 @@
 import type React from 'react';
 import type { SceneProps, SceneType } from '@eli5/core';
-import { KeywordCard } from './KeywordCard';
+import { KeywordCard, KeywordCardWithPip } from './KeywordCard';
+import { LabeledDiagram } from './LabeledDiagram';
+import { Scene3D } from './Scene3D';
 
 /**
- * VID-02: scene type → component. Every type shows the KeywordCard for now; 03-04 maps the 3D scenes
- * (title_card, analogy_scene, character_moment) and labeled_diagram, 03-06 the other three diagrams.
+ * VID-02 / D-01: scene type → component. title_card, analogy_scene and character_moment render as
+ * Pip's lite-3D island (Scene3D); labeled_diagram is the 2D cut-paper LabeledDiagram with a mini-Pip.
+ * process_flow, comparison and scale_zoom show the KeywordCard with a mini-Pip (D-02) until 03-06
+ * registers their templates. The plain KeywordCard is the SceneErrorBoundary fallback.
  */
 const SCENES: Record<SceneType, React.FC<SceneProps>> = {
-  title_card: KeywordCard,
-  analogy_scene: KeywordCard,
-  labeled_diagram: KeywordCard,
-  process_flow: KeywordCard,
-  comparison: KeywordCard,
-  scale_zoom: KeywordCard,
-  character_moment: KeywordCard,
+  title_card: Scene3D,
+  analogy_scene: Scene3D,
+  labeled_diagram: LabeledDiagram,
+  process_flow: KeywordCardWithPip,
+  comparison: KeywordCardWithPip,
+  scale_zoom: KeywordCardWithPip,
+  character_moment: Scene3D,
 };
 
 export function sceneFor(scene: SceneType): React.FC<SceneProps> {

@@ -78,6 +78,8 @@ export const RenderPropsSchema = z.object({
   style: ResolvedStyleSchema,
   icons: z.record(z.string(), IconSchema),
   clips: z.record(z.string(), ClipSchema),
+  /** D-03: drawing-buffer scale of the full-frame 3D canvas (config render.threeDpr); 0.75 when absent. */
+  threeDpr: z.number().positive().max(2).optional(),
 });
 export type RenderProps = z.infer<typeof RenderPropsSchema>;
 
@@ -87,4 +89,6 @@ export interface SceneProps {
   style: RenderProps['style'];
   icons: RenderProps['icons'];
   clips: RenderProps['clips'];
+  /** Full-frame WebGL canvas scale (config render.threeDpr); 0.75 when absent. */
+  threeDpr?: number;
 }

@@ -87,6 +87,7 @@ export async function buildRenderProps(deps: Deps, input: BuildRenderPropsInput,
     style,
     icons: resolveCastIcons(script.cast),
     clips,
+    threeDpr: render.threeDpr,
   });
 
   const publicDir = path.join(jobDir, 'public');
