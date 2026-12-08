@@ -19,6 +19,7 @@ import { loadEncryptionKey } from './security/crypto.js';
 import { createTokenStore } from './security/token-store.js';
 import { scanMusic } from './music-scan.js';
 import { makeVoiceSamples, parseEngines, parseFactors } from './voice-sample.js';
+import { parseFrame, stockSearch } from './stock-search.js';
 
 const USAGE = `Usage: pnpm eli5 <command> [options]
 
@@ -42,6 +43,10 @@ Commands:
   music scan                   D-15: measure duration and loudness of music/*.mp3|*.m4a|*.wav and merge
                                them into music/manifest.json (new files get YouTube Audio Library
                                defaults; owner-edited fields are kept). Offline.
+  stock search --query "<words>" [--frame phone|window|polaroid]
+                               VID-03: search the configured stock sources (stock.provider fake by
+                               default; real = Pexels then Pixabay, needs PEXELS_API_KEY and
+                               PIXABAY_API_KEY) and print the ranked candidates as JSON. Never downloads.
   oauth youtube                One-time, host-only YouTube authorization (loopback + PKCE).
                                Needs GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET and
                                TOKEN_ENC_KEY. Stores the encrypted refresh token in the DB.
@@ -63,6 +68,8 @@ async function main(argv: string[]): Promise<number> {
       engines: { type: 'string' },
       out: { type: 'string' },
       force: { type: 'boolean' },
+      query: { type: 'string' },
+      frame: { type: 'string' },
       help: { type: 'boolean', short: 'h' },
     },
   });
@@ -74,7 +81,11 @@ async function main(argv: string[]): Promise<number> {
   const isSeedsCheck = command === 'seeds' && sub === 'check';
   const isVoiceSample = command === 'voice-sample' && sub === undefined;
   const isMusicScan = command === 'music' && sub === 'scan';
-  if (values.help || (!isRun && !isMigrate && !isDbStatus && !isOauthYoutube && !isSeedsCheck && !isVoiceSample && !isMusicScan)) {
+  const isStockSearch = command === 'stock' && sub === 'search';
+  if (
+    values.help ||
+    (!isRun && !isMigrate && !isDbStatus && !isOauthYoutube && !isSeedsCheck && !isVoiceSample && !isMusicScan && !isStockSearch)
+  ) {
     process.stderr.write(USAGE);
     return values.help ? 0 : 64;
   }
@@ -102,6 +113,27 @@ async function main(argv: string[]): Promise<number> {
     const report = await scanMusic({ musicDir: config.paths.musicDir, manifestFile: config.music.manifest });
     process.stdout.write(JSON.stringify(report, null, 2) + '\n');
     return 0;
+  }
+
+  if (isStockSearch) {
+    if (!values.query || values.query.trim() === '') {
+      process.stderr.write('stock search needs --query "<words>"\n');
+      return 64;
+    }
+    const frame = parseFrame(values.frame);
+    const deps = await buildContainer({ config, logger, env: process.env });
+    try {
+      const report = await stockSearch(deps.stock, {
+        query: values.query,
+        frame,
+        needSec: config.stock.maxCutawaySec,
+        maxBytes: config.stock.maxDownloadBytes,
+      });
+      process.stdout.write(JSON.stringify(report, null, 2) + '\n');
+      return report.candidates.length > 0 || report.errors.length === 0 ? 0 : 1;
+    } finally {
+      deps.closeDb();
+    }
   }
 
   if (isOauthYoutube) {

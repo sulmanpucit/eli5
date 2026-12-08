@@ -2,12 +2,14 @@ import { z } from 'zod';
 import { AudioConfigSchema } from './audio.js';
 import { LlmConfigSchema } from './llm.js';
 import { PublisherConfigSchema } from './publisher.js';
+import { StockConfigSchema } from './stock.js';
 import { TopicsConfigSchema } from './topics.js';
 import { TtsConfigSchema } from './tts.js';
 
 export * from './audio.js';
 export * from './llm.js';
 export * from './publisher.js';
+export * from './stock.js';
 export * from './topics.js';
 export * from './tts.js';
 
@@ -163,6 +165,7 @@ export const AppConfigSchema = z.object({
   render: RenderConfigSchema.prefault({}),
   audio: AudioConfigSchema.prefault({}),
   music: MusicConfigSchema.prefault({}),
+  stock: StockConfigSchema.prefault({}),
   publisher: PublisherConfigSchema.prefault({}),
   pipeline: PipelineConfigSchema.prefault({}),
   publishing: PublishingConfigSchema.prefault({}),

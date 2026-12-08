@@ -31,6 +31,10 @@ music:
   # Licensed for YouTube only; a different track is used for each consecutive video (D-16).
   provider: library
 
+stock:
+  # VID-03: Pexels then Pixabay (needs PEXELS_API_KEY and PIXABAY_API_KEY, both free; docs/SETUP.md step 3a).
+  provider: real
+
 publisher:
   youtube:
     # Needs GOOGLE_OAUTH_CLIENT_ID/SECRET, TOKEN_ENC_KEY and a token from `pnpm eli5 oauth youtube`.

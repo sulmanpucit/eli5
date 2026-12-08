@@ -20,6 +20,7 @@ export const ENV_OVERRIDES: Record<string, string> = {
   ELI5_TTS_PROVIDER: 'tts.provider',
   ELI5_TOPICS_PROVIDER: 'topics.provider',
   ELI5_MUSIC_PROVIDER: 'music.provider',
+  ELI5_STOCK_PROVIDER: 'stock.provider',
   // FND-04: TURSO_DATABASE_URL is listed after DATABASE_URL so Turso wins when both are set.
   DATABASE_URL: 'db.url',
   TURSO_DATABASE_URL: 'db.url',

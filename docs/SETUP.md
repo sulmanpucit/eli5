@@ -12,6 +12,7 @@ Every command runs from the repo root on your own machine unless a step says oth
 | 1 | Node 24, pnpm and a first fake run | 10 min |
 | 2 | Turso database | 5 min |
 | 3 | Secrets file | 5 min |
+| 3a | Free stock footage keys (Pexels, Pixabay) | 5 min |
 | 4 | Google Cloud and YouTube authorization | 20 min |
 | 5 | Real mode and the first private and unlisted uploads | 15 min |
 | 6 | TikTok developer app (prep only) | 30 min, then wait for TikTok |
@@ -86,6 +87,37 @@ openssl rand -base64 32                # paste as TOKEN_ENC_KEY
 - `ffmpeg` and `ffprobe` must be installed on the host for real runs (the narration is sped up with
   ffmpeg after synthesis): `brew install ffmpeg` on macOS. The Docker image already has them.
 - Leave the rest empty for now. `.env` is gitignored and dockerignored. Never commit it.
+
+## Step 3a: Free stock footage keys (Pexels and Pixabay)
+
+Real-footage cutaways (VID-03) come from Pexels first, then Pixabay. Both keys are free and instant.
+
+1. Create a free Pexels account and request an API key at https://www.pexels.com/api/ . Paste it into
+   `.env` as `PEXELS_API_KEY`.
+2. Create a free Pixabay account. While logged in, your key is shown at https://pixabay.com/api/docs/
+   (section "Parameters", `key`). Paste it into `.env` as `PIXABAY_API_KEY`.
+3. Add both as GitHub Actions secrets too (step 11 copies `.env`); Phase 4's scheduled run needs them.
+4. Check the search works without downloading anything (free; prints ranked candidates as JSON):
+
+   ```bash
+   ELI5_STOCK_PROVIDER=real pnpm eli5 stock search --query "ocean waves" --frame window
+   ```
+
+Notes:
+
+- `stock.provider: real` (set in `config/real.example.yaml`) needs **both** keys; a missing one stops
+  the run with an error that names the variable. `stock.provider: fake` (the default) needs neither.
+- **Pexels** asks you to credit the photographer and Pexels "when possible". The pipeline records the
+  author and page of every clip it uses and puts a `Footage: <author> / Pexels (pexels.com)` line in
+  the video description.
+- **Pixabay** requires search responses to be **cached for 24 hours** and files to be downloaded, not
+  hotlinked. The pipeline caches every search (both providers) for 24 h in the database and only
+  downloads clips. `safesearch=true` is always sent (Pixabay content showing brands or logos cannot be
+  used commercially).
+- Limits: Pexels 200 requests/hour, Pixabay 100 requests/minute. A video makes at most a couple of
+  searches per provider, so the free tiers are far more than enough.
+- The pipeline never prints either key. The Pixabay key travels in the request URL, so request URLs
+  are never logged and every error message is redacted (`key=[REDACTED]`).
 
 ## Step 4: Google Cloud and YouTube
 

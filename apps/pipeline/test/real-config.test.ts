@@ -27,6 +27,8 @@ function expectRealProviders(cfg: ReturnType<typeof AppConfigSchema.parse>): voi
   expect(cfg.pipeline.dryRun).toBe(false);
   // D-15: real runs use the owner's YouTube Audio Library tracks.
   expect(cfg.music.provider).toBe('library');
+  // VID-03: real runs search Pexels then Pixabay.
+  expect(cfg.stock.provider).toBe('real');
 }
 
 describe('config/real.example.yaml', () => {
