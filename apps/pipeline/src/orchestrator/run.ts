@@ -2,11 +2,10 @@ import { randomBytes } from 'node:crypto';
 import { access, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import {
-  RENDER_CAPTION_PAGING,
+  DEFAULT_STYLE,
   RenderPropsSchema,
-  TITLE_CARD_MS,
+  ResolvedStyleSchema,
   TopicsExhaustedError,
-  captionsHiddenUntilMs,
   scriptToNarration,
   type MusicTrack,
   type RunSummary,
@@ -192,14 +191,18 @@ export async function runPipeline(deps: Deps, opts: RunOptions = {}): Promise<Ru
     'narration ready',
   );
 
+  // VID-04: the style 03-07 records for this job; a missing or invalid record falls back to DEFAULT_STYLE.
+  const recordedStyle = ResolvedStyleSchema.safeParse(await repo.variations.getStyle(jobId));
+  const style = recordedStyle.success ? recordedStyle.data : DEFAULT_STYLE;
+
   const props = await runStage(
     ctx,
     'props',
     RenderPropsSchema,
-    async () => ({ value: await buildRenderProps(deps, script, speed, jobDir) }),
+    async () => ({ value: await buildRenderProps(deps, { script, speed, style, clips: {} }, jobDir) }),
     {
-      // WR-04: a different winning take (or speed factor) rebuilds the props.
-      inputSha: sha256Json(speed),
+      // WR-04: a different winning take, speed factor, style or script rebuilds the props.
+      inputSha: sha256Json({ speed, style, script }),
       isValid: async (p) => p.audioFile === null || exists(path.join(jobDir, 'public', p.audioFile)),
     },
   );
@@ -212,7 +215,7 @@ export async function runPipeline(deps: Deps, opts: RunOptions = {}): Promise<Ru
       stage,
       RenderArtifactSchema,
       async () => {
-        const r = await renderVideo({ jobDir, props, logger: log, outFile });
+        const r = await renderVideo({ jobDir, props, logger: log, render: config.render, outFile });
         return { value: { ...r, videoSha256: await sha256File(r.videoPath) } };
       },
       {
@@ -274,7 +277,6 @@ export async function runPipeline(deps: Deps, opts: RunOptions = {}): Promise<Ru
 
   // VID-06 / D-17 / D-18: the QA gate. A failed attempt is never cached as a pass (T-03-07).
   const narration = scriptToNarration(script);
-  const hiddenUntilMs = captionsHiddenUntilMs(props.hook, props.captions, TITLE_CARD_MS);
   const qaAs = (stage: string, video: MixArtifact, voice: RenderArtifact) =>
     runStage(
       ctx,
@@ -287,8 +289,9 @@ export async function runPipeline(deps: Deps, opts: RunOptions = {}): Promise<Ru
           voiceVideoPath: voice.videoPath,
           captions: props.captions,
           narration,
-          paging: RENDER_CAPTION_PAGING,
-          hiddenUntilMs,
+          // WR-10: the same paging and hidden window the composition draws with.
+          paging: props.captionPaging,
+          hiddenUntilMs: props.hiddenUntilMs,
           logger: log,
         });
         if (opts.qaTestHook) q = QaArtifactSchema.parse(opts.qaTestHook(stage, q));

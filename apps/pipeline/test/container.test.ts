@@ -25,7 +25,7 @@ describe('loadConfig', () => {
       expect(p.startsWith(repoRoot + path.sep)).toBe(true);
     }
     expect(cfg.paths.runsDir).toBe(path.join(repoRoot, 'runs'));
-    expect(cfg.render.captions).toEqual({ windowMs: 1600, minWords: 3, maxWords: 5 });
+    expect(cfg.render.captions).toEqual({ mode: 'sentence', windowMs: 1400, minWords: 3, maxWords: 5 });
   });
 
   it('selects the DB from DATABASE_URL, and TURSO_DATABASE_URL wins over it', () => {
@@ -197,7 +197,13 @@ describe('runPipeline', () => {
       for (const f of ['topic.c1.json', 'dedupe.c1.json', 'safety.c1.json', 'variation.t1.json', 'script.t1.json', 'lint.t1.json', 'factcheck.t1.json', 'tts.t1.v1.json', 'speed.t1.v1.json', 'props.json', 'render.json', 'mix.json', 'video.voice.mp4']) expect(existsSync(path.join(jobDir, f))).toBe(true);
       const props = RenderPropsSchema.parse(JSON.parse(await readFile(path.join(jobDir, 'props.json'), 'utf8')));
       // The fake writer always narrates the sky-blue script; the hook text is its first beat.
-      expect(props.hook).toBe('Why is the sky blue? Not green. Not pink. Blue.');
+      expect(props.beats[0]!.narration).toBe('Why is the sky blue? Not green. Not pink. Blue.');
+      // VID-02: one timed beat per script beat, covering every caption; fps from config (WR-10).
+      expect(props.fps).toBe(config.render.fps);
+      expect(props.beats.at(-1)!.lastWord).toBe(props.captions.length - 1);
+      expect(props.beats.at(-1)!.endMs).toBe(props.durationMs);
+      // No recorded style yet (03-07 records it): the default style is used.
+      expect(props.style.seed.paletteId).toBe('meadow');
       expect(props.durationMs).toBe(props.captions.at(-1)!.endMs + config.render.tailMs);
       // D-05: props carry the sped-up captions (raw take / audio.speed.factor).
       const tts = JSON.parse(await readFile(path.join(jobDir, 'tts.t1.v1.json'), 'utf8')) as { captions: Array<{ endMs: number }> };

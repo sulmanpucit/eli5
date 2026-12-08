@@ -12,16 +12,20 @@
   },
   "dependencies": {
     "@eli5/core": "workspace:*",
+    "@react-three/fiber": "9.8.2",
     "@remotion/captions": "4.0.539",
     "@remotion/cli": "4.0.539",
     "@remotion/fonts": "4.0.539",
     "@remotion/media": "4.0.539",
+    "@remotion/three": "4.0.539",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "remotion": "4.0.539",
+    "three": "0.187.0",
     "zod": "4.5.4"
   },
   "devDependencies": {
-    "@types/react": "19.3.0"
+    "@types/react": "19.3.0",
+    "@types/three": "0.187.0"
   }
 }
