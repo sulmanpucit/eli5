@@ -90,6 +90,25 @@ music:
   provider: fake
   manifest: music/manifest.json
 
+stock:
+  # VID-03 / D-07..D-09: real-footage cutaways. fake returns one generated test-pattern clip and needs no
+  # keys (FND-01). real searches Pexels (portrait) then Pixabay and needs PEXELS_API_KEY and
+  # PIXABAY_API_KEY in the environment. Env: ELI5_STOCK_PROVIDER. Try it: pnpm eli5 stock search --query "ocean waves"
+  provider: fake
+  perPage: 15
+  # Pixabay terms: search responses are cached 24 h (kept in the DB, so it survives CI runners).
+  cacheMaxAgeMs: 86400000
+  # Download guard (T-03-29): byte cap, whole-transfer timeout and the hosts clip files may come from
+  # (checked on the request URL, every redirect and the final URL; "*." matches subdomains).
+  maxDownloadBytes: 62914560
+  downloadTimeoutMs: 60000
+  requestTimeoutMs: 15000
+  retries: 3
+  allowedHosts: [cdn.pixabay.com, videos.pexels.com, player.vimeo.com, "*.vimeocdn.com"]
+  # D-08: longest cutaway in seconds and the largest share of beats that may be cutaways.
+  maxCutawaySec: 5
+  maxCutawayShare: 0.6
+
 publisher:
   youtube:
     # fake records the call and returns a fake id. ELI5_YOUTUBE_PROVIDER overrides it.
