@@ -34,7 +34,7 @@ export const KeywordCard: React.FC<SceneProps> = ({ beat, style }) => {
   return (
     <AbsoluteFill>
       <Blobs palette={p} t={t} />
-      {titleFirst ? <TitleCard hook={beat.narration} color={p.ink} shadow="rgba(255,255,255,0.6)" /> : null}
+      {titleFirst ? <TitleCard hook={beat.narration} color={p.ink} shadow={p.paper} /> : null}
       {ms >= cardFromMs ? (
         <AbsoluteFill style={{ top: 360, height: 760, justifyContent: 'center', alignItems: 'center' }}>
           <div

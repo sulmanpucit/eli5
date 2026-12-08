@@ -23,6 +23,7 @@ export function titleFontSize(text: string): number {
  * D-03 / D-13: the question shown for the first ~2 s of its Sequence, centered in the upper half,
  * fading in and out. The text is a React text node (LLM text is never injected as HTML).
  */
+/** `shadow` is the outline colour drawn under the text (a stroke, not a blur). */
 export const TitleCard: React.FC<{ hook: string; color: string; shadow: string }> = ({ hook, color, shadow }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
@@ -47,7 +48,9 @@ export const TitleCard: React.FC<{ hook: string; color: string; shadow: string }
           lineHeight: 1.1,
           color,
           textAlign: 'center',
-          textShadow: `0 6px 24px ${shadow}`,
+          // D-03: a solid stroke under the fill instead of a blurred shadow (no blur pass on CPU).
+          WebkitTextStroke: `16px ${shadow}`,
+          paintOrder: 'stroke fill',
         }}
       >
         {hook}
