@@ -104,7 +104,8 @@ export const ScaleZoom: React.FC<SceneProps> = ({ beat, style, icons }) => {
           // Icon shown while its level is a readable size on screen.
           const iconSize = Math.min(180, s.r * 0.7);
           const iconK = i === 0 ? pop(t, 0.2, 0.5) : pop(t, cues[i]! - 0.2, 0.45);
-          const showIcon = icon && iconSize > 36 && s.r < 1400;
+          // Outer levels the camera has zoomed past drop their icon (it would float outside the frame of focus).
+          const showIcon = icon && iconSize > 36 && s.r < 1400 && i >= Math.floor(z);
           const isCur = i === cur;
           const labelK = isCur ? pop(t, cues[i]!, 0.45) : 0;
           const lbl = clampToContentBox({ x: s.x - 200, y: s.y - Math.min(s.r, r0) - 70, w: 400, h: 90 });
