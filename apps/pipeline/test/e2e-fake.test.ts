@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { RunSummarySchema } from '@eli5/core';
+import { RenderPropsSchema, RunSummarySchema, ScriptSchema } from '@eli5/core';
 import type { Deps } from '../src/container.js';
 import { openDb } from '../src/db/client.js';
 import { createRepo } from '../src/db/repo.js';
@@ -107,6 +107,18 @@ describe('e2e: pnpm eli5 run with fakes', () => {
       expect(info.height).toBe(1920);
       expect(info.videoCodec).toBe('h264');
       expect(info.audioCodec).toBe('aac');
+      // WR-10: the render runs at config.render.fps (default 30), taken from the props.
+      expect(info.frameRate).toBe('30/1');
+
+      // VID-02: one timed beat (Sequence) per script beat, tiling the whole video and every caption.
+      const props = RenderPropsSchema.parse(JSON.parse(await readFile(path.join(path.dirname(summary.videoPath!), 'props.json'), 'utf8')));
+      const script = ScriptSchema.parse(JSON.parse(await readFile(path.join(path.dirname(summary.videoPath!), 'script.t1.json'), 'utf8')));
+      expect(props.fps).toBe(30);
+      expect(props.beats.map((b) => b.id)).toEqual(script.beats.map((b) => b.id));
+      expect(props.beats[0]!.startMs).toBe(0);
+      for (let i = 1; i < props.beats.length; i++) expect(props.beats[i]!.startMs).toBe(props.beats[i - 1]!.endMs);
+      expect(props.beats.at(-1)!.endMs).toBe(props.durationMs);
+      expect(props.beats.at(-1)!.lastWord).toBe(props.captions.length - 1);
       // AUD-03 / D-08: the final video is 62-88 s (fake 220-word script, sped up by audio.speed.factor).
       expect(info.durationSec ?? 0).toBeGreaterThanOrEqual(62);
       expect(info.durationSec ?? 0).toBeLessThanOrEqual(88);
