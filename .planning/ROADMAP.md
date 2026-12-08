@@ -116,7 +116,7 @@ Plans:
   3. Caption style, color theme and layout change between consecutive videos, drawn from the configured pool. Each video gets a cover/thumbnail frame.
   4. A render that fails any QA check blocks the upload and alerts the operator. The checks are: duration outside 62-88s (ffprobe), bad loudness, black or frozen frames, caption-audio drift, and wrong resolution.
 
-**Plans:** 3/10 plans executed
+**Plans:** 4/10 plans executed
 Plans:
 **Wave 1**
 
@@ -129,7 +129,7 @@ Plans:
 
 **Wave 3** *(blocked on Wave 2 completion)*
 
-- [ ] 03-04-PLAN.md — The spike look: ported 3D/2D kit, lite-3D island scenes with stickers, 2D labeled diagram with mini-Pip, error fallback, stroke captions, non-flat still test (VID-02)
+- [x] 03-04-PLAN.md — The spike look: ported 3D/2D kit, lite-3D island scenes with stickers, 2D labeled diagram with mini-Pip, error fallback, stroke captions, non-flat still test (VID-02)
 - [ ] 03-05-PLAN.md — Stock sources: Pexels/Pixabay/fake adapters, ranking, 24 h cache, guarded download, `pnpm eli5 stock search`, owner API keys (VID-03)
 
 **Wave 4** *(blocked on Wave 3 completion)*
@@ -207,7 +207,7 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 (Phase 3 can overlap
 |-------|----------------|--------|-----------|
 | 1. Walking Skeleton and Long-Lead Setup | 7/7 | Complete    | 2026-12-02 |
 | 2. Content and Voice Quality | 5/5 | Complete    | 2026-12-03 |
-| 3. Visual Differentiation and QA Gate | 3/10 | In Progress|  |
+| 3. Visual Differentiation and QA Gate | 4/10 | In Progress|  |
 | 4. Unattended YouTube Publishing | 0/TBD | Not started | - |
 | 5. Affiliate Link Hub | 0/TBD | Not started | - |
 | 6. TikTok and Meta Publishing | 0/TBD | Not started | - |
