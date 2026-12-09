@@ -31,9 +31,16 @@ export interface YouTubeMetadataInput {
   question: string;
   category: string;
   summary: string;
-  /** Present only when the music track requires attribution (D-15). */
-  creditLine: string | null;
+  /**
+   * D-11 / D-15: attribution lines for the description tail, in order: the music line (only when the
+   * track requires attribution) and one 'Footage: ...' line per stock clip author. Duplicates are dropped.
+   */
+  creditLines: readonly string[];
 }
+
+/** Longest single credit line and the byte budget for all of them (the summary keeps the rest). */
+const MAX_CREDIT_CHARS = 200;
+const MAX_CREDITS_BYTES = 1500;
 
 const utf8Bytes = (s: string): number => new TextEncoder().encode(s).length;
 
@@ -55,14 +62,23 @@ const clean = (s: string): string => stripEmoji(stripAngles(s)).replace(/\s+/g, 
 
 /**
  * D-17 / D-18: title = the question (the YouTube publisher appends " #Shorts" itself); description =
- * summary, blank line, credit line (only when given), the AI-voice line, blank line, hashtags.
+ * summary, blank line, the credit lines (music, then footage; deduplicated), the AI-voice line, blank
+ * line, hashtags.
  * Only the summary is truncated when the description exceeds the byte limit.
  */
-export function buildYouTubeMetadata({ question, category, summary, creditLine }: YouTubeMetadataInput): PublishMetadata {
+export function buildYouTubeMetadata({ question, category, summary, creditLines }: YouTubeMetadataInput): PublishMetadata {
   const title = clean(question).slice(0, LIMITS.youtube.title).trim();
   const hashtags = ['#Shorts', '#ELI5', CATEGORY_HASHTAG[category] ?? FALLBACK_HASHTAG].join(' ');
-  const credit = creditLine ? clean(creditLine) : '';
-  const tail = [credit, AI_VOICE_LINE].filter(Boolean).join('\n') + '\n\n' + hashtags;
+  const credits: string[] = [];
+  let creditBytes = 0;
+  for (const raw of creditLines) {
+    const line = clean(raw).slice(0, MAX_CREDIT_CHARS).trim();
+    if (!line || credits.includes(line)) continue;
+    if (creditBytes + utf8Bytes(line) + 1 > MAX_CREDITS_BYTES) break;
+    credits.push(line);
+    creditBytes += utf8Bytes(line) + 1;
+  }
+  const tail = [...credits, AI_VOICE_LINE].join('\n') + '\n\n' + hashtags;
   const budget = LIMITS.youtube.descriptionBytes - utf8Bytes('\n\n' + tail);
   const body = truncateBytes(clean(summary), Math.max(0, budget));
   const description = `${body}\n\n${tail}`;

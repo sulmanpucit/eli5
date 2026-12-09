@@ -189,9 +189,9 @@ describe('renderCover (VID-05)', () => {
   });
 });
 
-/** The only job of a fresh test container (its run dir name is the job id). */
+/** The only job of a fresh test container (its run dir name is the job id; _stock-fake holds the fake clip). */
 async function onlyJob(deps: TestDeps['deps']) {
-  const [id, ...rest] = await readdir(deps.config.paths.runsDir);
+  const [id, ...rest] = (await readdir(deps.config.paths.runsDir)).filter((d) => d.startsWith('j_'));
   expect(rest).toEqual([]);
   const job = await deps.repo.jobs.get(id!);
   expect(job).not.toBeNull();

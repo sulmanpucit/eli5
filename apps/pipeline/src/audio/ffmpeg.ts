@@ -429,3 +429,57 @@ export async function contactSheet(file: string, out: string, cols = 6, rows = 2
     '-vf', `fps=${String(Math.round(rate * 1e6) / 1e6)},scale=270:-2,tile=${cols}x${rows}`, '-frames:v', '1', '-q:v', '4',
   ]);
 }
+
+// ---------------------------------------------------------------------------------------------------
+// VID-03 / T-03-30: stock cutaway clips. The downloaded file is untrusted: its codec is checked with
+// ffprobe first, then it is re-encoded with system ffmpeg (execFile arrays, numbers checked) so the
+// composition only ever decodes our own H.264 output.
+// ---------------------------------------------------------------------------------------------------
+
+/** Video codecs a downloaded stock clip may use (anything else is rejected before it is decoded further). */
+export const ACCEPTED_CLIP_CODECS = ['h264', 'hevc', 'vp9'] as const;
+
+/** ffprobe the first video stream; throws unless it is h264, hevc or vp9 with dimensions. */
+export async function probeVideoCodec(file: string): Promise<ProbeResult & { videoCodec: string }> {
+  let p: ProbeResult;
+  try {
+    p = await probe(file);
+  } catch (e) {
+    throw new Error(`clip probe failed: ${(e as Error).message.slice(0, 300)}`);
+  }
+  const codec = p.videoCodec;
+  if (codec === null) throw new Error('clip has no video stream');
+  if (!(ACCEPTED_CLIP_CODECS as readonly string[]).includes(codec)) throw new Error(`clip video codec ${codec} is not accepted`);
+  if (!(p.width && p.height)) throw new Error('clip has no video dimensions');
+  return { ...p, videoCodec: codec };
+}
+
+export interface TranscodeClipOptions {
+  /** Card size in pixels. */
+  width: number;
+  height: number;
+  /** Seconds of footage kept from the start (the output gets 0.5 s extra). */
+  seconds: number;
+}
+
+/**
+ * Cover-crop `input` to width x height at 30 fps, first `seconds + 0.5` s, no audio, H.264 yuv420p
+ * (veryfast, CRF 24, GOP 30). Written to <output>.tmp.mp4, then renamed.
+ */
+export async function transcodeClip(input: string, output: string, { width, height, seconds }: TranscodeClipOptions): Promise<void> {
+  assertNum('width', width);
+  assertNum('height', height);
+  assertNum('seconds', seconds);
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 16 || height < 16 || width > 4096 || height > 4096) {
+    throw new RangeError(`invalid clip size ${width}x${height}`);
+  }
+  if (!(seconds > 0) || seconds > 120) throw new RangeError(`invalid clip seconds ${seconds}`);
+  await writeVia(output, 'mp4', [
+    '-nostdin', '-y', '-hide_banner', '-loglevel', 'error',
+    '-ss', '0', '-t', fmt(seconds + 0.5), '-i', input,
+    '-map', '0:v:0',
+    '-vf', `scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},fps=30`,
+    '-an', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '24', '-g', '30', '-pix_fmt', 'yuv420p',
+    '-movflags', '+faststart',
+  ]);
+}

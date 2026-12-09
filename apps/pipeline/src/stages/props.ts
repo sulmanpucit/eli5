@@ -21,7 +21,7 @@ export interface BuildRenderPropsInput {
   script: Script;
   speed: SpeedArtifact;
   style: ResolvedStyle;
-  /** VID-03: transcoded cutaway clips by beat id (03-05 fills this; empty until then). */
+  /** VID-03: transcoded cutaway clips by beat id, from the stock stage (clipsForProps); {} when none. */
   clips: Record<string, Clip>;
 }
 

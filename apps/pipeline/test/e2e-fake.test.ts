@@ -124,6 +124,17 @@ describe('e2e: pnpm eli5 run with fakes', () => {
       expect(props.beats.some((b) => b.renderer === '3d' && b.scene === 'title_card')).toBe(true);
       expect(props.beats.some((b) => b.scene === 'labeled_diagram' && (b.diagram?.items.length ?? 0) >= 2)).toBe(true);
       expect(props.threeDpr).toBe(0.75);
+      // VID-03 / D-07: the fake script's cutaway beat (b5) shows a local transcoded clip in its frame card
+      // for min(5 s, 60%) of the beat; the clip is a file in the job's public dir, never a URL.
+      const b5 = props.beats.find((b) => b.id === 'b5')!;
+      expect(b5.cutaway).not.toBeNull();
+      expect(props.clips).toEqual({
+        b5: { file: 'clips/b5.mp4', width: 720, height: 540, frame: 'window', label: b5.cutaway!.label, showMs: expect.any(Number) },
+      });
+      expect(props.clips.b5!.showMs).toBe(Math.floor(Math.min(5000, 0.6 * (b5.endMs - b5.startMs))));
+      const clipInfo = await probe(path.join(path.dirname(summary.videoPath!), 'public', 'clips', 'b5.mp4'));
+      expect([clipInfo.videoCodec, clipInfo.width, clipInfo.height, clipInfo.audioCodec]).toEqual(['h264', 720, 540, null]);
+      expect(existsSync(path.join(path.dirname(summary.videoPath!), 'stock.json'))).toBe(true);
       // AUD-03 / D-08: the final video is 62-88 s (fake 220-word script, sped up by audio.speed.factor).
       expect(info.durationSec ?? 0).toBeGreaterThanOrEqual(62);
       expect(info.durationSec ?? 0).toBeLessThanOrEqual(88);
@@ -155,6 +166,10 @@ describe('e2e: pnpm eli5 run with fakes', () => {
         expect(row).not.toBeNull();
         expect(row!.structure).toMatch(/^[A-D]-/);
         expect(row!.musicTrackId).toBe('fake-bed');
+        // D-11: attribution recorded for the clip used on the cutaway beat.
+        const stockRows = await createRepo(db).stockClips.listForJob(summary.jobId);
+        expect(stockRows.map((r) => [r.beatId, r.provider, r.query])).toEqual([['b5', 'fake', 'ocean waves beach']]);
+        expect(stockRows[0]!.fileSha256).toMatch(/^[0-9a-f]{64}$/);
         // VID-05 / D-19: the fake publisher accepted the cover as the thumbnail.
         if (summary.outcome === 'published') expect((await createRepo(db).uploads.get(summary.jobId, 'youtube'))?.thumbnail).toBe('set');
       } finally {
@@ -257,6 +272,9 @@ describe('e2e: QA gate (VID-06, D-17)', () => {
       expect(path.basename(summary.videoPath!)).toBe('video.r2.mp4');
       expect(s.publish).toHaveBeenCalledTimes(1);
       expect(s.publish.mock.calls[0]![0].videoPath).toBe(summary.videoPath);
+      // D-11: the cutaway clip is credited once in the description (no on-screen credit).
+      const description = s.publish.mock.calls[0]![0].metadata.description;
+      expect(description.split('\n').filter((l) => l.startsWith('Footage: '))).toEqual(['Footage: ELI5 test pattern (test clip)']);
       // VID-05: the cover became the (fake) thumbnail after the upload; its status is on the upload row.
       expect(s.thumbnail).toHaveBeenCalledTimes(1);
       expect(s.thumbnail.mock.calls[0]).toEqual([`fake_${job.id}`, path.join(job.dir, 'cover.jpg')]);

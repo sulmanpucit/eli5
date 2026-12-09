@@ -5,7 +5,7 @@ const base = {
   question: 'Why is the sky blue?',
   category: 'science-nature',
   summary: 'Sunlight bounces off tiny bits of air, and blue light bounces the most.',
-  creditLine: null,
+  creditLines: [] as string[],
 };
 const bytes = (s: string) => new TextEncoder().encode(s).length;
 const hashtagsOf = (d: string) => d.match(/#\w+/g) ?? [];
@@ -23,7 +23,7 @@ describe('buildYouTubeMetadata (CONT-05, D-17, D-18)', () => {
   });
 
   it('puts the credit line before the AI-voice line when given', () => {
-    const md = buildYouTubeMetadata({ ...base, creditLine: 'Music: Calm Circuit by Someone' });
+    const md = buildYouTubeMetadata({ ...base, creditLines: ['Music: Calm Circuit by Someone'] });
     expect(md.description.split('\n')).toEqual([
       base.summary,
       '',
@@ -63,11 +63,27 @@ describe('buildYouTubeMetadata (CONT-05, D-17, D-18)', () => {
   });
 
   it('truncates only the summary to keep the description within 5000 UTF-8 bytes', () => {
-    const md = buildYouTubeMetadata({ ...base, summary: 'é'.repeat(4000), creditLine: 'Music: X by Y' });
+    const md = buildYouTubeMetadata({ ...base, summary: 'é'.repeat(4000), creditLines: ['Music: X by Y'] });
     expect(bytes(md.description)).toBeLessThanOrEqual(LIMITS.youtube.descriptionBytes);
     expect(md.description).toContain('Music: X by Y');
     expect(md.description).toContain(AI_VOICE_LINE);
     expect(md.description.endsWith('#Shorts #ELI5 #Science')).toBe(true);
+  });
+
+  it('D-11: emits music and footage credit lines once each, in order, cleaned and within the byte limit', () => {
+    const footage = 'Footage: Ann / Pexels (pexels.com)';
+    const md = buildYouTubeMetadata({
+      ...base,
+      summary: 'é'.repeat(4000),
+      creditLines: ['Music: Calm Circuit by Someone', footage, footage, 'Footage: <b>Bo</b> 🎥 / Pixabay'],
+    });
+    const lines = md.description.split('\n');
+    const tail = lines.slice(lines.indexOf('') + 1);
+    expect(tail).toEqual(['Music: Calm Circuit by Someone', footage, 'Footage: bBo/b / Pixabay', AI_VOICE_LINE, '', '#Shorts #ELI5 #Science']);
+    expect(md.description.split(footage).length - 1).toBe(1);
+    expect(md.description).not.toMatch(/[<>]/);
+    expect(md.description).not.toMatch(/\p{Extended_Pictographic}/u);
+    expect(bytes(md.description)).toBeLessThanOrEqual(LIMITS.youtube.descriptionBytes);
   });
 
   it('tags stay within 500 chars', () => {

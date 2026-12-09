@@ -62,8 +62,22 @@ export const ClipSchema = z.object({
   height: z.number().int().positive(),
   frame: z.enum(['phone', 'window', 'polaroid']),
   label: z.string(),
+  /**
+   * How long the card shows from the start of its beat (ms): min(stock.maxCutawaySec, stock.maxCutawayShare
+   * x beat length). When absent the composition uses min(5 s, 60%) (cutawayShowMs).
+   */
+  showMs: z.number().positive().optional(),
 });
 export type Clip = z.infer<typeof ClipSchema>;
+
+/** D-08 defaults (RESEARCH Open Question 1, assumption): a cutaway covers at most min(5 s, 60%) of its beat. */
+export const CUTAWAY_MAX_MS = 5000;
+export const CUTAWAY_MAX_SHARE = 0.6;
+
+/** Card time for a beat of `beatMs`: min(maxMs, share x beat). */
+export function cutawayShowMs(beatMs: number, maxMs: number = CUTAWAY_MAX_MS, share: number = CUTAWAY_MAX_SHARE): number {
+  return Math.max(0, Math.min(maxMs, share * beatMs));
+}
 
 /** RenderProps v2: shared by the pipeline (props and render stages) and the Remotion composition. */
 export const RenderPropsSchema = z.object({
