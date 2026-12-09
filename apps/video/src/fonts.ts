@@ -17,3 +17,13 @@ export function loadFonts(): Promise<void> {
   ]).then(() => undefined);
   return loaded;
 }
+
+/**
+ * Extra word spacing (px) for text drawn with a centered WebkitTextStroke of `strokePx`. Half the
+ * stroke spills past each glyph edge, so two neighbouring words lose a whole stroke width of their
+ * space and read as one ("throughall"). Adding back about that much keeps a visible gap. Shared by
+ * the captions, the title card and the cover (03-08 first fixed it on the cover as 0.14em at size/6).
+ */
+export function strokeWordSpacing(strokePx: number): number {
+  return Math.round(strokePx * 0.85);
+}

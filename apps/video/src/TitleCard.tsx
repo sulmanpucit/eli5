@@ -1,11 +1,12 @@
 import React from 'react';
 import { AbsoluteFill, interpolate, useCurrentFrame, useVideoConfig } from 'remotion';
 import { TITLE_CARD_MS } from '@eli5/core';
-import { FONT_FAMILY } from './fonts';
+import { FONT_FAMILY, strokeWordSpacing } from './fonts';
 
 // Shared with the QA coverage check (VID-06); re-exported for existing imports.
 export { TITLE_CARD_MS };
 const FADE_MS = 300;
+const STROKE_PX = 16;
 
 /**
  * WR-03: the hook beat may be up to 14 words / two sentences; step the size down so it stays inside the
@@ -49,8 +50,10 @@ export const TitleCard: React.FC<{ hook: string; color: string; shadow: string }
           color,
           textAlign: 'center',
           // D-03: a solid stroke under the fill instead of a blurred shadow (no blur pass on CPU).
-          WebkitTextStroke: `16px ${shadow}`,
+          WebkitTextStroke: `${STROKE_PX}px ${shadow}`,
           paintOrder: 'stroke fill',
+          // The centered stroke eats into the spaces; add it back so words stay apart.
+          wordSpacing: strokeWordSpacing(STROKE_PX),
         }}
       >
         {hook}

@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { AbsoluteFill, useCurrentFrame, useVideoConfig } from 'remotion';
 import { activePage, toCaptionPages, type Caption, type CaptionPaging, type CaptionStyle, type Palette, type StyleSeed } from '@eli5/core';
-import { FONT_FAMILY } from '../fonts';
+import { FONT_FAMILY, strokeWordSpacing } from '../fonts';
 
 // VID-06: activePage and LAST_PAGE_HOLD_MS live in @eli5/core, and the paging comes from props
 // (WR-10), so the QA coverage check uses exactly the rule this component draws with.
@@ -11,14 +11,32 @@ import { FONT_FAMILY } from '../fonts';
  * with paint-order, instead of a soft text-shadow. No extra raster pass on a CPU renderer, and every
  * word has a backing that passes the contrast rule against both bg and the 3D sky.
  */
-const STROKE_PX = 14;
+export const STROKE_PX = 14;
+export const FONT_PX = 84;
 
 /** Caption block top (px) per style.seed.captionPosition. */
 const TOP: Record<StyleSeed['captionPosition'], number> = { top: 270, middle: 1150 };
 
 /** pop: the active word grows to this scale over POP_MS (transform only, so the line never reflows). */
-const POP_SCALE = 1.12;
+export const POP_SCALE = 1.12;
 const POP_MS = 90;
+
+/**
+ * pop: a scaled word spills (scale - 1) / 2 of its width past each side, which ran into the
+ * neighbours on longer words ("don'tbounce"). Every pop word (active or not, so nothing reflows when
+ * the highlight moves) gets POP_RESERVE_PX of side margin, so two neighbours are 2 * POP_RESERVE_PX
+ * further apart than in the other styles, and the scale is capped per word so the spill on each side
+ * is at most POP_SPILL_PX. The normal gap left after the stroke is about 18 px, so at least
+ * 2 * 7 + 18 - 20 = 12 px stays visible next to the active word. Width is estimated from the character
+ * count at 0.7em per character, an upper bound for Inter Black, so the cap errs on the safe side.
+ */
+export const POP_RESERVE_PX = 7;
+export const POP_SPILL_PX = 20;
+
+export function popScale(word: string): number {
+  const estWidth = Math.max(1, word.length) * 0.7 * FONT_PX;
+  return Math.min(POP_SCALE, 1 + (2 * POP_SPILL_PX) / estWidth);
+}
 
 export interface CaptionPageProps {
   captions: Caption[];
@@ -88,8 +106,9 @@ const Word: React.FC<{ text: string; active: boolean; sinceMs: number; palette: 
     style = {
       ...base,
       display: 'inline-block',
+      marginInline: POP_RESERVE_PX,
       color: active ? palette.captionHi : palette.captionText,
-      transform: `scale(${1 + (POP_SCALE - 1) * k})`,
+      transform: `scale(${1 + (popScale(word) - 1) * k})`,
       transformOrigin: '50% 60%',
     };
   }
@@ -137,9 +156,12 @@ export const CaptionPage: React.FC<CaptionPageProps> = ({ captions, paging, pale
             textAlign: 'center',
             fontFamily: FONT_FAMILY,
             fontWeight: 900,
-            fontSize: 84,
+            fontSize: FONT_PX,
             lineHeight: 1.15,
             whiteSpace: 'pre-wrap',
+            // The centered stroke spills into the spaces; add it back so words (and the active
+            // word's highlight) never touch their neighbours.
+            wordSpacing: strokeWordSpacing(STROKE_PX),
           }}
         >
           {page.tokens.map((t, i) => (

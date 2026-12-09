@@ -1,7 +1,7 @@
 import React from 'react';
 import { AbsoluteFill, Freeze } from 'remotion';
 import { coverWords, type CoverProps, type RenderBeat } from '@eli5/core';
-import { FONT_FAMILY } from './fonts';
+import { FONT_FAMILY, strokeWordSpacing } from './fonts';
 import { CONTENT_BOX } from './paper/paper';
 import { PaletteProvider, SH_DX, SH_DY, paperShadow } from './paper/PaletteContext';
 import { MiniPip } from './scenes/MiniPip';
@@ -75,9 +75,10 @@ export const Cover: React.FC<CoverProps> = ({ question, keyWord, style, pipPose 
     cutaway: null,
     ...POSE_BEAT[pipPose],
   };
+  const coverStroke = Math.round(size / 6);
   const strokeText = (color: string): React.CSSProperties => ({
     color,
-    WebkitTextStroke: `${Math.round(size / 6)}px ${pal.captionStroke}`,
+    WebkitTextStroke: `${coverStroke}px ${pal.captionStroke}`,
     paintOrder: 'stroke fill',
   });
 
@@ -118,7 +119,7 @@ export const Cover: React.FC<CoverProps> = ({ question, keyWord, style, pipPose 
               fontSize: size,
               lineHeight: 1.08,
               // The thick stroke eats into the spaces; open them up a little.
-              wordSpacing: '0.14em',
+              wordSpacing: strokeWordSpacing(coverStroke),
               textAlign: 'center',
               overflowWrap: 'break-word',
               ...strokeText(pal.captionText),
