@@ -1,0 +1,85 @@
+# D-05 / D-06: measure the full render path (props, bundle, render, cover, mix, QA) of the committed
+# real-run fixture on a real GitHub-hosted runner (private repo: 2 vCPU / 8 GB), inside the same Docker
+# image the daily pipeline uses. Manual only. No secrets, no LLM/TTS/stock/upload call: the narration and
+# word timings are recorded files and the cutaway clip is synthetic (apps/video/fixtures/bench).
+name: render-benchmark
+
+on:
+  workflow_dispatch:
+    inputs:
+      x264Preset:
+        description: x264 preset (ELI5_X264_PRESET)
+        type: choice
+        options: [veryfast, faster, fast, medium]
+        default: veryfast
+      concurrency:
+        description: Parallel frames (ELI5_RENDER_CONCURRENCY)
+        type: string
+        default: '2'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: render-benchmark
+  cancel-in-progress: false
+
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Build the pipeline image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          tags: eli5:bench
+          # Assumption A6: gha cache with load: true. Only build time depends on it; drop these two
+          # lines if the first run fails on the cache.
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Runner hardware
+        run: |
+          nproc
+          free -m
+          grep -m1 'model name' /proc/cpuinfo
+
+      - name: Render benchmark
+        env:
+          X264_PRESET: ${{ inputs.x264Preset }}
+          RENDER_CONCURRENCY: ${{ inputs.concurrency }}
+        run: |
+          set +e
+          docker run --name bench \
+            -e ELI5_RENDER_CONCURRENCY="$RENDER_CONCURRENCY" \
+            -e ELI5_X264_PRESET="$X264_PRESET" \
+            -e ELI5_RENDER_GL=swangle \
+            eli5:bench bench --fixture apps/video/fixtures/bench --out /app/runs/bench
+          rc=$?
+          set -e
+          mkdir -p bench-out
+          docker cp bench:/app/runs/bench/. ./bench-out/ || true
+          if [ -f bench-out/bench.md ]; then cat bench-out/bench.md >> "$GITHUB_STEP_SUMMARY"; fi
+          exit $rc
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: render-benchmark
+          path: |
+            bench-out/bench.json
+            bench-out/bench.md
+            bench-out/video.mp4
+            bench-out/cover.jpg
+            bench-out/qa/
+          if-no-files-found: warn
+          retention-days: 14

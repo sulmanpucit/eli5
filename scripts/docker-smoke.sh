@@ -10,6 +10,9 @@
 #                                             fake provider or fake_ upload id
 #   PLATFORM=linux/amd64 bash scripts/docker-smoke.sh
 #                                             CI parity build (slow under emulation on Apple Silicon)
+#   bash scripts/docker-smoke.sh --bench-only build, then only the render benchmark (section 6)
+#   bash scripts/docker-smoke.sh --no-bench   skip the render benchmark
+#   BENCH_CPUS=2 BENCH_MEM=7g                 benchmark limits (default: GitHub's private-repo runner, 2 vCPU)
 #
 # Named volumes only: Docker Desktop denies bind mounts of /Applications/MAMP/htdocs (RESEARCH
 # Pitfall 7), so files move in and out with `docker cp` through a short-lived helper container.
@@ -25,10 +28,14 @@ OUT_DIR=.smoke
 
 DRY_RUN=0
 FRESH=0
+BENCH=1
+BENCH_ONLY=0
 for arg in "$@"; do
   case "$arg" in
     --dry-run) DRY_RUN=1 ;;
     --fresh) FRESH=1 ;;
+    --bench-only) BENCH_ONLY=1 ;;
+    --no-bench) BENCH=0 ;;
     *) echo "docker-smoke: unknown argument '$arg'" >&2; exit 64 ;;
   esac
 done
@@ -47,8 +54,10 @@ if [ -n "${ENV_FILE:-}" ]; then
 fi
 
 HELPER=""
+BENCH_CTR=""
 cleanup() {
   if [ -n "$HELPER" ]; then docker rm -f "$HELPER" >/dev/null 2>&1 || true; fi
+  if [ -n "$BENCH_CTR" ]; then docker rm -f "$BENCH_CTR" >/dev/null 2>&1 || true; fi
 }
 trap cleanup EXIT
 
@@ -92,6 +101,47 @@ if [ -n "$MISSING_FILTERS" ]; then
   exit 1
 fi
 echo "docker-smoke: ffmpeg filters present: atempo sidechaincompress alimiter" >&2
+
+# 6. Render benchmark (D-05): the committed real-run fixture through props, render, cover, mix and QA
+# with GitHub-runner limits. No secrets, no paid call; bench.json comes out with docker cp.
+run_bench() {
+  BENCH_CTR="eli5-smoke-bench-$$-$RANDOM"
+  local args=(--name "$BENCH_CTR" --cpus="${BENCH_CPUS:-2}" --memory="${BENCH_MEM:-7g}" -e ELI5_RENDER_GL=swangle)
+  if [ -n "${PLATFORM:-}" ]; then args+=(--platform "$PLATFORM"); fi
+  if [ -n "${ELI5_RENDER_CONCURRENCY:-}" ]; then args+=(-e "ELI5_RENDER_CONCURRENCY=$ELI5_RENDER_CONCURRENCY"); fi
+  if [ -n "${ELI5_X264_PRESET:-}" ]; then args+=(-e "ELI5_X264_PRESET=$ELI5_X264_PRESET"); fi
+  mkdir -p "$OUT_DIR"
+  echo "docker-smoke: bench with --cpus=${BENCH_CPUS:-2} --memory=${BENCH_MEM:-7g}" >&2
+  set +e
+  docker run "${args[@]}" "$IMAGE" bench --fixture apps/video/fixtures/bench --out /app/runs/bench >"$OUT_DIR/bench.stdout" 2>"$OUT_DIR/bench.stderr.log"
+  local rc=$?
+  set -e
+  rm -rf "$OUT_DIR/bench"
+  docker cp "$BENCH_CTR:/app/runs/bench" "$OUT_DIR/bench" >/dev/null 2>&1 || true
+  docker rm -f "$BENCH_CTR" >/dev/null
+  BENCH_CTR=""
+  if [ ! -f "$OUT_DIR/bench/bench.json" ]; then
+    tail -n 20 "$OUT_DIR/bench.stderr.log" >&2
+    echo "docker-smoke: bench wrote no bench.json (exit $rc)" >&2
+    exit 1
+  fi
+  local qa
+  qa=$(json 'String(j.qa.passed)' <"$OUT_DIR/bench/bench.json")
+  if [ "$qa" != "true" ]; then
+    echo "docker-smoke: bench QA failed: $(json 'j.qa.checks.filter((c) => !c.passed).map((c) => c.id + " (" + c.value + ")").join("; ")' <"$OUT_DIR/bench/bench.json")" >&2
+    exit 1
+  fi
+  if [ "$rc" -ne 0 ]; then
+    echo "docker-smoke: bench exited with $rc (render over budget?)" >&2
+    exit "$rc"
+  fi
+  echo "DOCKER BENCH OK $(json '`frames=${j.frames} bundleMs=${j.bundleMs} renderMs=${j.renderMs} sPerFrame=${j.sPerFrame} renderers=${JSON.stringify(j.framesByRenderer)} cutawayFrames=${j.cutawayFrames} cpuQuota=${j.host.cpuQuota} preset=${j.render.x264Preset} concurrency=${j.render.concurrency} gl=${j.render.gl} coverage="${j.qa.checks.find((c) => c.id === "coverage")?.value}"`' <"$OUT_DIR/bench/bench.json")"
+}
+
+if [ "$BENCH_ONLY" = 1 ]; then
+  run_bench
+  exit 0
+fi
 
 if [ "$FRESH" = 1 ]; then
   docker volume rm -f "$RUNS_VOL" "$DATA_VOL" >/dev/null
@@ -216,3 +266,7 @@ else
   echo "DOCKER SMOKE OK outcome=$OUTCOME video=$OUT_DIR/$JOB_ID.mp4 1080x1920 h264+aac(stereo) duration=${DURATION_S}s loudness=${LUFS_I}LUFS truePeak=${TRUE_PEAK}dBTP"
 fi
 echo "bundleMs=$BUNDLE_MS renderMs=$RENDER_MS buildS=$BUILD_S imageMB=$SIZE_MB"
+
+if [ "$BENCH" = 1 ]; then
+  run_bench
+fi

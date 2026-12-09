@@ -20,6 +20,7 @@ import { createTokenStore } from './security/token-store.js';
 import { scanMusic } from './music-scan.js';
 import { makeVoiceSamples, parseEngines, parseFactors } from './voice-sample.js';
 import { parseFrame, stockSearch } from './stock-search.js';
+import { runBench, type BenchStock } from './bench.js';
 
 const USAGE = `Usage: pnpm eli5 <command> [options]
 
@@ -47,6 +48,12 @@ Commands:
                                VID-03: search the configured stock sources (stock.provider fake by
                                default; real = Pexels then Pixabay, needs PEXELS_API_KEY and
                                PIXABAY_API_KEY) and print the ranked candidates as JSON. Never downloads.
+  bench --fixture <dir> --out <dir> [--stock fixture|live] [--seed <s>]
+                               D-05: render the committed real-run fixture (recorded narration and word
+                               timings) through props, render, cover, mix and QA with no LLM, TTS or
+                               paid call, in a throw-away DB. Writes bench.json and bench.md; exits 1
+                               when the render takes over 30 min or QA fails. --stock live searches the
+                               real stock sources (needs the stock keys) instead of the fixture clip.
   oauth youtube                One-time, host-only YouTube authorization (loopback + PKCE).
                                Needs GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET and
                                TOKEN_ENC_KEY. Stores the encrypted refresh token in the DB.
@@ -70,6 +77,9 @@ async function main(argv: string[]): Promise<number> {
       force: { type: 'boolean' },
       query: { type: 'string' },
       frame: { type: 'string' },
+      fixture: { type: 'string' },
+      stock: { type: 'string' },
+      seed: { type: 'string' },
       help: { type: 'boolean', short: 'h' },
     },
   });
@@ -82,9 +92,10 @@ async function main(argv: string[]): Promise<number> {
   const isVoiceSample = command === 'voice-sample' && sub === undefined;
   const isMusicScan = command === 'music' && sub === 'scan';
   const isStockSearch = command === 'stock' && sub === 'search';
+  const isBench = command === 'bench' && sub === undefined;
   if (
     values.help ||
-    (!isRun && !isMigrate && !isDbStatus && !isOauthYoutube && !isSeedsCheck && !isVoiceSample && !isMusicScan && !isStockSearch)
+    (!isRun && !isMigrate && !isDbStatus && !isOauthYoutube && !isSeedsCheck && !isVoiceSample && !isMusicScan && !isStockSearch && !isBench)
   ) {
     process.stderr.write(USAGE);
     return values.help ? 0 : 64;
@@ -113,6 +124,32 @@ async function main(argv: string[]): Promise<number> {
     const report = await scanMusic({ musicDir: config.paths.musicDir, manifestFile: config.music.manifest });
     process.stdout.write(JSON.stringify(report, null, 2) + '\n');
     return 0;
+  }
+
+  if (isBench) {
+    if (!values.fixture || !values.out) {
+      process.stderr.write('bench needs --fixture <dir> and --out <dir>\n');
+      return 64;
+    }
+    const stock = values.stock ?? 'fixture';
+    if (stock !== 'fixture' && stock !== 'live') {
+      process.stderr.write('bench --stock must be fixture or live\n');
+      return 64;
+    }
+    const result = await runBench({
+      fixtureDir: path.resolve(values.fixture),
+      outDir: path.resolve(values.out),
+      stock: stock as BenchStock,
+      ...(values.seed !== undefined ? { styleSeed: values.seed } : {}),
+      config,
+      logger,
+      env: process.env,
+    });
+    const r = result.report;
+    process.stdout.write(
+      JSON.stringify({ passed: r.passed, qaPassed: r.qa.passed, withinBudget: r.withinBudget, bundleMs: r.bundleMs, renderMs: r.renderMs, frames: r.frames, sPerFrame: r.sPerFrame, outDir: result.outDir }) + '\n',
+    );
+    return result.exitCode;
   }
 
   if (isStockSearch) {

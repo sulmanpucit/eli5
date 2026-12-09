@@ -1,0 +1,259 @@
+{
+  "angle": "The ocean is salty because rivers bring salt in and sunshine leaves it behind, while salt also settles into sea-floor mud.",
+  "summary": "Rivers bring tiny bits of salt from rocks to the sea. Sunshine evaporates water but leaves salt behind, while salt also settles into sea-floor mud.",
+  "analogy": {
+    "everydayThing": "a pot of boiling pasta water",
+    "explains": "Water leaves as steam while the salt stays in the pot, showing how evaporation leaves salt behind."
+  },
+  "cast": [
+    {
+      "id": "pot",
+      "label": "Pasta pot",
+      "look": "Flat round pot on a stove with simple wavy water inside.",
+      "emoji": "🍲"
+    },
+    {
+      "id": "salt",
+      "label": "Salt grains",
+      "look": "Small white square dots, clearly countable, in flat style.",
+      "emoji": "🧂"
+    },
+    {
+      "id": "ocean",
+      "label": "Ocean",
+      "look": "Wide blue flat shape with gentle wave lines along the top.",
+      "emoji": "🌊"
+    },
+    {
+      "id": "river",
+      "label": "River",
+      "look": "Winding blue ribbon running from a grey rock hill to the ocean.",
+      "emoji": "🏞️"
+    },
+    {
+      "id": "sun",
+      "label": "Sun",
+      "look": "Simple yellow circle with short rays above the ocean.",
+      "emoji": "☀️"
+    },
+    {
+      "id": "puddle",
+      "label": "Puddle",
+      "look": "Small flat blue puddle on a grey sidewalk.",
+      "emoji": "💧"
+    }
+  ],
+  "beats": [
+    {
+      "id": "b1",
+      "role": "hook",
+      "narration": "Why is the ocean salty? You've probably splashed it up your nose.",
+      "visual": {
+        "scene": "title_card",
+        "description": "Large blue ocean fills the screen with the question in bold letters at the top. A small splash bursts up from the waves and settles.",
+        "cast": [
+          "ocean"
+        ],
+        "motion": "appear",
+        "labels": [],
+        "emphasis": "salty",
+        "diagram": null
+      },
+      "cutaway": null
+    },
+    {
+      "id": "b2",
+      "role": "picture",
+      "narration": "Picture a pot of pasta water on the stove. The salt was hidden in the water the whole time. Let it boil for a long time. The steam floats away into the air. But the salt stays behind in the pot.",
+      "visual": {
+        "scene": "analogy_scene",
+        "description": "A pot of water sits on a stove and salt grains dissolve out of sight. The water boils, steam drifts up and away, and the salt grains are left sitting at the bottom of the pot.",
+        "cast": [
+          "pot",
+          "salt"
+        ],
+        "motion": "shrink",
+        "labels": [
+          "Steam leaves",
+          "Salt stays"
+        ],
+        "emphasis": "stays behind",
+        "diagram": null
+      },
+      "cutaway": {
+        "stockQuery": "boiling pot water",
+        "frame": "window",
+        "label": "Real pot"
+      }
+    },
+    {
+      "id": "b3",
+      "role": "question",
+      "narration": "So the water leaves and the salt stays. But here's the weird part. The ocean is not a pot on a stove. Think about the whole ocean, with no pot at all. So where does all that salt come from?",
+      "visual": {
+        "scene": "comparison",
+        "description": "The pot on the left shows the water boiling away. On the right the big ocean sits with no stove underneath, and a question mark appears above it.",
+        "cast": [
+          "pot",
+          "ocean"
+        ],
+        "motion": "compare",
+        "labels": [],
+        "emphasis": "the weird part",
+        "diagram": {
+          "subject": null,
+          "items": [
+            {
+              "label": "Pot",
+              "value": null,
+              "cast": "pot"
+            },
+            {
+              "label": "Ocean",
+              "value": null,
+              "cast": "ocean"
+            }
+          ]
+        }
+      },
+      "cutaway": null
+    },
+    {
+      "id": "b4",
+      "role": "reveal",
+      "narration": "Rain washes tiny bits of salt out of rocks into rivers. Rivers carry that salt down to the sea. Sunshine turns seawater into vapor, but the salt stays. Rivers keep adding salt and some settles into mud on the sea floor.",
+      "visual": {
+        "scene": "process_flow",
+        "description": "Rain falls on a grey rock hill and salt specks wash into a river. The river flows to the ocean, the sun heats the water so vapor rises and leaves, and some salt specks settle into mud on the sea floor.",
+        "cast": [
+          "river",
+          "ocean",
+          "sun",
+          "salt"
+        ],
+        "motion": "travel",
+        "labels": [],
+        "emphasis": "Rivers keep adding salt",
+        "diagram": {
+          "subject": null,
+          "items": [
+            {
+              "label": "Rain",
+              "value": null,
+              "cast": null
+            },
+            {
+              "label": "River",
+              "value": null,
+              "cast": "river"
+            },
+            {
+              "label": "Sun",
+              "value": null,
+              "cast": "sun"
+            },
+            {
+              "label": "Salt settles",
+              "value": null,
+              "cast": "salt"
+            }
+          ]
+        }
+      },
+      "cutaway": null
+    },
+    {
+      "id": "b5",
+      "role": "wow",
+      "narration": "Here's the wow. Every liter of seawater holds about two tablespoons of salt. That balance has held steady for billions of years.",
+      "visual": {
+        "scene": "scale_zoom",
+        "description": "The camera zooms into a single liter of seawater, then shows two tablespoon shapes of salt inside it. The view then pulls back to the whole ocean with a timeline line stretching behind it.",
+        "cast": [
+          "ocean",
+          "salt"
+        ],
+        "motion": "zoom_in",
+        "labels": [],
+        "emphasis": "billions of years",
+        "diagram": {
+          "subject": "ocean",
+          "items": [
+            {
+              "label": "Whole ocean",
+              "value": null,
+              "cast": "ocean"
+            },
+            {
+              "label": "One liter",
+              "value": null,
+              "cast": null
+            },
+            {
+              "label": "Two tablespoons",
+              "value": "2 tablespoons",
+              "cast": "salt"
+            }
+          ]
+        }
+      },
+      "cutaway": null
+    },
+    {
+      "id": "b6",
+      "role": "callback",
+      "narration": "The same thing happens in a puddle on a hot sidewalk. Let it dry, and a crust of salt is left behind. Salty lakes work the same way, too. The Dead Sea is so salty you float easily. You float there with almost no effort.",
+      "visual": {
+        "scene": "labeled_diagram",
+        "description": "A puddle on a sidewalk shrinks under a sun while a white salt crust forms at its edge. Then a lake and a floating figure appear side by side with the same salt crust.",
+        "cast": [
+          "puddle",
+          "sun",
+          "salt",
+          "ocean"
+        ],
+        "motion": "shrink",
+        "labels": [],
+        "emphasis": "hot sidewalk",
+        "diagram": {
+          "subject": "puddle",
+          "items": [
+            {
+              "label": "Salt crust",
+              "value": null,
+              "cast": "salt"
+            },
+            {
+              "label": "Hot sun",
+              "value": null,
+              "cast": "sun"
+            },
+            {
+              "label": "Salty lake",
+              "value": null,
+              "cast": "ocean"
+            }
+          ]
+        }
+      },
+      "cutaway": null
+    },
+    {
+      "id": "b7",
+      "role": "close",
+      "narration": "So next time you taste the sea and wonder why,",
+      "visual": {
+        "scene": "character_moment",
+        "description": "A simple silhouette tastes a wave splash at the shore and pauses with a curious look. The screen holds on the question mark above the ocean.",
+        "cast": [
+          "ocean"
+        ],
+        "motion": "bounce",
+        "labels": [],
+        "emphasis": "wonder why",
+        "diagram": null
+      },
+      "cutaway": null
+    }
+  ]
+}
