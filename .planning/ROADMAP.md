@@ -146,7 +146,7 @@ Plans:
 
 - [x] 03-10-PLAN.md — `pnpm eli5 bench` on a real-run fixture, Docker smoke, render-benchmark workflow + one real runner run, owner review of a verified full sample (all Phase 3 requirements)
 
-**Wave 7 (gap closure, parallel)** *(from 03-VERIFICATION CR-01 and 03-REVIEW WR-01/WR-05)*
+**Wave 7 (gap closure, sequential: 03-11 → 03-12 → 03-13)** *(from 03-VERIFICATION CR-01 and 03-REVIEW WR-01/WR-05)*
 
 - [ ] 03-11-PLAN.md — CR-01: dead_air clamped to the speech window, drift end check always run, mid-video voice dropout regression test; VID-06 back to Complete (VID-06)
 - [ ] 03-12-PLAN.md — WR-05: real publisher refuses fake content providers unless allowFakeContent, stock.provider off, stock in startup log and docker-smoke guard (VID-06)
