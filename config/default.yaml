@@ -13,6 +13,8 @@ paths:
   promptsDir: config/prompts
   # CONT-06 / D-07: structure, hook style and analogy world catalogs for the per-video variation pick.
   variationFile: config/variation.yaml
+  # VID-04 / D-12..D-16: palette, caption style, island setting, Pip prop and camera pools (contrast-checked at load).
+  styleFile: config/style.yaml
   # D-15: the owner's YouTube Audio Library tracks; every manifest file must live under this folder.
   musicDir: music
 

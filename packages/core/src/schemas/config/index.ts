@@ -25,6 +25,8 @@ export const PathsConfigSchema = z.object({
   promptsDir: z.string().default('config/prompts'),
   /** CONT-06: structure / hook style / analogy world catalogs. */
   variationFile: z.string().default('config/variation.yaml'),
+  /** VID-04 / D-15: palette, caption style, setting, prop and camera pools. */
+  styleFile: z.string().default('config/style.yaml'),
   /** D-15: the owner's YouTube Audio Library tracks (manifest files must live here). */
   musicDir: z.string().default('music'),
 });

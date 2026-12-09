@@ -3,8 +3,10 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import {
   JargonConfigSchema,
+  StyleCatalogSchema,
   VariationCatalogSchema,
   type JargonConfig,
+  type StyleCatalog,
   type VariationCatalog,
 } from '@eli5/core';
 import type { z } from 'zod';
@@ -80,4 +82,9 @@ export function loadJargon(promptsDir: string): JargonConfig {
 /** paths.variationFile (config/variation.yaml), Zod-validated (T-02-02). */
 export function loadVariationCatalog(file: string): VariationCatalog {
   return loadValidatedYaml(file, VariationCatalogSchema);
+}
+
+/** paths.styleFile (config/style.yaml): Zod-validated with the D-16 contrast rule and luma floor (T-03-19). */
+export function loadStyleCatalog(file: string): StyleCatalog {
+  return loadValidatedYaml(file, StyleCatalogSchema);
 }

@@ -1,0 +1,141 @@
+# VID-04 / D-12..D-16: per-video look, picked in code (packages/core pickStyle) and recorded on the job
+# (job_variations.style), so a resume renders the same look.
+#  - D-12: palettes, caption highlight styles x positions, island settings, Pip props and camera styles
+#    are pools; add an entry here to extend a pool (decor and prop ids must be ones the video app draws).
+#  - D-13: palette, setting and caption style never repeat back to back. Pip's own colours, his font and
+#    the cut-paper look never change, and every word is always captioned in every caption style.
+#  - D-14: the (palette, setting, caption style) triple does not recur within the last 5 jobs when
+#    avoidable; the setting is matched to the topic by tags before the seeded pick.
+#  - D-15: this file is the single source of the pools.
+#  - D-16: config load fails (ConfigError naming this file and the palette) when a palette breaks the
+#    contrast rule: captionText vs its backing (captionStroke, and pillBg when 'pill' is pooled) >= 4.5,
+#    captionHi vs backing >= 3.0, backing vs sky and bg >= 3.0, ink vs paper >= 4.5, and bg/sky BT.709
+#    luma >= 0.12 so no palette trips the QA blackdetect (Pitfall 1).
+
+palettes:
+  - id: meadowDay
+    bg: '#CDEBC0'
+    bgAlt: '#E9F5DC'
+    sky: '#A9DDF3'
+    ground: '#7CC46B'
+    ink: '#23324A'
+    paper: '#FFF9EC'
+    accent1: '#FF8A3D'
+    accent2: '#3DA5D9'
+    accent3: '#F6C945'
+    captionText: '#FFFFFF'
+    captionStroke: '#1B2436'
+    captionHi: '#FFD23F'
+    pillBg: '#C2255C'
+  - id: beachNoon
+    bg: '#FCE9C8'
+    bgAlt: '#FFF4E0'
+    sky: '#9FE0F0'
+    ground: '#F2D38A'
+    ink: '#1F3B57'
+    paper: '#FFFDF6'
+    accent1: '#FF6F59'
+    accent2: '#1FA2B8'
+    accent3: '#FFC145'
+    captionText: '#FFFFFF'
+    captionStroke: '#12324A'
+    captionHi: '#FFE066'
+    pillBg: '#0B7285'
+  - id: snowMorning
+    bg: '#E3EEF7'
+    bgAlt: '#F4F8FC'
+    sky: '#C5DDF0'
+    ground: '#F2F7FC'
+    ink: '#24304A'
+    paper: '#FFFFFF'
+    accent1: '#FF7B9C'
+    accent2: '#4D96FF'
+    accent3: '#FFD166'
+    captionText: '#FFFFFF'
+    captionStroke: '#1C2A44'
+    captionHi: '#FFC94A'
+    pillBg: '#5F3DC4'
+  - id: sunsetCoral
+    bg: '#FFD8C2'
+    bgAlt: '#FFEBDD'
+    sky: '#FFC4A8'
+    ground: '#8CC97A'
+    ink: '#3A2340'
+    paper: '#FFF8F0'
+    accent1: '#FF6B6B'
+    accent2: '#845EC2'
+    accent3: '#FFC75F'
+    captionText: '#FFFFFF'
+    captionStroke: '#2E1A33'
+    captionHi: '#FFE45E'
+    pillBg: '#A61E4D'
+  - id: mintLab
+    bg: '#C9F2E3'
+    bgAlt: '#E6FAF2'
+    sky: '#B8E8F5'
+    ground: '#6CCB9E'
+    ink: '#183A37'
+    paper: '#FFFFFF'
+    accent1: '#FF8C42'
+    accent2: '#3772FF'
+    accent3: '#F9C80E'
+    captionText: '#FFFFFF'
+    captionStroke: '#12302D'
+    captionHi: '#FFD60A'
+    pillBg: '#1864AB'
+  - id: lavenderDusk
+    bg: '#E2D9F7'
+    bgAlt: '#F1ECFC'
+    sky: '#CBBDF2'
+    ground: '#9AD38B'
+    ink: '#2C2550'
+    paper: '#FFFBFF'
+    accent1: '#FF8FAB'
+    accent2: '#4CC9F0'
+    accent3: '#FFD166'
+    captionText: '#FFFFFF'
+    captionStroke: '#231C42'
+    captionHi: '#FFD84D'
+    pillBg: '#7048E8'
+
+# How the active word is marked; every word on the page is always drawn (D-13).
+captionStyles: [color, pill, underline, pop]
+# Caption block top: top (y 270) or middle (y 1150).
+captionPositions: [top, middle]
+
+# Island settings. Tags are matched against the question words and category (D-14).
+settings:
+  - id: meadow
+    tags: [plants, plant, animals, animal, food, body, flower, tree, grass, bee, bird, eat]
+    decor: [tree, cloud]
+  - id: beach
+    tags: [ocean, sea, salt, water, fish, waves, wave, sand, beach, tide, shell, swim]
+    decor: [palm, beachUmbrella, shell, cloud]
+  - id: snow
+    tags: [cold, ice, winter, snow, freeze, frozen, shiver, frost, polar]
+    decor: [snowman, pineSnow, iceRock]
+  - id: spaceRock
+    tags: [space, planet, star, stars, moon, sun, sky, gravity, rocket, astronaut, orbit, galaxy]
+    decor: [crater, rockSpire, tinyStar]
+
+# Pip head props (low-poly, apps/video/src/three/pipProps.tsx). Tags pull a matching prop for the topic.
+props:
+  - id: partyHat
+    tags: [birthday, party, celebrate, cake]
+  - id: goggles
+    tags: [swim, water, ocean, sea, science, experiment, chemistry]
+  - id: magnifier
+    tags: [tiny, small, cell, germ, bacteria, microscope, detail]
+  - id: scarf
+    tags: [cold, winter, wind, snow, freeze]
+  - id: headphones
+    tags: [sound, music, hear, ear, noise, loud, echo]
+  - id: beanie
+    tags: [sleep, brain, think, dream, head]
+  - id: bowtie
+    tags: [history, money, fancy, king, queen, law]
+  - id: sunglasses
+    tags: [sun, light, bright, summer, hot, beach, rainbow]
+
+# Camera moves for 3D beats (apps/video/src/three/CameraRig.tsx).
+cameraStyles: [orbit, pushIn, overhead]
