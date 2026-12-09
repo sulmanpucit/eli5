@@ -427,7 +427,9 @@ export async function runPipeline(deps: Deps, opts: RunOptions = {}): Promise<Ru
   }
 
   // The passing attempt's video is the one uploaded.
-  const metadata = buildMetadata(script, topic, finalVideo);
+  // D-11: credit every clip this video shows (rows for beats no longer in props.clips are left out).
+  const footage = (await repo.stockClips.listForJob(jobId)).filter((row) => row.beatId in props.clips);
+  const metadata = buildMetadata(script, topic, finalVideo, footage);
   await opts.beforeUpload?.();
 
   let upload;
