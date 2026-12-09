@@ -119,7 +119,7 @@ export const Comparison: React.FC<SceneProps> = ({ beat, style, icons }) => {
           );
         })}
       </Flip>
-      <MiniPip beat={beat} box={pip} lookSide={seed.pipSide === 'left' ? 'right' : 'left'} />
+      <MiniPip beat={beat} box={pip} lookSide={seed.pipSide === 'left' ? 'right' : 'left'} prop={seed.propId} />
     </AbsoluteFill>
   );
 };

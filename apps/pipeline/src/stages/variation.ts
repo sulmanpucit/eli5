@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { VARIATION_HISTORY, pickVariation, type Variation } from '@eli5/core';
 import type { Deps } from '../container.js';
 import { loadVariationCatalog } from '../adapters/llm/prompts.js';
+import { pickStyleStage } from './style.js';
 
 /**
  * CONT-06 / D-07: pick this video's structure, hook style and analogy world, excluding the last 5
@@ -17,5 +18,7 @@ export async function pickVariationStage(deps: Deps, ids: { jobId: string; topic
   const seed = createHash('sha256').update(ids.jobId + ids.topicId).digest('hex');
   const pick = pickVariation(catalog, history, seed);
   await deps.repo.variations.record({ ...ids, ...pick });
+  // VID-04 / D-14: the per-video look, recorded in the same checkpointed stage so a resume reuses it.
+  await pickStyleStage(deps, ids);
   return pick;
 }

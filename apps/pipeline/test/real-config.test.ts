@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { parse as parseYaml } from 'yaml';
 import { AppConfigSchema } from '@eli5/core';
 import { ConfigError, deepMerge, loadConfig } from '../src/config.js';
+import { loadStyleCatalog } from '../src/adapters/llm/prompts.js';
 
 const repoRoot = fileURLToPath(new URL('../../../', import.meta.url)).replace(/\/$/, '');
 const readYaml = (rel: string): Record<string, unknown> =>
@@ -40,6 +41,20 @@ describe('config/real.example.yaml', () => {
   it('contains no secret-looking values', () => {
     const text = readFileSync(path.join(repoRoot, 'config/real.example.yaml'), 'utf8');
     expect(text).not.toMatch(/sk-ant-|apiKey:|secret:|token:/i);
+  });
+});
+
+describe('config/style.yaml (VID-04, D-12, D-15, D-16)', () => {
+  it('loads through the contrast rule with the starting pools', () => {
+    const cfg = loadConfig({ root: repoRoot, env: {} });
+    expect(cfg.paths.styleFile).toBe(path.join(repoRoot, 'config/style.yaml'));
+    const cat = loadStyleCatalog(cfg.paths.styleFile);
+    expect(cat.palettes.length).toBeGreaterThanOrEqual(6);
+    expect([...cat.captionStyles].sort()).toEqual(['color', 'pill', 'pop', 'underline']);
+    expect([...cat.captionPositions].sort()).toEqual(['middle', 'top']);
+    expect(cat.settings.map((s) => s.id).sort()).toEqual(['beach', 'meadow', 'snow', 'spaceRock']);
+    expect(cat.props.length).toBeGreaterThanOrEqual(8);
+    expect([...cat.cameraStyles].sort()).toEqual(['orbit', 'overhead', 'pushIn']);
   });
 });
 

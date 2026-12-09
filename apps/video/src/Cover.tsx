@@ -170,6 +170,7 @@ export const Cover: React.FC<CoverProps> = ({ question, keyWord, style, pipPose 
             beat={beat}
             box={{ left: pipLeft, top: pipTop, w: PIP_BOX.w, h: PIP_BOX.h }}
             lookSide={style.seed.pipSide === 'left' ? 'right' : 'left'}
+            prop={style.seed.propId}
           />
         </Freeze>
       </AbsoluteFill>

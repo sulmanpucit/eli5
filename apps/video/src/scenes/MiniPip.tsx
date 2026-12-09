@@ -38,11 +38,13 @@ const MiniCam: React.FC = () => {
  * D-02: 3D Pip on a 2D beat, small and reacting: he looks toward the diagram and his mood follows the
  * beat role (pipMood: curious, squint, spark on the emphasis word, nod, wave). Only 2D frames mount this canvas; a 3D beat never does (Pitfall 10).
  */
-export const MiniPip: React.FC<{ beat: RenderBeat; box: { left: number; top: number; w: number; h: number }; lookSide: 'left' | 'right' }> = ({
-  beat,
-  box,
-  lookSide,
-}) => {
+export const MiniPip: React.FC<{
+  beat: RenderBeat;
+  box: { left: number; top: number; w: number; h: number };
+  lookSide: 'left' | 'right';
+  /** VID-04: the video's Pip prop (style.seed.propId), so 2D beats match the 3D ones. */
+  prop?: string;
+}> = ({ beat, box, lookSide, prop }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const t = frame / fps;
@@ -54,7 +56,7 @@ export const MiniPip: React.FC<{ beat: RenderBeat; box: { left: number; top: num
       <ThreeCanvas width={box.w} height={box.h} dpr={1} flat gl={{ antialias: true, alpha: true, preserveDrawingBuffer: true }}>
         <MiniCam />
         <Lights keyPos={[2.5, 4, 5]} />
-        <PipLite t={t} position={[0, 0, 0]} lookAt={look} camPos={MINI_CAM} spark={mood.spark} squint={mood.squint} wave={mood.wave} maxAway={0.7} />
+        <PipLite t={t} position={[0, 0, 0]} lookAt={look} camPos={MINI_CAM} spark={mood.spark} squint={mood.squint} wave={mood.wave} maxAway={0.7} prop={prop} />
       </ThreeCanvas>
     </div>
   );

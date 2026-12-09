@@ -129,6 +129,7 @@ export function loadConfig({ root, env = process.env }: LoadConfigOptions): AppC
     seedsFile: path.resolve(root, cfg.paths.seedsFile),
     promptsDir: path.resolve(root, cfg.paths.promptsDir),
     variationFile: path.resolve(root, cfg.paths.variationFile),
+    styleFile: path.resolve(root, cfg.paths.styleFile),
     musicDir: path.resolve(root, cfg.paths.musicDir),
   };
   cfg.music.manifest = path.resolve(root, cfg.music.manifest);

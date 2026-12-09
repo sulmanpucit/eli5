@@ -1,5 +1,7 @@
 export * from './schemas/caption.js';
 export * from './schemas/style.js';
+export * from './style/contrast.js';
+export * from './style/pick.js';
 export * from './schemas/render-props.js';
 export * from './timeline/beats.js';
 export * from './schemas/script.js';

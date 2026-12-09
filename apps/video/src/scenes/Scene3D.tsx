@@ -269,6 +269,7 @@ export const Scene3D: React.FC<SceneProps> = ({ beat, style, icons, threeDpr }) 
           squint={mood.squint}
           wave={mood.wave}
           maxAway={0.55}
+          prop={seed.propId}
         />
       </ThreeCanvas>
       {title && titleK > 0.001 ? <HangingCard text={titleText} keyWord={beat.emphasis} box={title} k={titleK} t={t} big={isOpening} /> : null}
