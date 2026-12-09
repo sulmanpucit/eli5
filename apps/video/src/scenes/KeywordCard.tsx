@@ -28,7 +28,7 @@ export const KeywordCardWithPip: React.FC<SceneProps> = (props) => {
   return (
     <AbsoluteFill>
       <KeywordCardBody {...props} cardTop={cardTop} cardHeight={cardHeight} />
-      <MiniPip beat={props.beat} box={box} lookSide={seed.pipSide === 'left' ? 'right' : 'left'} />
+      <MiniPip beat={props.beat} box={box} lookSide={seed.pipSide === 'left' ? 'right' : 'left'} prop={seed.propId} />
     </AbsoluteFill>
   );
 };

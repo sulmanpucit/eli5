@@ -157,7 +157,7 @@ export const LabeledDiagram: React.FC<SceneProps> = ({ beat, style, icons }) => 
           );
         })}
       </Flip>
-      <MiniPip beat={beat} box={box} lookSide={seed.pipSide === 'left' ? 'right' : 'left'} />
+      <MiniPip beat={beat} box={box} lookSide={seed.pipSide === 'left' ? 'right' : 'left'} prop={seed.propId} />
     </AbsoluteFill>
   );
 };

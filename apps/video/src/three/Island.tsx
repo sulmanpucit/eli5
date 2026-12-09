@@ -1,12 +1,15 @@
 import React from 'react';
+import { random } from 'remotion';
 import type { Palette, Setting } from '@eli5/core';
 import { mixHex, type Vec3 } from '../timeline';
-import { Glow, Toon } from './Toon';
+import { GROUND_DECOR, SKY_DECOR } from './decor';
+import { Toon } from './Toon';
 
 /**
  * Pip's floating island, generalized from spike A's WorldLite (D-03 rules: toon/basic materials,
- * low-poly, no shadow maps). The ground colour comes from the palette and the decor from
- * `setting.decor` ids; unknown ids are skipped so later plans can add decor by id (palm, rock, ...).
+ * low-poly, no shadow maps). VID-04: the ground is the palette ground tinted toward the setting (sand,
+ * snow, moon rock) and the decor comes from `setting.decor` ids (three/decor.tsx), laid out with a
+ * seeded jitter behind and beside Pip, never in front of his face or near the camera.
  */
 export const ISLAND_R = 4.2;
 /** Where Pip stands on the island (front, slightly right of centre). */
@@ -16,97 +19,63 @@ export const PIP_HEAD: Vec3 = [PIP_POS[0], 0.95, PIP_POS[2]];
 /** Earth tones for the island body (not part of the palette contract; tinted toward the palette ink). */
 const SOIL = '#E3A56D';
 const SOIL_DARK = '#C98552';
-const WOOD = '#B8774A';
 
-/** Flat translucent disc on the ground in place of a shadow map. */
-export const ContactShadow: React.FC<{ p: Vec3; r: number; o?: number; ink: string }> = ({ p, r, o = 0.14, ink }) => (
-  <mesh position={[p[0], 0.012, p[2]]} rotation={[-Math.PI / 2, 0, 0]} scale={[r, r, 1]}>
-    <circleGeometry args={[1, 18]} />
-    <Glow color={ink} opacity={o} />
-  </mesh>
-);
+/** Setting ground tint (mixed into the palette ground); a setting not listed keeps the palette ground. */
+const SETTING_GROUND: Record<string, { color: string; k: number; soil?: string }> = {
+  beach: { color: '#F3DCA4', k: 0.8 },
+  snow: { color: '#F5F9FF', k: 0.85, soil: '#B8C7DA' },
+  spaceRock: { color: '#B6ACCB', k: 0.8, soil: '#8E83A8' },
+};
 
-export const Tree: React.FC<{ p: Vec3; s?: number; color: string; ink: string }> = ({ p, s = 1, color, ink }) => (
-  <group position={p} scale={s}>
-    <mesh position={[0, 0.25, 0]}>
-      <cylinderGeometry args={[0.07, 0.1, 0.5, 6]} />
-      <Toon color={WOOD} />
-    </mesh>
-    <mesh position={[0, 0.75, 0]}>
-      <sphereGeometry args={[0.38, 12, 9]} />
-      <Toon color={color} />
-    </mesh>
-    <mesh position={[0.15, 1.02, 0.05]}>
-      <sphereGeometry args={[0.24, 10, 8]} />
-      <Toon color={color} />
-    </mesh>
-    <mesh position={[0, 0.012, 0]} rotation={[-Math.PI / 2, 0, 0]} scale={[0.45, 0.45, 1]}>
-      <circleGeometry args={[1, 14]} />
-      <Glow color={ink} opacity={0.13} />
-    </mesh>
-  </group>
-);
+/**
+ * Ground decor slots (x, z) in preference order: behind and beside Pip (he stands at x 0.4, z 1.2 and
+ * the camera is at +z), all at least 1.6 from Pip and inside the island rim.
+ */
+const SLOTS: ReadonlyArray<readonly [number, number, number]> = [
+  [-2.7, -1.6, 1.15],
+  [2.6, -1.9, 1.05],
+  [-1.0, -2.8, 0.9],
+  [3.3, 0.0, 0.75],
+  [-3.3, 0.5, 0.8],
+  [1.0, -3.0, 0.85],
+];
+/** D-03: at most this many ground pieces, so the canvas stays cheap on a CPU renderer. */
+export const MAX_GROUND_DECOR = SLOTS.length;
+const JITTER = 0.3;
 
-export const Cloud: React.FC<{ p: Vec3; s: number; color?: string }> = ({ p, s, color = '#FFFFFF' }) => (
-  <group position={p} scale={s}>
-    {(
-      [
-        [0, 0, 0, 1],
-        [0.9, -0.15, 0.1, 0.75],
-        [-0.9, -0.2, 0, 0.7],
-        [0.35, 0.45, -0.1, 0.65],
-      ] as const
-    ).map(([x, y, z, r], i) => (
-      <mesh key={i} position={[x, y, z]}>
-        <sphereGeometry args={[r, 12, 8]} />
-        <Toon color={color} />
-      </mesh>
-    ))}
-  </group>
-);
-
-interface DecorProps {
-  t: number;
-  palette: Palette;
+export interface PlacedDecor {
+  id: string;
+  p: Vec3;
+  s: number;
+  yaw: number;
 }
 
-/** Trees placed behind and beside Pip (never in front of his face). */
-const Trees: React.FC<DecorProps> = ({ palette }) => {
-  const leaf = mixHex(palette.ground, palette.ink, 0.12);
-  const leaf2 = mixHex(palette.ground, '#FFFFFF', 0.12);
-  return (
-    <>
-      <Tree p={[-2.7, 0, -1.6]} s={1.2} color={leaf} ink={palette.ink} />
-      <Tree p={[-1.0, 0, -2.8]} s={0.9} color={leaf2} ink={palette.ink} />
-      <Tree p={[2.6, 0, -1.9]} s={1.05} color={leaf} ink={palette.ink} />
-      <Tree p={[3.3, 0, 0.0]} s={0.7} color={leaf2} ink={palette.ink} />
-    </>
-  );
-};
-
-/** Slow-drifting clouds around the island (idle motion, so no beat is a frozen frame). */
-const Clouds: React.FC<DecorProps> = ({ t, palette }) => {
-  const c = mixHex('#FFFFFF', palette.sky, 0.08);
-  return (
-    <>
-      <Cloud p={[-7 + Math.sin(t * 0.25) * 0.8, 4.5, -8]} s={1.3} color={c} />
-      <Cloud p={[6.5 + Math.sin(t * 0.2 + 1) * 0.8, 7.0, -10]} s={1.6} color={c} />
-      <Cloud p={[-6.5 + Math.sin(t * 0.18 + 2) * 0.5, -2.5, -6]} s={1.1} color={c} />
-      <Cloud p={[6.5 + Math.sin(t * 0.22 + 3) * 0.5, -3.5, -4]} s={1.0} color={c} />
-    </>
-  );
-};
-
-/** Decor id -> component. Later plans register more ids (palm, rock, snowman, crater, ...). */
-export const DECOR: Record<string, React.FC<DecorProps>> = {
-  tree: Trees,
-  cloud: Clouds,
-};
+/**
+ * Seeded layout: ground decor ids fill the slots round-robin (tree, palm, shell, tree, ...), each with a
+ * small jitter in position, scale and yaw from remotion `random` keyed on the setting and palette, so the
+ * same style always draws the same island. Pure.
+ */
+export function layoutDecor(setting: Setting, paletteId: string): PlacedDecor[] {
+  const ground = setting.decor.filter((id) => GROUND_DECOR[id] !== undefined);
+  if (ground.length === 0) return [];
+  return SLOTS.map(([x, z, s], i) => {
+    const id = ground[i % ground.length]!;
+    const key = `decor-${setting.id}-${paletteId}-${i}`;
+    const jx = (random(`${key}-x`) * 2 - 1) * JITTER;
+    const jz = (random(`${key}-z`) * 2 - 1) * JITTER;
+    return { id, p: [x + jx, 0, z + jz] as Vec3, s: s * (0.88 + random(`${key}-s`) * 0.24), yaw: random(`${key}-r`) * Math.PI * 2 };
+  });
+}
 
 export const Island: React.FC<{ setting: Setting; palette: Palette; t: number }> = ({ setting, palette, t }) => {
-  const grass = palette.ground;
-  const soil = mixHex(SOIL, palette.ink, 0.08);
-  const soilDark = mixHex(SOIL_DARK, palette.ink, 0.1);
+  const tint = SETTING_GROUND[setting.id];
+  const grass = tint ? mixHex(palette.ground, tint.color, tint.k) : palette.ground;
+  const soilBase = tint?.soil ?? SOIL;
+  const soil = mixHex(soilBase, palette.ink, 0.08);
+  const soilDark = mixHex(tint?.soil ? mixHex(soilBase, palette.ink, 0.2) : SOIL_DARK, palette.ink, 0.1);
+  const placed = layoutDecor(setting, palette.id);
+  // Decor shades derive from the setting's ground (grey moon rock, sand, snow), not the raw palette grass.
+  const decorPalette = grass === palette.ground ? palette : { ...palette, ground: grass };
   return (
     <group>
       <mesh position={[0, -0.18, 0]}>
@@ -131,9 +100,13 @@ export const Island: React.FC<{ setting: Setting; palette: Palette; t: number }>
           <Toon color="#C9C3D9" flatShading />
         </mesh>
       ))}
+      {placed.map((d, i) => {
+        const D = GROUND_DECOR[d.id]!;
+        return <D key={`${d.id}-${i}`} p={d.p} s={d.s} yaw={d.yaw} palette={decorPalette} />;
+      })}
       {setting.decor.map((id) => {
-        const D = DECOR[id];
-        return D ? <D key={id} t={t} palette={palette} /> : null;
+        const S = SKY_DECOR[id];
+        return S ? <S key={id} t={t} palette={palette} /> : null;
       })}
     </group>
   );

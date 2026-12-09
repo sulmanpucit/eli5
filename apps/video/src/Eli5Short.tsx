@@ -51,6 +51,7 @@ export const Eli5Short: React.FC<RenderProps> = ({ audioFile, captions, captionP
           paging={captionPaging}
           palette={style.palette}
           position={style.seed.captionPosition}
+          captionStyle={style.seed.captionStyle}
           hiddenUntilMs={hiddenUntilMs}
         />
         {audioFile !== null ? <Audio src={staticFile(audioFile)} /> : null}

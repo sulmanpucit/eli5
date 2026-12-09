@@ -16,9 +16,13 @@ export interface CamState {
   fov: number;
 }
 
-const smooth = (x: number) => {
+/**
+ * Beat progress 0..1: mostly smoothstep, plus a 15% linear share so the camera still moves at the beat
+ * end (a 3D beat never ends on a frozen camera, Pitfall 2).
+ */
+export const camProgress = (x: number) => {
   const c = Math.min(1, Math.max(0, x));
-  return c * c * (3 - 2 * c);
+  return 0.85 * c * c * (3 - 2 * c) + 0.15 * c;
 };
 
 /** Looks a little below Pip's head so he sits in the upper-middle of the frame, above middle captions. */
@@ -26,11 +30,11 @@ const TARGET: Vec3 = [0.2, 0.25, 0.7];
 
 /**
  * The camera as a pure function of beat-local time `t` and the beat length `durS` (no clock, no
- * useFrame). `orbit` sweeps slowly around the island; `pushIn` dollies toward Pip; `overhead` looks
- * down from higher up. Every preset keeps the camera in front of Pip (+z) so his face stays readable.
+ * useFrame), over the beat's own range. `orbit` sweeps slowly around the island; `pushIn` dollies
+ * toward Pip; `overhead` starts high and eases down while drifting sideways. Every preset keeps the camera in front of Pip (+z) so his face stays readable.
  */
 export function cameraAt(preset: CameraPreset, t: number, durS: number): CamState {
-  const u = smooth(t / Math.max(0.5, durS));
+  const u = camProgress(t / Math.max(0.5, durS));
   switch (preset) {
     case 'pushIn': {
       const r = lerp(10.5, 7.5, u);
@@ -40,7 +44,7 @@ export function cameraAt(preset: CameraPreset, t: number, durS: number): CamStat
     case 'overhead': {
       const a = lerp(-0.18, 0.18, u);
       const r = 6.8;
-      return { pos: [Math.sin(a) * r, 6.4, Math.cos(a) * r], target: [TARGET[0], TARGET[1] - 0.2, TARGET[2]], fov: 46 };
+      return { pos: [Math.sin(a) * r, lerp(6.8, 6.0, u), Math.cos(a) * r], target: [TARGET[0], TARGET[1] - 0.2, TARGET[2]], fov: 46 };
     }
     case 'orbit':
     default: {

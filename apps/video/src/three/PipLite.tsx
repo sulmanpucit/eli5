@@ -1,7 +1,7 @@
 import React from 'react';
 import { random } from 'remotion';
-import type { RenderBeat } from '@eli5/core';
-import { life, type Vec3 } from '../timeline';
+import type { Vec3 } from '../timeline';
+import { PipProp } from './pipProps';
 import { Glow, Toon } from './Toon';
 
 /**
@@ -20,30 +20,12 @@ export const PIP_COLORS = Object.freeze({
 /** Wrap an angle to [-PI, PI]. */
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
-export interface PipMood {
-  spark: number;
-  squint: number;
-  wave: number;
-}
-
-/**
- * Pip's reaction for a beat at beat-local time `t` (s). Every beat sparks on its emphasis cue; a
- * wrong_guess beat squints, a close beat waves (RESEARCH Pattern 3). Cue times come from the beat only.
- */
-export function pipMood(beat: Pick<RenderBeat, 'role' | 'startMs' | 'endMs' | 'emphasisMs'>, t: number): PipMood {
-  const durS = Math.max(0.5, (beat.endMs - beat.startMs) / 1000);
-  const cue = beat.emphasisMs === null ? null : (beat.emphasisMs - beat.startMs) / 1000;
-  const spark = cue === null ? 0 : life(t, cue - 0.1, cue + 1.2, 0.2, 0.4);
-  const squint = beat.role === 'wrong_guess' ? life(t, 0.3, Math.max(0.6, durS - 0.4), 0.25, 0.3) : 0;
-  const wave = beat.role === 'close' ? life(t, Math.max(0, durS - 2.4), durS + 1, 0.25, 0.3) : beat.role === 'hook' ? life(t, 0.1, 1.4, 0.25, 0.3) : 0;
-  return { spark, squint, wave };
-}
-
 /**
  * Pip with toon materials and low-poly primitives (CPU friendly), ported from spike A.
  * Pip turns toward what he is looking at, but never more than `maxAway` radians away from the camera,
- * so his face stays readable. Blinks are seeded with remotion `random` (deterministic). `children` is a
- * head slot for a per-video prop (hat, goggles) added by later plans.
+ * so his face stays readable. Blinks are seeded with remotion `random` (deterministic). `prop` is the
+ * video's head prop (VID-04, style.seed.propId; 'none' or unknown draws nothing); `children` is a free
+ * head slot. Pip's own colours and shape never change (D-13).
  */
 export const PipLite: React.FC<{
   t: number;
@@ -54,8 +36,9 @@ export const PipLite: React.FC<{
   squint: number;
   wave: number;
   maxAway?: number;
+  prop?: string;
   children?: React.ReactNode;
-}> = ({ t, position, lookAt, camPos, spark, squint, wave, maxAway = 0.85, children }) => {
+}> = ({ t, position, lookAt, camPos, spark, squint, wave, maxAway = 0.85, prop, children }) => {
   const C = PIP_COLORS;
   const dx = lookAt[0] - position[0];
   const dz = lookAt[2] - position[2];
@@ -133,6 +116,7 @@ export const PipLite: React.FC<{
             <Glow color={C.spark} opacity={0.35} />
           </mesh>
         )}
+        {prop ? <PipProp id={prop} /> : null}
         {children}
       </group>
       <mesh position={[-0.46, 0.45, 0.02]} rotation={[0, 0, 0.5]}>
