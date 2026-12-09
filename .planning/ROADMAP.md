@@ -116,7 +116,7 @@ Plans:
   3. Caption style, color theme and layout change between consecutive videos, drawn from the configured pool. Each video gets a cover/thumbnail frame.
   4. A render that fails any QA check blocks the upload and alerts the operator. The checks are: duration outside 62-88s (ffprobe), bad loudness, black or frozen frames, caption-audio drift, and wrong resolution.
 
-**Plans:** 8/10 plans executed
+**Plans:** 9/10 plans executed
 Plans:
 **Wave 1**
 
@@ -140,7 +140,7 @@ Plans:
 
 **Wave 5** *(blocked on Wave 4 completion)*
 
-- [ ] 03-09-PLAN.md — Stock stage with transcode and attribution rows, framed Cutaway card, description footage credits, fallback to the animated scene (VID-03)
+- [x] 03-09-PLAN.md — Stock stage with transcode and attribution rows, framed Cutaway card, description footage credits, fallback to the animated scene (VID-03)
 
 **Wave 6** *(blocked on Wave 5 completion)*
 
@@ -207,7 +207,7 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 (Phase 3 can overlap
 |-------|----------------|--------|-----------|
 | 1. Walking Skeleton and Long-Lead Setup | 7/7 | Complete    | 2026-12-02 |
 | 2. Content and Voice Quality | 5/5 | Complete    | 2026-12-03 |
-| 3. Visual Differentiation and QA Gate | 8/10 | In Progress|  |
+| 3. Visual Differentiation and QA Gate | 9/10 | In Progress|  |
 | 4. Unattended YouTube Publishing | 0/TBD | Not started | - |
 | 5. Affiliate Link Hub | 0/TBD | Not started | - |
 | 6. TikTok and Meta Publishing | 0/TBD | Not started | - |
