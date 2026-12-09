@@ -6,6 +6,7 @@ import {
   RenderPropsSchema,
   ResolvedStyleSchema,
   TopicsExhaustedError,
+  beatRanges,
   scriptToNarration,
   type MusicTrack,
   type RunSummary,
@@ -19,6 +20,7 @@ import { MIXED_VIDEO_FILE, MixArtifactSchema, chooseTrack, mixInputSha, mixVideo
 import { buildRenderProps } from '../stages/props.js';
 import { QaArtifactSchema, classifyQaFailures, describeQaFailures, runQa, type QaArtifact } from '../stages/qa.js';
 import { bundleComposition, renderVideo, resolveGl } from '../stages/render.js';
+import { StockArtifactSchema, clipsForProps, fetchCutaways, stockArtifactValid, stockInputSha, type StockArtifact } from '../stages/stock.js';
 import { UploadFailedError, toUploadSummary, uploadStage } from '../stages/upload.js';
 import { runStage, sha256File, sha256Json, type JobCtx } from './checkpoint.js';
 import { isKillSwitchOn } from './switches.js';
@@ -202,15 +204,44 @@ export async function runPipeline(deps: Deps, opts: RunOptions = {}): Promise<Ru
   const recordedStyle = ResolvedStyleSchema.safeParse(await repo.variations.getStyle(jobId));
   const style = recordedStyle.success ? recordedStyle.data : DEFAULT_STYLE;
 
+  // VID-03 / D-07..D-11: real footage for the script's cutaway beats. D-10: never blocking; a beat whose
+  // clip cannot be found, downloaded or transcoded is skipped with a warning and plays its animated scene.
+  let stock: StockArtifact = { clips: [], skipped: [] };
+  try {
+    const last = speed.captions.at(-1);
+    const ranges = last ? beatRanges(script, speed.captions, last.endMs + config.render.tailMs) : [];
+    stock = await runStage(
+      ctx,
+      'stock',
+      StockArtifactSchema,
+      async () => {
+        const s = await fetchCutaways(deps, { jobId, jobDir, script, beatRanges: ranges, seed: jobId, logger: log });
+        return { value: s, meta: { meta: { clips: s.clips.map((c) => c.beatId), skipped: s.skipped.map((k) => k.beatId) } } };
+      },
+      {
+        inputSha: stockInputSha(script, config.stock),
+        isValid: (s) => stockArtifactValid(jobDir, s),
+      },
+    );
+  } catch (e) {
+    const error = (e as Error).message;
+    log.warn({ stage: 'stock', error }, 'stock stage failed; no cutaways in this video');
+    await notifier.alert({ level: 'warn', stage: 'stock', jobId, message: `stock stage failed (${error.slice(0, 300)}); no cutaways in this video` });
+  }
+  const clips = clipsForProps(stock);
+  crashCheck('stock');
+
   const props = await runStage(
     ctx,
     'props',
     RenderPropsSchema,
-    async () => ({ value: await buildRenderProps(deps, { script, speed, style, clips: {} }, jobDir) }),
+    async () => ({ value: await buildRenderProps(deps, { script, speed, style, clips }, jobDir) }),
     {
-      // WR-04: a different winning take, speed factor, style or script rebuilds the props.
-      inputSha: sha256Json({ speed, style, script }),
-      isValid: async (p) => p.audioFile === null || exists(path.join(jobDir, 'public', p.audioFile)),
+      // WR-04: a different winning take, speed factor, style, script or cutaway clip set rebuilds the props.
+      inputSha: sha256Json({ speed, style, script, ...(Object.keys(clips).length > 0 ? { clips } : {}) }),
+      isValid: async (p) =>
+        (p.audioFile === null || (await exists(path.join(jobDir, 'public', p.audioFile)))) &&
+        (await Promise.all(Object.values(p.clips).map((c) => exists(path.join(jobDir, 'public', c.file))))).every(Boolean),
     },
   );
   crashCheck('props');
