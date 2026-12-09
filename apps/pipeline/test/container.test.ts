@@ -202,8 +202,9 @@ describe('runPipeline', () => {
       expect(props.fps).toBe(config.render.fps);
       expect(props.beats.at(-1)!.lastWord).toBe(props.captions.length - 1);
       expect(props.beats.at(-1)!.endMs).toBe(props.durationMs);
-      // No recorded style yet (03-07 records it): the default style is used.
-      expect(props.style.seed.paletteId).toBe('meadow');
+      // VID-04 / D-14: the variation stage recorded a style for the job and the render props use it.
+      expect(props.style).toEqual(await deps.repo.variations.getStyle(summary.jobId));
+      expect(props.style.seed.paletteId).not.toBe('meadow');
       expect(props.durationMs).toBe(props.captions.at(-1)!.endMs + config.render.tailMs);
       // D-05: props carry the sped-up captions (raw take / audio.speed.factor).
       const tts = JSON.parse(await readFile(path.join(jobDir, 'tts.t1.v1.json'), 'utf8')) as { captions: Array<{ endMs: number }> };

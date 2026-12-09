@@ -78,7 +78,11 @@ export function pickStyle(catalog: StyleCatalog, history: readonly StyleSeed[], 
   candidates = topScored(candidates, (c) => tagScore(settingTags.get(c.settingId) ?? [], words));
   const triple = pickOne(rand, candidates);
 
-  const props = notPrev(topScored(catalog.props, (p) => tagScore(p.tags, words)).map((p) => p.id), prev?.propId);
+  // Props: never the previous job's prop (when another exists), then the best match on the question
+  // words only (a category such as 'science-nature' would otherwise pin one prop on most topics).
+  const questionWords = topicWords({ question: topic.question, category: '' });
+  const propPool = catalog.props.filter((p) => p.id !== prev?.propId);
+  const props = topScored(propPool.length > 0 ? propPool : catalog.props, (p) => tagScore(p.tags, questionWords)).map((p) => p.id);
   const styleSeed: StyleSeed = {
     paletteId: triple.paletteId,
     captionStyle: triple.captionStyle,

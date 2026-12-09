@@ -123,7 +123,7 @@ props:
   - id: partyHat
     tags: [birthday, party, celebrate, cake]
   - id: goggles
-    tags: [swim, water, ocean, sea, science, experiment, chemistry]
+    tags: [swim, water, ocean, sea, experiment, chemistry, underwater]
   - id: magnifier
     tags: [tiny, small, cell, germ, bacteria, microscope, detail]
   - id: scarf

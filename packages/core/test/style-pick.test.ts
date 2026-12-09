@@ -51,6 +51,7 @@ describe('pickStyle (VID-04, D-13, D-14)', () => {
         expect(s.paletteId).not.toBe(prev.paletteId);
         expect(s.settingId).not.toBe(prev.settingId);
         expect(s.captionStyle).not.toBe(prev.captionStyle);
+        expect(s.propId).not.toBe(prev.propId);
       }
       expect(history.slice(0, STYLE_HISTORY).map(triple)).not.toContain(triple(s));
       history.unshift(s);
@@ -59,6 +60,7 @@ describe('pickStyle (VID-04, D-13, D-14)', () => {
     expect(new Set(history.map((h) => h.paletteId)).size).toBe(6);
     expect(new Set(history.map((h) => h.captionStyle)).size).toBe(4);
     expect(new Set(history.map((h) => h.cameraStyle)).size).toBe(3);
+    expect(new Set(history.map((h) => h.propId)).size).toBeGreaterThanOrEqual(6);
   });
 
   it('matches the setting to the topic: ocean -> beach, planets -> spaceRock, ice -> snow', () => {
