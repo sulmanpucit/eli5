@@ -116,7 +116,7 @@ Plans:
   3. Caption style, color theme and layout change between consecutive videos, drawn from the configured pool. Each video gets a cover/thumbnail frame.
   4. A render that fails any QA check blocks the upload and alerts the operator. The checks are: duration outside 62-88s (ffprobe), bad loudness, black or frozen frames, caption-audio drift, and wrong resolution.
 
-**Plans:** 10/10 plans complete
+**Plans:** 10/13 plans complete
 Plans:
 **Wave 1**
 
@@ -145,6 +145,12 @@ Plans:
 **Wave 6** *(blocked on Wave 5 completion)*
 
 - [x] 03-10-PLAN.md — `pnpm eli5 bench` on a real-run fixture, Docker smoke, render-benchmark workflow + one real runner run, owner review of a verified full sample (all Phase 3 requirements)
+
+**Wave 7 (gap closure, parallel)** *(from 03-VERIFICATION CR-01 and 03-REVIEW WR-01/WR-05)*
+
+- [ ] 03-11-PLAN.md — CR-01: dead_air clamped to the speech window, drift end check always run, mid-video voice dropout regression test; VID-06 back to Complete (VID-06)
+- [ ] 03-12-PLAN.md — WR-05: real publisher refuses fake content providers unless allowFakeContent, stock.provider off, stock in startup log and docker-smoke guard (VID-06)
+- [ ] 03-13-PLAN.md — WR-01: 'rendered' jobs resumed by findRunning and blocked by the migration guard (VID-06)
 
 **Research flag**: Measure render time on a 2-vCPU runner, and decide how diagram scenes are described in the script schema.
 
