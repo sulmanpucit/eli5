@@ -1,6 +1,8 @@
 ---
 phase: 03-visual-differentiation-and-qa-gate
 reviewed: 2026-12-09T22:11:12Z
+rereviewed: 2026-12-13T17:23:16Z
+rereview_diff: 57a6d88..HEAD
 depth: standard
 files_reviewed: 128
 files_reviewed_list:
@@ -132,11 +134,18 @@ files_reviewed_list:
   - packages/core/test/style-pick.test.ts
   - packages/core/test/variation.test.ts
   - scripts/docker-smoke.sh
+  - .env.example
+  - apps/pipeline/src/orchestrator/switches.ts
+  - apps/pipeline/test/publish-gate.test.ts
 findings:
-  critical: 1
+  critical: 2
   warning: 11
-  info: 6
-  total: 18
+  info: 9
+  total: 22
+resolved:
+  - CR-01
+  - WR-01
+  - WR-05
 status: issues_found
 ---
 
@@ -166,6 +175,8 @@ There is still one way for a broken video to pass the gate. If the narration goe
 
 ### CR-01: Narration that cuts out mid-video passes QA and is uploaded (dead_air and drift both skip it)
 
+> **RESOLVED (verified 2026-12-13)** in plan 03-11 (`apps/pipeline/src/stages/qa.ts:159-162`, `:184-195`). Every silence is now clamped to `[start, min(end, lastCaptionEnd)]`, and `speechOnsets` already reports an EOF silence with `end = durationSec`, so a dropout that runs to EOF is measured. The drift end check (`endOk`) now decides even with fewer than `minOnsets` onsets. The regression test (`qa-stage.test.ts`, "CR-01: narration that cuts out mid-video fails dead_air and drift") covers it. One residual is filed as IN-08: a QA pass cached before the fix is not invalidated.
+
 **File:** `apps/pipeline/src/stages/qa.ts:158`, `apps/pipeline/src/stages/qa.ts:181-193`
 **Issue:** `dead_air` keeps only silences with `s.end < long.durationSec - EOF_EPSILON_SEC`. A silence that starts mid-narration and runs to the end of the file is therefore treated as the "EOF tail" and dropped, even when it starts long before the last caption ends. Example: a TTS take whose audio stops at 20 s while the aligned captions run to 70 s.
 - The lead-silence check passes, because speech starts at 0.
@@ -189,6 +200,8 @@ Add a regression test: a voice track that is silent from 20 s to the end, with c
 ## Warnings
 
 ### WR-01: Any crash or throw after render strands the job in `rendered`; resume and the migration guard both ignore it
+
+> **RESOLVED (verified 2026-12-13)** in plan 03-13 (commits `df0b00d`, `b3655d8`). `findRunning()` (`repo.ts:188`) and `findRunningJobsRaw()` (`preflight.ts:41`) now use `status IN ('running','rendered')`. A resumed rendered job keeps its status and its cached stages are reused. The suggested part "wrap `runQa` so an exception becomes `qa_failed`" was **not** done. Because of that, and because rendered jobs are now resumed automatically, there are new findings: CR-02 (a double publish after a crash mid-upload), CR-03 (a poison job blocks every run) and WR-13 (a migration deadlock with no way to abandon a job).
 
 **File:** `apps/pipeline/src/orchestrator/run.ts:273`, `apps/pipeline/src/db/repo.ts:188-190`, `apps/pipeline/src/db/preflight.ts:41`
 **Issue:** The job is set to `rendered` straight after the first render. `findRunning()` (automatic resume) and `findRunningJobsRaw()` (migration guard) both look only for `status = 'running'`. Phase 3 put a lot of work after this point:
@@ -230,6 +243,8 @@ So a coverage or drift failure is reproduced exactly, after spending a full rend
 **Fix:** Build only the sources whose key is present. Log a warning and alert for each missing key, and return `[]` when neither key is present. Keep the strict check only in `stock search`.
 
 ### WR-05: Nothing stops a real publish from using the fake test-pattern stock clip
+
+> **RESOLVED for the direct path (verified 2026-12-13)** in plan 03-12. `assertNoFakeContentForPublish` (`switches.ts:43`) runs at the top of `runPipeline` (`run.ts:116`), before any job or topic claim. It covers topics, llm, tts, music and stock. The startup log and the docker-smoke `FAKES` list include `stock`, and `stock.provider: off` exists. A bypass through resumed jobs remains and is filed as WR-12.
 
 **File:** `apps/pipeline/src/cli.ts:239-245`, `scripts/docker-smoke.sh:206`, `config/default.yaml:99`
 **Issue:**
@@ -334,8 +349,88 @@ Nothing checks that the job's topic is still `in_progress` for this job.
 **Issue:** An outage of one stock provider produces one alert per cutaway beat (up to 2) on top of the per-source warn logs. This is noise rather than a bug.
 **Fix:** Collect the skipped beats and send one summary alert per job.
 
+
+## Gap Closure Re-review (2026-12-13)
+
+**Scope:** `git diff 57a6d88..HEAD -- ':!.planning'` (20 files, plans 03-11, 03-12 and 03-13), read with the surrounding code: `upload.ts`, `topic-loop.ts`, `db/client.ts`, `audio/ffmpeg.ts` and `cli.ts`.
+
+**Verified fixed:** CR-01, WR-01 and WR-05 (the direct path). See the notes on each entry above.
+
+**New issues:** the main one comes from WR-01. A job left in `rendered` is now resumed **automatically** by the next scheduled run. Before, it could only be resumed by hand with `--job`. Several code paths assumed a rendered job would never be resumed unattended, and now it is.
+
+### CR-02: An automatic resume after a crash mid-upload publishes the video a second time
+
+**File:** `apps/pipeline/src/stages/upload.ts:105-147`, `apps/pipeline/src/db/repo.ts:188-196`
+**Issue:** `uploadStage` writes `status: 'uploading'` before calling `publisher.publish`, and writes `posted` only after the call returns. On resume, only `existing?.status === 'posted'` counts as "already published". A row left at `uploading` is treated as a fresh upload and published again. The job is always `rendered` while the upload runs. Before WR-01, a process killed in that window (runner timeout, OOM, SIGKILL, network partition after YouTube accepted the resumable upload) left a job that no unattended run would touch. Now the next cron run picks it up through `findRunning()` and calls `videos.insert` again. The channel gets a duplicate Short of the same topic, which risks the repetitive-content (YPP) policy the project depends on. The persisted `uploading` intent (T-01-08) exists to detect exactly this, but nothing reads it.
+**Fix:** Treat an `uploading` row as "outcome unknown" and never re-post it automatically:
+```ts
+if (existing?.status === 'uploading') {
+  log.error({ stage: 'upload' }, 'previous publish was interrupted; outcome unknown, not re-posting');
+  await notifier.alert({ level: 'error', stage: 'upload', jobId: job.id,
+    message: 'Previous upload was interrupted mid-publish; check the channel, then mark the job failed or re-run with --job --force-republish.' });
+  return repo.uploads.set(job.id, PLATFORM, { status: 'failed', lastError: 'interrupted mid-publish (outcome unknown)' });
+}
+```
+A better fix: tag each upload with the jobId (for example in the description or a private tag) and reconcile through `search.list` or `videos.list` before re-posting. Add a regression test: a crash inside `publish`, then a run without `jobId`, must not call `publish` twice.
+
+### CR-03: A deterministic throw after render now blocks every future run (poison `rendered` job)
+
+**File:** `apps/pipeline/src/orchestrator/run.ts:97-101`, `apps/pipeline/src/orchestrator/run.ts:350-380`, `apps/pipeline/src/stages/qa.ts:159-164`, `apps/pipeline/src/stages/mix.ts:33,84`
+**Issue:** WR-01's fix makes `findRunning()` return `rendered` jobs. Its second half (turn a thrown QA error into `qa_failed`) was not done, and WR-02 (no resume attempt cap) is still open. Everything after `setStatus('rendered')` can throw outside any handler:
+- `mixVideo` ("could not probe the rendered video duration")
+- `runQa`, through `probe`, `measureLoudness`, `detectVideo`, or `speechOnsets` with `-map 0:a:0` on a render that has no audio stream, or "could not probe the media duration"
+- `render.r2`
+- `buildMetadata`
+- a non-`UploadFailedError` from `uploadStage`
+
+If any of these fails the same way for this job's cached artifacts, every later cron run resumes this job, throws again and exits 1. No new job is ever created. Before the fix, the same fault cost one topic and the next run started a fresh job. Now the channel stops publishing permanently. The owner gets no alert, because the throw escapes `runPipeline` without notifying, and there is no command to abandon the job (WR-13). This breaks the core value ("at least one video published reliably every day").
+**Fix:** Do both of the following:
+1. Wrap everything after render (`mix`, `qa`, the retries, `buildMetadata`) in a try/catch. On an error that is not a `SimulatedCrash`, call `setStatus(jobId, 'failed', msg)`, hand the topic back (`markNew`, counting against `maxQaFailuresPerTopic`) and send an error alert. For `runQa`, turn the exception into a failed `qa` artifact (`checks: [{ id: 'qa_error', passed: false, ... }]`) so it follows the `qa_failed` path.
+2. Add a resume cap (WR-02): increment `jobs.attempts` in `openJob` when `resumed`, and mark the job `failed` and alert once attempts exceed 2.
+
+Test: a `qaTestHook` that throws on every run must end with `outcome: 'failed'` on the second run, and a third run must create a new job.
+
+## Warnings (re-review)
+
+### WR-12: The fake-content guard checks only the current config; a resumed job can still publish fake topic and script artifacts
+
+**File:** `apps/pipeline/src/orchestrator/switches.ts:43-56`, `apps/pipeline/src/orchestrator/run.ts:116`, `apps/pipeline/src/orchestrator/topic-loop.ts:201,223`
+**Issue:** `assertNoFakeContentForPublish` inspects `config` before `openJob`, but resumed jobs reuse cached artifacts from whatever providers created them:
+- The `script.<key>` stage has **no `inputSha`** (`topic-loop.ts:223`), so a canned fake-LLM script is reused.
+- The job's claimed topic (possibly a `source: 'fake'` topic) is reused through `jobs.topicId`.
+- Only TTS (`voiceIdentity` includes the provider) and stock (`stockInputSha` includes `stock` config) are re-keyed.
+
+The guard is also skipped on dry runs (`switches.ts:45`). So a dry run, or a `publisher: fake` run, against the production DB with fake topics or llm that crashes or is killed leaves a `running` or (now, after WR-01) `rendered` job. The next real cron run resumes it, passes the guard, and publishes the fake question and script with a real voice. WR-01 widened this window to every post-render crash, and to a dry run that dies between `skipped_dry_run` and the terminal `setStatus`. On resume, that upload row is not `posted`, so the real run publishes it.
+**Fix:** Record the content providers on the job (`jobs.providers` JSON, written at create time and updated as each stage runs). Re-run the guard in `openJob` against `config ∪ job.providers`, and refuse (alert, `failed`) to resume a job that ran with fake content or as a dry run under a real publisher. Also add `llm.provider` (and model) to the `script.<key>` inputSha.
+
+### WR-13: A pending migration plus a stranded `rendered` job deadlocks the daily run, and the "abandon" path does not exist
+
+**File:** `apps/pipeline/src/db/client.ts:44-50`, `apps/pipeline/src/db/preflight.ts:41,85`, `apps/pipeline/src/cli.ts:32-34`
+**Issue:** `openDb` runs the migration guard on the **run** path. With a pending migration and any job in `running` or `rendered`, `buildContainer` throws `MigrationBlockedError` before `runPipeline` can resume and finish that job. So the job can never clear itself. Both the CLI help and the error message tell the owner to "finish or abandon these jobs", but there is no abandon command: the only ways out are `db migrate --force` (which skips the guard T-03-06 exists for) or a manual SQL update. WR-01 put every historical stranded `rendered` job (pre-fix, the outcome of every post-render crash) into this set. The first deploy that ships a migration after this change will stop the daily run until someone intervenes by hand.
+**Fix:** Add `pnpm eli5 job abandon <id>`. It sets status `failed` with reason `abandoned`, hands back the topic if it is `in_progress` for that job, and refuses if the upload row is `uploading` (see CR-02). Also add a one-off sweep, or document one, for legacy `rendered` jobs older than N days before this ships.
+
+## Info (re-review)
+
+### IN-07: The fake-content refusal sends no alert; the daily run just exits 1
+
+**File:** `apps/pipeline/src/orchestrator/run.ts:116`, `apps/pipeline/src/cli.ts:255-282`
+**Issue:** The guard's `ConfigError` escapes `runPipeline` before a job or notifier call exists, so the owner only learns about it from a red Actions run. `stock.provider` defaults to `fake`, so any real overlay without a `stock:` section now refuses to run. The owner's local (gitignored) `config/local.yaml` currently has a real YouTube publisher and no `stock:` section. `real.example.yaml` sets `stock: real`.
+**Fix:** In `cli.ts`, catch `ConfigError` from the guard and send `notifier.alert({ level: 'error', stage: 'config', ... })` before exiting. Also note the new requirement (`stock.provider: real|off`) in the setup docs.
+
+### IN-08: The QA inputSha has no logic version, so a pass cached under the pre-CR-01 logic is reused on resume
+
+**File:** `apps/pipeline/src/orchestrator/run.ts:375`
+**Issue:** `inputSha: sha256Json({ video, qa: config.qa })` does not change when the QA code changes. A `rendered` job stranded before 03-11 whose `qa` stage passed under the old dead-air filter is now resumed automatically (WR-01), and the cached pass is reused with no re-check. That is exactly the CR-01 class.
+**Fix:** Add a `QA_LOGIC_VERSION` constant (bump it when the check logic changes) to the QA inputSha.
+
+### IN-09: The stock "off" path is keyed on `deps.stock.length === 0`, not on the provider
+
+**File:** `apps/pipeline/src/stages/stock.ts:134-140`
+**Issue:** Any empty source list is reported as `reason: 'stock.provider off'` with only an info log. The natural fix for WR-04 (build no sources when keys are missing) would therefore silently drop all cutaways, with a misleading reason and no alert.
+**Fix:** Check `deps.config.stock.provider === 'off'` for the quiet path. Treat any other empty list as a warn plus an alert.
+
 ---
 
-_Reviewed: 2026-12-09T22:11:12Z_
+_Reviewed: 2026-12-09T22:11:12Z (re-reviewed 2026-12-13T17:23:16Z, gap closure 03-11..03-13)_
 _Reviewer: Claude (gsd-code-reviewer)_
 _Depth: standard_
