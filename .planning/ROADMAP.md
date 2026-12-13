@@ -158,7 +158,7 @@ Plans:
 - [x] 03-15-PLAN.md — CR-02: a resumed 'uploading'/'interrupted' upload is never re-posted; job ends needs_attention + alert, topic burned (VID-06)
 - [x] 03-17-PLAN.md — WR-13: `pnpm eli5 job abandon <id>` (raw SQL, works with pending migrations, refuses uploading/posted) (VID-06)
 - [x] 03-16-PLAN.md — CR-03: resume cap (2) with retirement + alert + fresh job, run-mode guard (no dry-run/fake/legacy job resumed by a real run), post-render throws settled in-run, QA_LOGIC_VERSION in QA inputSha (IN-08) (VID-06)
-- [ ] 03-18-PLAN.md — [BLOCKING] owner-approved live Turso apply of 0004 (VID-06)
+- [x] 03-18-PLAN.md — [BLOCKING] owner-approved live Turso apply of 0004 (VID-06)
 
 **Research flag**: Measure render time on a 2-vCPU runner, and decide how diagram scenes are described in the script schema.
 
