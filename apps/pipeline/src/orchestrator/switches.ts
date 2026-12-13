@@ -1,5 +1,6 @@
 import type { AppConfig } from '@eli5/core';
 import { ConfigError } from '../config.js';
+import type { JobRunMode } from '../db/schema.js';
 import type { Logger } from '../logger.js';
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -53,4 +54,28 @@ export function assertNoFakeContentForPublish(config: AppConfig, env: Env, dryRu
     `real publisher with fake content provider(s): ${fakeProviders.join(', ')}; configure real providers ` +
       '(stock without keys: stock.provider off) or set pipeline.allowFakeContent: true for testing',
   );
+}
+
+/**
+ * CR-02 / CR-03 (03-14, 03-16): the run mode a new job records. Order: dry run (any source), then a fake
+ * publisher, then a real publisher with fake content (allowFakeContent), else a real publish.
+ */
+export function runModeFor(config: AppConfig, env: Env, dryRunFlag: boolean): JobRunMode {
+  if (isDryRun(config, env, dryRunFlag)) return 'dry_run';
+  if (config.publisher.youtube.provider === 'fake') return 'fake_publisher';
+  if (fakeContentProviders(config).length > 0) return 'publish_fake_content';
+  return 'publish';
+}
+
+/**
+ * WR-12 / T-03-16-02: a real publishing run never resumes content produced under a dry run, a fake
+ * publisher or an unknown (pre-0004) mode. Non-publishing runs (dry run, fake publisher) may resume any
+ * job: they cannot publish. A publish_fake_content run resumes publish jobs, and its own mode only while
+ * pipeline.allowFakeContent is still on.
+ */
+export function canResumeUnder(jobMode: JobRunMode | null, runMode: JobRunMode, allowFakeContent: boolean): boolean {
+  if (runMode === 'dry_run' || runMode === 'fake_publisher') return true;
+  if (jobMode === 'publish') return true;
+  if (runMode === 'publish_fake_content') return jobMode === 'publish_fake_content' && allowFakeContent;
+  return false;
 }

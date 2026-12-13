@@ -13,7 +13,8 @@ import {
 } from '@eli5/core';
 import { z } from 'zod';
 import type { Deps } from '../container.js';
-import type { JobRow } from '../db/schema.js';
+import type { Logger } from '../logger.js';
+import type { JobRow, JobRunMode } from '../db/schema.js';
 import { CoverArtifactSchema, coverKeyWord, renderCover } from '../stages/cover.js';
 import { buildMetadata } from '../stages/metadata.js';
 import { MIXED_VIDEO_FILE, MixArtifactSchema, chooseTrack, mixInputSha, mixVideo, type MixArtifact } from '../stages/mix.js';
@@ -23,7 +24,7 @@ import { bundleComposition, renderVideo, resolveGl } from '../stages/render.js';
 import { StockArtifactSchema, clipsForProps, fetchCutaways, stockArtifactValid, stockInputSha, type StockArtifact } from '../stages/stock.js';
 import { UploadFailedError, toUploadSummary, uploadStage } from '../stages/upload.js';
 import { runStage, sha256File, sha256Json, type JobCtx } from './checkpoint.js';
-import { assertNoFakeContentForPublish, isKillSwitchOn } from './switches.js';
+import { assertNoFakeContentForPublish, canResumeUnder, isKillSwitchOn, runModeFor } from './switches.js';
 import { runTopicLoop, type TopicLoopResult } from './topic-loop.js';
 import type { JobStatus, UploadStatus } from '../db/schema.js';
 
@@ -57,6 +58,14 @@ export class JobNotFoundError extends Error {
   override name = 'JobNotFoundError';
 }
 
+/** WR-12 (T-03-16-02): `--job` of a job whose run mode the current (publishing) run may not resume. */
+export class JobNotResumableError extends Error {
+  override name = 'JobNotResumableError';
+}
+
+/** CR-03 / WR-02: automatic resumes per job before it is retired (explicit --job is not capped). */
+export const MAX_AUTO_RESUMES = 2;
+
 /** Thrown by the crashAfter test hook to simulate a killed process. */
 export class SimulatedCrash extends Error {
   override name = 'SimulatedCrash';
@@ -88,19 +97,106 @@ export function coverPose(jobId: string): 'curious' | 'spark' | 'wave' {
   return poses[createHash('sha256').update(jobId).digest()[0]! % poses.length]!;
 }
 
-/** --job, else the latest still-running job (resume), else a new job. */
-async function openJob(deps: Deps, opts: RunOptions): Promise<{ job: JobRow; resumed: boolean }> {
+/**
+ * CR-03 / T-03-16-07: after this job's own status is set to failed, hand its topic back, or park it once
+ * qa_failed + failed jobs for the topic reach qa.maxQaFailuresPerTopic. A topic that is no longer
+ * in_progress for this job (already settled or reclaimed) is left alone. Returns a note for the alert.
+ */
+async function settleTopicAfterFailure(deps: Deps, topicId: string | null, jobId: string): Promise<string> {
+  if (!topicId) return 'no topic claimed';
   const { repo, config } = deps;
+  const topic = await repo.topics.get(topicId);
+  if (!topic || topic.status !== 'in_progress' || topic.jobId !== jobId) return `topic ${topicId} left as ${topic?.status ?? 'missing'}`;
+  const failures = (await repo.jobs.countByTopicAndStatus(topicId, 'qa_failed')) + (await repo.jobs.countByTopicAndStatus(topicId, 'failed'));
+  const cap = config.qa.maxQaFailuresPerTopic;
+  if (failures >= cap) {
+    await repo.topics.markRejected(topicId, 'failure_parked');
+    return `topic ${topicId} parked after ${failures} failures`;
+  }
+  await repo.topics.markNew(topicId);
+  return `topic ${topicId} handed back (${failures}/${cap} failures)`;
+}
+
+/**
+ * CR-03 / WR-12: end a job the automatic resume path will not continue. Settled by its upload row so a
+ * possibly-published video is never re-posted and its topic never handed back (T-03-16-03).
+ */
+async function retireJob(deps: Deps, job: JobRow, reason: string, log: Logger): Promise<void> {
+  const { repo, notifier } = deps;
+  const row = await repo.uploads.get(job.id, 'youtube');
+  let status: JobStatus;
+  let topicNote: string;
+  if (row?.status === 'uploading' || row?.status === 'interrupted') {
+    await repo.uploads.set(job.id, 'youtube', { status: 'interrupted', lastError: 'interrupted mid-publish (outcome unknown); not re-posted' });
+    status = 'needs_attention';
+    await repo.jobs.setStatus(job.id, status, `${reason}; upload interrupted mid-publish (outcome unknown)`.slice(0, 1000));
+    if (job.topicId) await repo.topics.markUsed(job.topicId);
+    topicNote = job.topicId ? `topic ${job.topicId} burned` : 'no topic claimed';
+  } else if (row?.status === 'posted') {
+    status = 'published';
+    await repo.jobs.setStatus(job.id, status, null);
+    if (job.topicId) await repo.topics.markUsed(job.topicId);
+    topicNote = job.topicId ? `topic ${job.topicId} used` : 'no topic claimed';
+  } else {
+    status = 'failed';
+    await repo.jobs.setStatus(job.id, status, reason.slice(0, 1000));
+    topicNote = await settleTopicAfterFailure(deps, job.topicId, job.id);
+  }
+  log.error({ stage: 'resume', retiredJobId: job.id, reason, status }, 'job retired instead of resumed');
+  const attention =
+    status === 'needs_attention'
+      ? ` The previous publish may be live: check the channel; clear with \`pnpm eli5 job abandon ${job.id}\`.`
+      : status === 'published'
+        ? ' Its video was already posted; it is not re-posted.'
+        : '';
+  await notifier.alert({
+    level: 'error',
+    stage: 'resume',
+    jobId: job.id,
+    message: `Job ${job.id} retired (${reason}); status ${status}; ${topicNote}; a fresh job starts now.${attention}`.slice(0, 2000),
+  });
+}
+
+/**
+ * --job (owner-driven: never capped, refused with JobNotResumableError if its run mode is foreign), else the
+ * latest running/rendered job: retired when its run mode is foreign (WR-12) or it has used its
+ * MAX_AUTO_RESUMES automatic resumes (CR-03), else resumed; else a new job recording `runMode`.
+ */
+async function openJob(
+  deps: Deps,
+  opts: RunOptions,
+  runMode: JobRunMode,
+  log: Logger,
+): Promise<{ job: JobRow; resumed: boolean }> {
+  const { repo, config } = deps;
+  const allowFake = config.pipeline.allowFakeContent;
   if (opts.jobId) {
     const job = await repo.jobs.get(opts.jobId);
     if (!job) throw new JobNotFoundError(`no job with id ${opts.jobId}`);
+    if (!canResumeUnder(job.runMode, runMode, allowFake)) {
+      throw new JobNotResumableError(
+        `job ${job.id} was created as ${job.runMode ?? 'unknown (pre-0004)'} and cannot be resumed by a ${runMode} run`,
+      );
+    }
     if (job.status !== 'running') await repo.jobs.setStatus(job.id, 'running');
     return { job, resumed: true };
   }
-  const running = await repo.jobs.findRunning();
-  if (running) return { job: running, resumed: true };
+  for (let i = 0; i < 20; i++) {
+    const running = await repo.jobs.findRunning();
+    if (!running) break;
+    if (!canResumeUnder(running.runMode, runMode, allowFake)) {
+      await retireJob(deps, running, `not resumable by a ${runMode} run (created as ${running.runMode ?? 'unknown (pre-0004)'})`, log);
+      continue;
+    }
+    const n = await repo.jobs.bumpResumeAttempts(running.id);
+    if (n > MAX_AUTO_RESUMES) {
+      await retireJob(deps, running, `resume cap reached (${MAX_AUTO_RESUMES} automatic resumes)`, log);
+      continue;
+    }
+    return { job: { ...running, resumeAttempts: n }, resumed: true };
+  }
   const id = newJobId();
-  return { job: await repo.jobs.create({ id, dir: path.join(config.paths.runsDir, id) }), resumed: false };
+  return { job: await repo.jobs.create({ id, dir: path.join(config.paths.runsDir, id), runMode }), resumed: false };
 }
 
 /**
@@ -114,12 +210,14 @@ export async function runPipeline(deps: Deps, opts: RunOptions = {}): Promise<Ru
   const { logger, notifier, repo, config } = deps;
   // WR-05: refuse a real publish with fake content before any job or topic claim exists.
   assertNoFakeContentForPublish(config, deps.env, opts.dryRun ?? false, logger);
-  const { job, resumed } = await openJob(deps, opts);
+  // WR-12: the mode this run would record on a new job; decides which jobs it may resume.
+  const runMode = runModeFor(config, deps.env, opts.dryRun ?? false);
+  const { job, resumed } = await openJob(deps, opts, runMode, logger);
   const jobId = job.id;
   const jobDir = job.dir;
   await mkdir(jobDir, { recursive: true });
   const log = logger.child({ jobId });
-  log.info({ resumed, dir: jobDir }, resumed ? 'resuming job' : 'new job');
+  log.info({ resumed, dir: jobDir, runMode, jobRunMode: job.runMode, resumeAttempts: job.resumeAttempts }, resumed ? 'resuming job' : 'new job');
   if (resumed && opts.topicOverride) log.warn('ignoring --topic while resuming an existing job');
   if (isKillSwitchOn(config, deps.env)) log.warn({ killSwitch: true }, 'kill switch is on: this run will render but not publish');
 
