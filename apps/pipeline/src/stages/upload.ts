@@ -87,7 +87,8 @@ function requestedPrivacy(deps: Deps): string | null {
 
 /**
  * FND-06 publish gate. The uploads row is the state machine (not a runStage checkpoint):
- * posted → never re-post; dry-run → skipped_dry_run; kill switch → blocked_kill_switch;
+ * posted → never re-post; uploading/interrupted (CR-02) → never re-post, 'interrupted' + alert;
+ * dry-run → skipped_dry_run; kill switch → blocked_kill_switch;
  * otherwise 'uploading' is persisted BEFORE publish and 'posted' + remoteId IMMEDIATELY after (T-01-08).
  * The kill switch is re-read at call time, before 'uploading' and again right before publish.
  */
@@ -112,6 +113,26 @@ export async function uploadStage(
       if (thumbnail !== null) return { ...existing, thumbnail };
     }
     return existing;
+  }
+
+  // (a2) Outcome unknown (CR-02): a run killed between 'uploading' and 'posted' may or may not have published.
+  // Never re-post it, on any path (resume, --job, dry run, kill switch): mark 'interrupted' and alert the owner.
+  if (existing?.status === 'uploading' || existing?.status === 'interrupted') {
+    log.error({ stage: 'upload', attempts: existing.attempts }, 'previous publish was interrupted; outcome unknown, not re-posting');
+    // T-01-09: message strings only (job id, title, fixed guidance), never request/response objects.
+    await notifier.alert({
+      level: 'error',
+      stage: 'upload',
+      jobId: job.id,
+      message:
+        `Previous YouTube upload for job ${job.id} was interrupted mid-publish; the outcome is unknown and it was NOT re-posted. ` +
+        `Title: "${metadata.title.slice(0, 100)}". ` +
+        `Check the channel; if the video is missing, clear the job with \`pnpm eli5 job abandon ${job.id}\` and the next run makes a new video.`,
+    });
+    return repo.uploads.set(job.id, PLATFORM, {
+      status: 'interrupted',
+      lastError: 'interrupted mid-publish (outcome unknown); not re-posted',
+    });
   }
 
   // (b) Dry-run.

@@ -448,11 +448,20 @@ export async function runPipeline(deps: Deps, opts: RunOptions = {}): Promise<Ru
   }
 
   // WR-03: a dry run or kill-switch block hands the topic back so the seed is not consumed.
+  // CR-02: an interrupted publish may be live, so its topic is burned, never handed back.
   if (upload.status === 'skipped_dry_run' || upload.status === 'blocked_kill_switch') await repo.topics.markNew(topic.id);
   else await repo.topics.markUsed(topic.id);
 
   const status = JOB_STATUS_FOR_UPLOAD[upload.status] ?? 'failed';
-  await repo.jobs.setStatus(jobId, status, status === 'failed' ? `unexpected upload status ${upload.status}` : null);
+  await repo.jobs.setStatus(
+    jobId,
+    status,
+    status === 'failed'
+      ? `unexpected upload status ${upload.status}`
+      : status === 'needs_attention'
+        ? 'upload interrupted mid-publish (outcome unknown); not re-posted'
+        : null,
+  );
   return {
     outcome: status,
     jobId,
@@ -483,4 +492,5 @@ const JOB_STATUS_FOR_UPLOAD: Partial<Record<UploadStatus, Exclude<JobStatus, 'ru
   posted: 'published',
   skipped_dry_run: 'dry_run_complete',
   blocked_kill_switch: 'blocked_kill_switch',
+  interrupted: 'needs_attention',
 };
