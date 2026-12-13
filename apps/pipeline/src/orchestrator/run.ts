@@ -19,7 +19,7 @@ import { CoverArtifactSchema, coverKeyWord, renderCover } from '../stages/cover.
 import { buildMetadata } from '../stages/metadata.js';
 import { MIXED_VIDEO_FILE, MixArtifactSchema, chooseTrack, mixInputSha, mixVideo, type MixArtifact } from '../stages/mix.js';
 import { buildRenderProps } from '../stages/props.js';
-import { QaArtifactSchema, classifyQaFailures, describeQaFailures, runQa, type QaArtifact } from '../stages/qa.js';
+import { QA_LOGIC_VERSION, QaArtifactSchema, classifyQaFailures, describeQaFailures, runQa, type QaArtifact } from '../stages/qa.js';
 import { bundleComposition, renderVideo, resolveGl } from '../stages/render.js';
 import { StockArtifactSchema, clipsForProps, fetchCutaways, stockArtifactValid, stockInputSha, type StockArtifact } from '../stages/stock.js';
 import { UploadFailedError, toUploadSummary, uploadStage } from '../stages/upload.js';
@@ -205,6 +205,8 @@ async function openJob(
  * render → cover (D-19, never blocking) → mix → qa (VID-06 gate; one free retry: mix.r2 or render.r2 + mix.r2, then qa.r2) → upload,
  * each a checkpointed stage. A video that fails QA is never uploaded (outcome qa_failed). A killed run resumes the same job and skips every
  * finished stage (FND-03).
+ * Every error after render is settled in the same run (CR-03): published if the upload row is posted, needs_attention if the publish
+ * outcome is unknown, otherwise failed + alert; only SimulatedCrash (a modelled kill) leaves the job rendered for the capped resume path.
  */
 export async function runPipeline(deps: Deps, opts: RunOptions = {}): Promise<RunSummary> {
   const { logger, notifier, repo, config } = deps;
@@ -374,199 +376,281 @@ export async function runPipeline(deps: Deps, opts: RunOptions = {}): Promise<Ru
   // WR-03: the topic stays in_progress until the upload outcome is known (marked after the upload).
   crashCheck('render');
 
-  // VID-05 / D-19: the cover card (thumbnail), from the same bundle. CR-01 pattern: a cover failure is a
-  // warning only; the video still goes through QA and upload, just without a custom thumbnail.
-  let coverPath: string | null = null;
-  try {
-    const hook = props.beats.find((b) => b.role === 'hook') ?? props.beats[0];
-    const keyWord = coverKeyWord(topic.question, hook?.emphasis ?? '');
-    const pipPose = coverPose(jobId);
-    const coverProps = { question: topic.question, keyWord, style, pipPose };
-    const cover = await runStage(
-      ctx,
-      'cover',
-      CoverArtifactSchema,
-      async () => {
-        const c = await renderCover({ jobDir, serveUrl: await sharedServeUrl(), props: coverProps, gl: resolveGl(config.render.gl), logger: log });
-        return { value: c, meta: { meta: { bytes: c.bytes, keyWord, pipPose } } };
-      },
-      {
-        inputSha: sha256Json({ question: topic.question, keyWord, style, pipPose }),
-        isValid: async (c) => (await exists(c.coverPath)) && (await sha256File(c.coverPath)) === c.coverSha256,
-      },
-    );
-    coverPath = cover.coverPath;
-  } catch (e) {
-    const error = (e as Error).message;
-    log.warn({ stage: 'cover', error }, 'cover render failed; continuing without a thumbnail');
-    await notifier.alert({ level: 'warn', stage: 'cover', jobId, message: `cover render failed (${error.slice(0, 300)}); continuing without a thumbnail` });
-  }
-  crashCheck('cover');
-
-  // AUD-04 / D-16 / D-19: music bed ducked under the voice, mastered to -14 LUFS; upload uses the mix.
-  // CR-01: music never blocks publishing. A missing/invalid manifest or a probe failure would otherwise
-  // fail every resume of this job the same way (the pick is seeded by the job id).
-  let track: MusicTrack | null = null;
-  try {
-    track = await chooseTrack(deps, jobId, rendered.videoPath);
-  } catch (e) {
-    const error = (e as Error).message;
-    log.warn({ stage: 'mix', error }, 'music pick failed; mixing voice-only');
-    await notifier.alert({ level: 'warn', stage: 'mix', jobId, message: `music pick failed (${error.slice(0, 300)}); mixing voice-only` });
-  }
-  // 'mix' writes video.mp4 (inputSha unchanged from Phase 2, so existing jobs resume without a re-mix);
-  // the D-17 retry 'mix.r2' writes video.r2.mp4 and folds its settings into the inputSha.
-  type RenderArtifact = z.infer<typeof RenderArtifactSchema>;
-  const mixAs = (stage: string, voice: RenderArtifact, retry: { limiterOffsetDb: number; outFile: string } | null) => {
-    const baseSha = mixInputSha({ videoSha: voice.videoSha256, mix: config.audio.mix, musicProvider: config.music.provider, track });
-    return runStage(
-      ctx,
-      stage,
-      MixArtifactSchema,
-      async () => {
-        const m = await mixVideo(deps, {
-          jobDir,
-          jobId,
-          voiceVideoPath: voice.videoPath,
-          narrationPath: props.audioFile === null ? null : path.join(jobDir, 'public', props.audioFile),
-          track,
-          logger: log,
-          limiterOffsetDb: retry?.limiterOffsetDb ?? 0,
-          outFile: retry?.outFile ?? MIXED_VIDEO_FILE,
-        });
-        return {
-          value: m,
-          meta: { meta: { trackId: m.trackId, gainDb: m.gainDb, voiceLufs: m.voiceLufs, integratedLufs: m.integratedLufs, truePeakDb: m.truePeakDb, passes: m.passes } },
-        };
-      },
-      {
-        inputSha: retry === null ? baseSha : sha256Json({ base: baseSha, retry }),
-        isValid: async (m) => (await exists(m.videoPath)) && (await sha256File(m.videoPath)) === m.videoSha256,
-      },
-    );
-  };
-  const mixed = await mixAs('mix', rendered, null);
-  crashCheck('mix');
-
-  // VID-06 / D-17 / D-18: the QA gate. A failed attempt is never cached as a pass (T-03-07).
-  const narration = scriptToNarration(script);
-  const qaAs = (stage: string, video: MixArtifact, voice: RenderArtifact) =>
-    runStage(
-      ctx,
-      stage,
-      QaArtifactSchema,
-      async () => {
-        let q = await runQa(deps, {
-          jobDir,
-          videoPath: video.videoPath,
-          voiceVideoPath: voice.videoPath,
-          captions: props.captions,
-          narration,
-          // WR-10: the same paging and hidden window the composition draws with.
-          paging: props.captionPaging,
-          hiddenUntilMs: props.hiddenUntilMs,
-          logger: log,
-        });
-        if (opts.qaTestHook) q = QaArtifactSchema.parse(opts.qaTestHook(stage, q));
-        return { value: q, meta: { meta: { passed: q.passed, failed: q.checks.filter((c) => !c.passed).map((c) => c.id), qaMs: q.qaMs } } };
-      },
-      { inputSha: sha256Json({ video: video.videoSha256, qa: config.qa }), isValid: async (q) => q.passed },
-    );
-
-  let finalVideo = mixed;
-  let finalVoice = rendered;
-  let qa = await qaAs('qa', mixed, rendered);
-  crashCheck('qa');
-  let retryNote = 'no retry';
-  if (!qa.passed) {
-    // D-17: one free retry (never a paid call). Duration / dead air block immediately.
-    const kind = classifyQaFailures(qa.checks);
-    log.warn({ stage: 'qa', kind, failed: qa.checks.filter((c) => !c.passed).map((c) => c.id) }, 'QA failed on the first attempt');
-    if (kind === 'audio' || kind === 'video') {
-      if (kind === 'video') {
-        finalVoice = await renderAs('render.r2', RETRY_VOICE_VIDEO_FILE);
-        crashCheck('render.r2');
-      }
-      finalVideo = await mixAs('mix.r2', finalVoice, {
-        limiterOffsetDb: kind === 'audio' ? QA_AUDIO_RETRY_LIMITER_OFFSET_DB : 0,
-        outFile: RETRY_MIXED_VIDEO_FILE,
-      });
-      crashCheck('mix.r2');
-      qa = await qaAs('qa.r2', finalVideo, finalVoice);
-      crashCheck('qa.r2');
-      retryNote = kind === 'audio' ? 'after a re-mix' : 'after a re-render and re-mix';
-    } else {
-      retryNote = 'no retry (needs a new voice take)';
-    }
-  }
-
+  // CR-03: every error from here on is settled in this run (published / needs_attention / failed + alert);
+  // only SimulatedCrash (a modelled kill) leaves the job 'rendered' for the capped resume path.
   const timings = { bundleMs: rendered.bundleMs, renderMs: rendered.renderMs };
-  if (!qa.passed) {
-    // D-17: never upload. Keep the job dir; hand the topic back once, park it at the cap.
-    const failedIds = qa.checks.filter((c) => !c.passed).map((c) => c.id);
-    await repo.jobs.setStatus(jobId, 'qa_failed', `qa: ${failedIds.join(', ')} failed ${retryNote}`.slice(0, 1000));
-    const failures = await repo.jobs.countByTopicAndStatus(topic.id, 'qa_failed');
-    const cap = config.qa.maxQaFailuresPerTopic;
-    let topicNote: string;
-    if (failures >= cap) {
-      await repo.topics.markRejected(topic.id, 'qa_parked');
-      topicNote = `topic ${topic.id} parked after ${failures} QA failures`;
-    } else {
-      // Assumption (RESEARCH Open Question 3, owner confirms in 03-10): hand the topic back like tts_failed.
-      await repo.topics.markNew(topic.id);
-      topicNote = `topic ${topic.id} handed back (${failures}/${cap} QA failures)`;
+  let postRenderStage = 'cover';
+  let lastVideoPath: string | null = null;
+  try {
+
+    // VID-05 / D-19: the cover card (thumbnail), from the same bundle. CR-01 pattern: a cover failure is a
+    // warning only; the video still goes through QA and upload, just without a custom thumbnail.
+    let coverPath: string | null = null;
+    try {
+      const hook = props.beats.find((b) => b.role === 'hook') ?? props.beats[0];
+      const keyWord = coverKeyWord(topic.question, hook?.emphasis ?? '');
+      const pipPose = coverPose(jobId);
+      const coverProps = { question: topic.question, keyWord, style, pipPose };
+      const cover = await runStage(
+        ctx,
+        'cover',
+        CoverArtifactSchema,
+        async () => {
+          const c = await renderCover({ jobDir, serveUrl: await sharedServeUrl(), props: coverProps, gl: resolveGl(config.render.gl), logger: log });
+          return { value: c, meta: { meta: { bytes: c.bytes, keyWord, pipPose } } };
+        },
+        {
+          inputSha: sha256Json({ question: topic.question, keyWord, style, pipPose }),
+          isValid: async (c) => (await exists(c.coverPath)) && (await sha256File(c.coverPath)) === c.coverSha256,
+        },
+      );
+      coverPath = cover.coverPath;
+    } catch (e) {
+      const error = (e as Error).message;
+      log.warn({ stage: 'cover', error }, 'cover render failed; continuing without a thumbnail');
+      await notifier.alert({ level: 'warn', stage: 'cover', jobId, message: `cover render failed (${error.slice(0, 300)}); continuing without a thumbnail` });
     }
-    log.error({ stage: 'qa', failed: failedIds, grabsDir: qa.grabsDir, failures, cap }, 'QA blocked the upload');
+    crashCheck('cover');
+
+    // AUD-04 / D-16 / D-19: music bed ducked under the voice, mastered to -14 LUFS; upload uses the mix.
+    // CR-01: music never blocks publishing. A missing/invalid manifest or a probe failure would otherwise
+    // fail every resume of this job the same way (the pick is seeded by the job id).
+    let track: MusicTrack | null = null;
+    try {
+      track = await chooseTrack(deps, jobId, rendered.videoPath);
+    } catch (e) {
+      const error = (e as Error).message;
+      log.warn({ stage: 'mix', error }, 'music pick failed; mixing voice-only');
+      await notifier.alert({ level: 'warn', stage: 'mix', jobId, message: `music pick failed (${error.slice(0, 300)}); mixing voice-only` });
+    }
+    // 'mix' writes video.mp4 (inputSha unchanged from Phase 2, so existing jobs resume without a re-mix);
+    // the D-17 retry 'mix.r2' writes video.r2.mp4 and folds its settings into the inputSha.
+    type RenderArtifact = z.infer<typeof RenderArtifactSchema>;
+    const mixAs = (stage: string, voice: RenderArtifact, retry: { limiterOffsetDb: number; outFile: string } | null) => {
+      const baseSha = mixInputSha({ videoSha: voice.videoSha256, mix: config.audio.mix, musicProvider: config.music.provider, track });
+      return runStage(
+        ctx,
+        stage,
+        MixArtifactSchema,
+        async () => {
+          const m = await mixVideo(deps, {
+            jobDir,
+            jobId,
+            voiceVideoPath: voice.videoPath,
+            narrationPath: props.audioFile === null ? null : path.join(jobDir, 'public', props.audioFile),
+            track,
+            logger: log,
+            limiterOffsetDb: retry?.limiterOffsetDb ?? 0,
+            outFile: retry?.outFile ?? MIXED_VIDEO_FILE,
+          });
+          return {
+            value: m,
+            meta: { meta: { trackId: m.trackId, gainDb: m.gainDb, voiceLufs: m.voiceLufs, integratedLufs: m.integratedLufs, truePeakDb: m.truePeakDb, passes: m.passes } },
+          };
+        },
+        {
+          inputSha: retry === null ? baseSha : sha256Json({ base: baseSha, retry }),
+          isValid: async (m) => (await exists(m.videoPath)) && (await sha256File(m.videoPath)) === m.videoSha256,
+        },
+      );
+    };
+    postRenderStage = 'mix';
+    const mixed = await mixAs('mix', rendered, null);
+    lastVideoPath = mixed.videoPath;
+    crashCheck('mix');
+
+    // VID-06 / D-17 / D-18: the QA gate. A failed attempt is never cached as a pass (T-03-07).
+    const narration = scriptToNarration(script);
+    const qaAs = (stage: string, video: MixArtifact, voice: RenderArtifact) =>
+      runStage(
+        ctx,
+        stage,
+        QaArtifactSchema,
+        async () => {
+          let q = await runQa(deps, {
+            jobDir,
+            videoPath: video.videoPath,
+            voiceVideoPath: voice.videoPath,
+            captions: props.captions,
+            narration,
+            // WR-10: the same paging and hidden window the composition draws with.
+            paging: props.captionPaging,
+            hiddenUntilMs: props.hiddenUntilMs,
+            logger: log,
+          });
+          if (opts.qaTestHook) q = QaArtifactSchema.parse(opts.qaTestHook(stage, q));
+          return { value: q, meta: { meta: { passed: q.passed, failed: q.checks.filter((c) => !c.passed).map((c) => c.id), qaMs: q.qaMs } } };
+        },
+        // IN-08: a pass cached under older QA logic is re-checked.
+        { inputSha: sha256Json({ video: video.videoSha256, qa: config.qa, logic: QA_LOGIC_VERSION }), isValid: async (q) => q.passed },
+      );
+
+    let finalVideo = mixed;
+    let finalVoice = rendered;
+    postRenderStage = 'qa';
+    let qa = await qaAs('qa', mixed, rendered);
+    crashCheck('qa');
+    let retryNote = 'no retry';
+    if (!qa.passed) {
+      // D-17: one free retry (never a paid call). Duration / dead air block immediately.
+      const kind = classifyQaFailures(qa.checks);
+      log.warn({ stage: 'qa', kind, failed: qa.checks.filter((c) => !c.passed).map((c) => c.id) }, 'QA failed on the first attempt');
+      if (kind === 'audio' || kind === 'video') {
+        if (kind === 'video') {
+          postRenderStage = 'render.r2';
+          finalVoice = await renderAs('render.r2', RETRY_VOICE_VIDEO_FILE);
+          crashCheck('render.r2');
+        }
+        postRenderStage = 'mix.r2';
+        finalVideo = await mixAs('mix.r2', finalVoice, {
+          limiterOffsetDb: kind === 'audio' ? QA_AUDIO_RETRY_LIMITER_OFFSET_DB : 0,
+          outFile: RETRY_MIXED_VIDEO_FILE,
+        });
+        crashCheck('mix.r2');
+        lastVideoPath = finalVideo.videoPath;
+        postRenderStage = 'qa.r2';
+        qa = await qaAs('qa.r2', finalVideo, finalVoice);
+        crashCheck('qa.r2');
+        retryNote = kind === 'audio' ? 'after a re-mix' : 'after a re-render and re-mix';
+      } else {
+        retryNote = 'no retry (needs a new voice take)';
+      }
+    }
+
+    if (!qa.passed) {
+      postRenderStage = 'qa_failed';
+      // D-17: never upload. Keep the job dir; hand the topic back once, park it at the cap.
+      const failedIds = qa.checks.filter((c) => !c.passed).map((c) => c.id);
+      await repo.jobs.setStatus(jobId, 'qa_failed', `qa: ${failedIds.join(', ')} failed ${retryNote}`.slice(0, 1000));
+      const failures = await repo.jobs.countByTopicAndStatus(topic.id, 'qa_failed');
+      const cap = config.qa.maxQaFailuresPerTopic;
+      let topicNote: string;
+      if (failures >= cap) {
+        await repo.topics.markRejected(topic.id, 'qa_parked');
+        topicNote = `topic ${topic.id} parked after ${failures} QA failures`;
+      } else {
+        // Assumption (RESEARCH Open Question 3, owner confirms in 03-10): hand the topic back like tts_failed.
+        await repo.topics.markNew(topic.id);
+        topicNote = `topic ${topic.id} handed back (${failures}/${cap} QA failures)`;
+      }
+      log.error({ stage: 'qa', failed: failedIds, grabsDir: qa.grabsDir, failures, cap }, 'QA blocked the upload');
+      await notifier.alert({
+        level: 'error',
+        stage: 'qa',
+        jobId,
+        message: `QA blocked the upload: ${failedIds.join(', ')} failed ${retryNote} [${describeQaFailures(qa)}]; grabs in ${qa.grabsDir ?? 'n/a'}; ${topicNote}`.slice(0, 2000),
+      });
+      return { outcome: 'qa_failed', jobId, videoPath: finalVideo.videoPath, timings, uploads: [] };
+    }
+
+    // The passing attempt's video is the one uploaded.
+    postRenderStage = 'metadata';
+    // D-11: credit every clip this video shows (rows for beats no longer in props.clips are left out).
+    const footage = (await repo.stockClips.listForJob(jobId)).filter((row) => row.beatId in props.clips);
+    const metadata = buildMetadata(script, topic, finalVideo, footage);
+    await opts.beforeUpload?.();
+
+    postRenderStage = 'upload';
+    let upload;
+    try {
+      upload = await uploadStage(deps, job, finalVideo, metadata, { dryRun: opts.dryRun ?? false, logger: log, coverPath });
+    } catch (e) {
+      if (!(e instanceof UploadFailedError)) throw e;
+      // A failed upload keeps burning the topic (unchanged; retry semantics are CR-01, Phase 2).
+      await repo.topics.markUsed(topic.id);
+      await repo.jobs.setStatus(jobId, 'failed', `upload failed: ${e.message}`.slice(0, 1000));
+      log.error({ stage: 'upload', error: e.message }, 'upload failed');
+      await notifier.alert({ level: 'error', stage: 'upload', jobId, message: `YouTube upload failed: ${e.message}` });
+      return { outcome: 'failed', jobId, videoPath: finalVideo.videoPath, timings, uploads: [toUploadSummary(e.upload)] };
+    }
+
+    postRenderStage = 'settle';
+    // WR-03: a dry run or kill-switch block hands the topic back so the seed is not consumed.
+    // CR-02: an interrupted publish may be live, so its topic is burned, never handed back.
+    if (upload.status === 'skipped_dry_run' || upload.status === 'blocked_kill_switch') await repo.topics.markNew(topic.id);
+    else await repo.topics.markUsed(topic.id);
+
+    const status = JOB_STATUS_FOR_UPLOAD[upload.status] ?? 'failed';
+    await repo.jobs.setStatus(
+      jobId,
+      status,
+      status === 'failed'
+        ? `unexpected upload status ${upload.status}`
+        : status === 'needs_attention'
+          ? 'upload interrupted mid-publish (outcome unknown); not re-posted'
+          : null,
+    );
+    return {
+      outcome: status,
+      jobId,
+      videoPath: finalVideo.videoPath,
+      timings,
+      uploads: [toUploadSummary(upload)],
+    };
+  } catch (e) {
+    if (e instanceof SimulatedCrash) throw e;
+    return settleAfterThrow(deps, { jobId, topicId: topic.id, stage: postRenderStage, error: e, log, videoPath: lastVideoPath, timings });
+  }
+}
+
+/**
+ * CR-03 / T-03-16-03: settle a non-SimulatedCrash error thrown after render, decided by the upload row:
+ * posted → published (never re-posted); uploading/interrupted → needs_attention, topic burned; otherwise
+ * failed + topic handed back or parked. Message strings only, truncated (T-01-09). If this itself throws
+ * (DB down) the job stays 'rendered' and the MAX_AUTO_RESUMES cap bounds the retries.
+ */
+async function settleAfterThrow(
+  deps: Deps,
+  x: {
+    jobId: string;
+    topicId: string;
+    stage: string;
+    error: unknown;
+    log: Logger;
+    videoPath: string | null;
+    timings: { bundleMs: number; renderMs: number };
+  },
+): Promise<RunSummary> {
+  const { repo, notifier } = deps;
+  const { jobId, topicId, stage, log, videoPath, timings } = x;
+  const message = `post-render error in ${stage}: ${x.error instanceof Error ? x.error.message : String(x.error)}`.slice(0, 1000);
+  const row = await repo.uploads.get(jobId, 'youtube');
+  if (row?.status === 'posted') {
+    await repo.jobs.setStatus(jobId, 'published', null);
+    await repo.topics.markUsed(topicId);
+    log.error({ stage, error: message }, 'video published but settlement threw; job marked published');
+    await notifier.alert({
+      level: 'warn',
+      stage: 'upload',
+      jobId,
+      message: `Video for job ${jobId} IS published (${row.url ?? row.remoteId ?? 'no url'}) but settlement threw: ${message}`.slice(0, 2000),
+    });
+    return { outcome: 'published', jobId, videoPath, timings, uploads: [toUploadSummary(row)] };
+  }
+  if (row?.status === 'uploading' || row?.status === 'interrupted') {
+    const interrupted = await repo.uploads.set(jobId, 'youtube', {
+      status: 'interrupted',
+      lastError: 'interrupted mid-publish (outcome unknown); not re-posted',
+    });
+    await repo.jobs.setStatus(jobId, 'needs_attention', message);
+    await repo.topics.markUsed(topicId);
+    log.error({ stage, error: message }, 'error during publish; outcome unknown, not re-posting');
     await notifier.alert({
       level: 'error',
-      stage: 'qa',
+      stage: 'upload',
       jobId,
-      message: `QA blocked the upload: ${failedIds.join(', ')} failed ${retryNote} [${describeQaFailures(qa)}]; grabs in ${qa.grabsDir ?? 'n/a'}; ${topicNote}`.slice(0, 2000),
+      message: (
+        `${message}. The YouTube publish for job ${jobId} may be live (outcome unknown); it was NOT re-posted. ` +
+        `Check the channel; if the video is missing, clear the job with \`pnpm eli5 job abandon ${jobId}\`.`
+      ).slice(0, 2000),
     });
-    return { outcome: 'qa_failed', jobId, videoPath: finalVideo.videoPath, timings, uploads: [] };
+    return { outcome: 'needs_attention', jobId, videoPath, timings, uploads: [toUploadSummary(interrupted)] };
   }
-
-  // The passing attempt's video is the one uploaded.
-  // D-11: credit every clip this video shows (rows for beats no longer in props.clips are left out).
-  const footage = (await repo.stockClips.listForJob(jobId)).filter((row) => row.beatId in props.clips);
-  const metadata = buildMetadata(script, topic, finalVideo, footage);
-  await opts.beforeUpload?.();
-
-  let upload;
-  try {
-    upload = await uploadStage(deps, job, finalVideo, metadata, { dryRun: opts.dryRun ?? false, logger: log, coverPath });
-  } catch (e) {
-    if (!(e instanceof UploadFailedError)) throw e;
-    // A failed upload keeps burning the topic (unchanged; retry semantics are CR-01, Phase 2).
-    await repo.topics.markUsed(topic.id);
-    await repo.jobs.setStatus(jobId, 'failed', `upload failed: ${e.message}`.slice(0, 1000));
-    log.error({ stage: 'upload', error: e.message }, 'upload failed');
-    await notifier.alert({ level: 'error', stage: 'upload', jobId, message: `YouTube upload failed: ${e.message}` });
-    return { outcome: 'failed', jobId, videoPath: finalVideo.videoPath, timings, uploads: [toUploadSummary(e.upload)] };
-  }
-
-  // WR-03: a dry run or kill-switch block hands the topic back so the seed is not consumed.
-  // CR-02: an interrupted publish may be live, so its topic is burned, never handed back.
-  if (upload.status === 'skipped_dry_run' || upload.status === 'blocked_kill_switch') await repo.topics.markNew(topic.id);
-  else await repo.topics.markUsed(topic.id);
-
-  const status = JOB_STATUS_FOR_UPLOAD[upload.status] ?? 'failed';
-  await repo.jobs.setStatus(
-    jobId,
-    status,
-    status === 'failed'
-      ? `unexpected upload status ${upload.status}`
-      : status === 'needs_attention'
-        ? 'upload interrupted mid-publish (outcome unknown); not re-posted'
-        : null,
-  );
-  return {
-    outcome: status,
-    jobId,
-    videoPath: finalVideo.videoPath,
-    timings,
-    uploads: [toUploadSummary(upload)],
-  };
+  await repo.jobs.setStatus(jobId, 'failed', message);
+  const topicNote = await settleTopicAfterFailure(deps, topicId, jobId);
+  log.error({ stage, error: message }, 'post-render error; job failed');
+  await notifier.alert({ level: 'error', stage, jobId, message: `${message}; ${topicNote}; the next run starts a fresh job`.slice(0, 2000) });
+  return { outcome: 'failed', jobId, videoPath, timings, uploads: row ? [toUploadSummary(row)] : [] };
 }
 
 /** Rejection counts per reason for the exhausted alert. */

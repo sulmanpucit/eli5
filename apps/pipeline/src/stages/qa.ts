@@ -7,6 +7,12 @@ import type { Deps } from '../container.js';
 import type { Logger } from '../logger.js';
 import { sha256File } from '../orchestrator/checkpoint.js';
 
+/**
+ * IN-08: bump whenever a QA check's logic changes so a pass cached under older logic is re-checked on
+ * resume. 1 = 03-02 gate, 2 = CR-01 dead-air clamp + drift end check (03-11).
+ */
+export const QA_LOGIC_VERSION = 2;
+
 /** VID-06 / D-18 check ids, in the order they are run and reported. */
 export const QA_CHECK_IDS = [
   'resolution',
