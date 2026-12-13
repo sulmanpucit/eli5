@@ -2,7 +2,7 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-status: verifying
+status: gaps_found
 stopped_at: Completed 03-13-PLAN.md
 last_updated: "2026-12-13T17:19:52.472Z"
 last_activity: 2026-12-13
@@ -27,7 +27,7 @@ See: .planning/PROJECT.md (updated 2026-10-29)
 
 Phase: 03 (visual-differentiation-and-qa-gate) — VERIFYING
 Plan: 13 of 13 complete
-Status: Phase complete — ready for verification
+Status: Gap closure executed — re-verification gaps_found (CR-02 duplicate publish, CR-03 poison job); next: /gsd-plan-phase 03 --gaps
 Last activity: 2026-12-13
 
 Progress: [██░░░░░░░░] 17% (1 of 6 phases)
