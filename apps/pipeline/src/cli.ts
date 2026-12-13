@@ -5,6 +5,7 @@ import { loadConfig } from './config.js';
 import { buildContainer } from './container.js';
 import { MIGRATIONS_FOLDER, openDb } from './db/client.js';
 import { MigrationBlockedError, findRunningJobsRaw, pendingMigrations } from './db/preflight.js';
+import { AbandonRefusedError, abandonJob } from './db/abandon.js';
 import { EXIT_CODES } from './exit-codes.js';
 import { createLogger } from './logger.js';
 import { runPipeline } from './orchestrator/run.js';
@@ -30,8 +31,11 @@ Commands:
                                latest unfinished job, or the job given by --job.
                                --dry-run renders but never publishes.
   db migrate [--force]         Apply pending database migrations and exit. Refuses (exit 1) while a
-                               job is still running; finish or abandon it first. --force skips
+                               job is still running; finish it or run \`job abandon <id>\` first. --force skips
                                that check (not recommended).
+  job abandon <id>             WR-13: mark a running, rendered or needs_attention job failed ('abandoned')
+                               and hand its topic back if still in progress. Refuses an 'uploading' or
+                               'posted' upload. Works while a migration is pending (never migrates).
   db status                    Read-only preflight: print pending migration tags and running job ids
                                as JSON. Never migrates.
   seeds check [--llm]          Report duplicate / near-duplicate seed pairs, safety prefilter hits
@@ -83,7 +87,7 @@ async function main(argv: string[]): Promise<number> {
       help: { type: 'boolean', short: 'h' },
     },
   });
-  const [command, sub] = positionals;
+  const [command, sub, arg] = positionals;
   const isRun = command === 'run' && sub === undefined;
   const isMigrate = command === 'db' && sub === 'migrate';
   const isDbStatus = command === 'db' && sub === 'status';
@@ -93,9 +97,10 @@ async function main(argv: string[]): Promise<number> {
   const isMusicScan = command === 'music' && sub === 'scan';
   const isStockSearch = command === 'stock' && sub === 'search';
   const isBench = command === 'bench' && sub === undefined;
+  const isJobAbandon = command === 'job' && sub === 'abandon';
   if (
     values.help ||
-    (!isRun && !isMigrate && !isDbStatus && !isOauthYoutube && !isSeedsCheck && !isVoiceSample && !isMusicScan && !isStockSearch && !isBench)
+    (!isRun && !isMigrate && !isDbStatus && !isOauthYoutube && !isSeedsCheck && !isVoiceSample && !isMusicScan && !isStockSearch && !isBench && !isJobAbandon)
   ) {
     process.stderr.write(USAGE);
     return values.help ? 0 : 64;
@@ -119,6 +124,26 @@ async function main(argv: string[]): Promise<number> {
   const root = findRepoRoot();
   const config = loadConfig({ root });
   const logger = createLogger();
+
+  if (isJobAbandon) {
+    // WR-13: raw libSQL, never openDb or the migrator, so it works while a migration is pending.
+    // Prints job id, statuses and topic id only (never the DB URL or token, T-03-17-05).
+    if (!arg) {
+      process.stderr.write('job abandon needs a job id\n');
+      return 64;
+    }
+    try {
+      const r = await abandonJob(config.db, arg);
+      process.stdout.write(JSON.stringify({ abandoned: true, ...r }) + '\n');
+      return 0;
+    } catch (e) {
+      if (e instanceof AbandonRefusedError) {
+        process.stderr.write(`eli5: ${e.message}\n`);
+        return 1;
+      }
+      throw e;
+    }
+  }
 
   if (isMusicScan) {
     const report = await scanMusic({ musicDir: config.paths.musicDir, manifestFile: config.music.manifest });

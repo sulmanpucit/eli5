@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -8,6 +9,7 @@ import { migrate } from 'drizzle-orm/libsql/migrator';
 import { AbandonRefusedError, abandonJob } from '../src/db/abandon.js';
 import { MIGRATIONS_FOLDER, MigrationBlockedError, openDb } from '../src/db/client.js';
 import { findRunningJobsRaw, hasPendingMigrations } from '../src/db/preflight.js';
+import { findRepoRoot } from '../src/repo-root.js';
 
 const T0 = '2026-12-13T00:00:00Z';
 
@@ -194,9 +196,58 @@ describe('WR-13 job abandon (03-17)', () => {
     expect(await hasPendingMigrations({ url }, MIGRATIONS_FOLDER)).toBe(false);
   });
 
+  describe('CLI `pnpm eli5 job abandon <id>`', () => {
+    it('abandons a running job: exit 0, JSON with abandoned true and the job id', async () => {
+      const url = await currentDb();
+      await seed(url, { job: { id: 'j_cli', status: 'running', topicId: 'tc' }, topic: { id: 'tc', status: 'in_progress', jobId: 'j_cli' } });
+      const res = runCli(url, ['job', 'abandon', 'j_cli']);
+      expect(res.status).toBe(0);
+      const out = JSON.parse(res.stdout.trim().split('\n').at(-1)!) as Record<string, unknown>;
+      expect(out).toMatchObject({ abandoned: true, jobId: 'j_cli', previousStatus: 'running', topicHandedBack: true });
+      expect(res.stdout).not.toContain(url);
+      expect((await jobRow(url, 'j_cli'))?.status).toBe('failed');
+    }, 60_000);
+
+    it('an unknown id exits 1 with "no job" on stderr', async () => {
+      const url = await currentDb();
+      const res = runCli(url, ['job', 'abandon', 'missing']);
+      expect(res.status).toBe(1);
+      expect(res.stderr).toContain('no job');
+    }, 60_000);
+
+    it('without an id exits 64', async () => {
+      const url = await currentDb();
+      const res = runCli(url, ['job', 'abandon']);
+      expect(res.status).toBe(64);
+      expect(res.stderr).toContain('job abandon needs a job id');
+    }, 60_000);
+
+    it('WR-13: on a 0003-era DB with a rendered job, abandon exits 0 and db status reports safeToMigrate', async () => {
+      const url = await dbThrough('0003');
+      await seed(url, { job: { id: 'j_inflight', status: 'rendered' } });
+      const before = runCli(url, ['db', 'status']);
+      expect(JSON.parse(before.stdout.trim().split('\n').at(-1)!)).toMatchObject({ runningJobs: ['j_inflight'], safeToMigrate: false });
+      const res = runCli(url, ['job', 'abandon', 'j_inflight']);
+      expect(res.status).toBe(0);
+      const status = runCli(url, ['db', 'status']);
+      expect(status.status).toBe(0);
+      const s = JSON.parse(status.stdout.trim().split('\n').at(-1)!) as { pending: string[]; safeToMigrate: boolean };
+      expect(s.safeToMigrate).toBe(true);
+      expect(s.pending.length).toBeGreaterThan(0); // abandon never migrates
+    }, 60_000);
+  });
+
   it('MigrationBlockedError names the abandon command and keeps the old guidance', () => {
     const msg = new MigrationBlockedError(['j1'], ['0004_x']).message;
     expect(msg).toContain('finish or abandon these jobs, then run `pnpm eli5 db migrate`');
     expect(msg).toContain('pnpm eli5 job abandon');
   });
 });
+
+function runCli(url: string, args: string[]) {
+  return spawnSync('node', ['--import', 'tsx', 'apps/pipeline/src/cli.ts', ...args], {
+    cwd: findRepoRoot(),
+    encoding: 'utf8',
+    env: { PATH: process.env.PATH, HOME: process.env.HOME, ELI5_NO_DOTENV: '1', ELI5_CONFIG_FILE: 'config/default.yaml', DATABASE_URL: url },
+  });
+}
