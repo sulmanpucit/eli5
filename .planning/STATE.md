@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: Completed 03-15-PLAN.md
-last_updated: "2026-12-13T18:56:33.275Z"
+stopped_at: Completed 03-17-PLAN.md
+last_updated: "2026-12-13T19:10:22.095Z"
 last_activity: 2026-12-13
 progress:
   total_phases: 6
   completed_phases: 2
   total_plans: 30
-  completed_plans: 27
+  completed_plans: 28
   percent: 33
 ---
 
@@ -26,9 +26,9 @@ See: .planning/PROJECT.md (updated 2026-10-29)
 ## Current Position
 
 Phase: 03 (visual-differentiation-and-qa-gate) — EXECUTING (gap closure 03-14..03-18)
-Plan: 15 of 18 complete
-Status: Ready to execute 03-17 (then 03-16)
-Last activity: 2026-12-13 -- Completed 03-15 (CR-02: interrupted publish never re-posted)
+Plan: 16 of 18 complete
+Status: Ready to execute 03-16 (then 03-18)
+Last activity: 2026-12-13 -- Completed 03-17 (WR-13: pnpm eli5 job abandon <id>, migration guard unblock)
 
 Progress: [██░░░░░░░░] 17% (1 of 6 phases)
 
@@ -69,6 +69,7 @@ Progress: [██░░░░░░░░] 17% (1 of 6 phases)
 | Phase 03 P13 | 20min | 1 tasks | 4 files |
 | Phase 03 P14 | 27 min | 2 tasks | 8 files |
 | Phase 03 P15 | 15 min | 1 tasks | 3 files |
+| Phase 03 P17 | 15 min | 2 tasks | 4 files |
 
 ## Accumulated Context
 
@@ -114,6 +115,7 @@ Recent decisions affecting current work:
 - [Phase 03]: 03-14: Migration 0004 (generated, additive) adds jobs.resumeAttempts/runMode; legacy rows get runMode NULL (fail closed for publishing resumes)
 - [Phase 03]: 03-14: needs_attention is a terminal job status and run outcome (exit 4); upload status interrupted; findRunning unchanged
 - [Phase 03]: 03-15: CR-02 closed fail-closed: an 'uploading'/'interrupted' upload row is never re-posted; job ends needs_attention + error alert, topic burned; no YouTube reconciliation, no --force-republish
+- [Phase 03]: 03-17: pnpm eli5 job abandon <id> uses raw libSQL + pre-0004 columns (never migrates), refuses uploading/posted uploads; unblocks the migration guard without --force (WR-13)
 
 ### Phase 2 live run
 
@@ -148,6 +150,6 @@ Recent decisions affecting current work:
 
 ## Session Continuity
 
-Last session: 2026-12-13T18:56:33.271Z
-Stopped at: Completed 03-15-PLAN.md
+Last session: 2026-12-13T19:10:22.092Z
+Stopped at: Completed 03-17-PLAN.md
 Resume file: None
