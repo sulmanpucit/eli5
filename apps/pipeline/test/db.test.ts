@@ -73,6 +73,33 @@ describe('libSQL state (FND-04)', () => {
     close();
   });
 
+  it('resumes a rendered job like a running one, newest first (WR-01)', async () => {
+    const { db, close } = await openDb({ url: ':memory:' });
+    const repo = createRepo(db);
+    await repo.jobs.create({ id: 'j_rendered_only', dir: '/tmp/r' });
+    await repo.jobs.setStatus('j_rendered_only', 'rendered');
+    expect((await repo.jobs.findRunning())?.id).toBe('j_rendered_only');
+    await repo.jobs.setStatus('j_rendered_only', 'failed', 'done with it');
+    await repo.jobs.create({ id: 'j_old_running', dir: '/tmp/a' });
+    await new Promise((r) => setTimeout(r, 5));
+    await repo.jobs.create({ id: 'j_new_rendered', dir: '/tmp/b' });
+    await repo.jobs.setStatus('j_new_rendered', 'rendered');
+    expect((await repo.jobs.findRunning())?.id).toBe('j_new_rendered');
+    close();
+  });
+
+  it('never resumes a job in a terminal status (WR-01)', async () => {
+    const { db, close } = await openDb({ url: ':memory:' });
+    const repo = createRepo(db);
+    const terminal = ['published', 'qa_failed', 'failed', 'exhausted', 'dry_run_complete', 'blocked_kill_switch'] as const;
+    for (const status of terminal) {
+      await repo.jobs.create({ id: `j_${status}`, dir: `/tmp/${status}` });
+      await repo.jobs.setStatus(`j_${status}`, status);
+    }
+    expect(await repo.jobs.findRunning()).toBeNull();
+    close();
+  });
+
   it('upserts an upload row by (jobId, platform)', async () => {
     const { db, close } = await openDb({ url: ':memory:' });
     const repo = createRepo(db);
@@ -236,8 +263,8 @@ describe('Phase 3 schema: migration 0003 (VID-03, VID-04, VID-05, VID-06)', () =
   });
 
   describe('migration guard (Pitfall 6, T-03-06)', () => {
-    /** A file DB migrated only through 0002, optionally with a running job. */
-    async function db0002(withRunningJob: boolean): Promise<string> {
+    /** A file DB migrated only through 0002, optionally with an in-flight job ('running' or 'rendered'). */
+    async function db0002(withRunningJob: boolean, status: 'running' | 'rendered' = 'running'): Promise<string> {
       const folder = path.join(tmp, `mig-${++n}`);
       await cp(MIGRATIONS_FOLDER, folder, { recursive: true });
       const journalFile = path.join(folder, 'meta', '_journal.json');
@@ -250,7 +277,7 @@ describe('Phase 3 schema: migration 0003 (VID-03, VID-04, VID-05, VID-06)', () =
         await migrate(drizzle(client), { migrationsFolder: folder });
         if (withRunningJob) {
           await client.execute(
-            "insert into jobs (id, dir, status, createdAt, updatedAt) values ('j_inflight', '/tmp/x', 'running', '2026-12-07T00:00:00Z', '2026-12-07T00:00:00Z')",
+            `insert into jobs (id, dir, status, createdAt, updatedAt) values ('j_inflight', '/tmp/x', '${status}', '2026-12-07T00:00:00Z', '2026-12-07T00:00:00Z')`,
           );
         }
       } finally {
@@ -271,6 +298,18 @@ describe('Phase 3 schema: migration 0003 (VID-03, VID-04, VID-05, VID-06)', () =
       expect((err as Error).message).toContain('j_inflight');
       expect((err as Error).message).toContain('finish or abandon these jobs, then run `pnpm eli5 db migrate`');
       // Nothing was applied.
+      expect(await hasPendingMigrations({ url }, MIGRATIONS_FOLDER)).toBe(true);
+    });
+
+    it('a rendered job also blocks a pending migration (WR-01)', async () => {
+      const url = await db0002(true, 'rendered');
+      expect(await findRunningJobsRaw({ url })).toEqual(['j_inflight']);
+      const err = await openDb({ url }).then(
+        () => null,
+        (e: unknown) => e,
+      );
+      expect(err).toBeInstanceOf(MigrationBlockedError);
+      expect((err as Error).message).toContain('j_inflight');
       expect(await hasPendingMigrations({ url }, MIGRATIONS_FOLDER)).toBe(true);
     });
 
