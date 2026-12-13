@@ -7,7 +7,7 @@ import { createPixabaySource } from './pixabay.js';
 
 /**
  * VID-03: the stock sources in search order. real = [Pexels, Pixabay] (keys from env, checked by name
- * only, T-03-28); fake = one generated clip, no keys (FND-01).
+ * only, T-03-28); fake = one generated clip, no keys (FND-01); off = no sources (WR-05).
  */
 export function createStockSources(cfg: AppConfig['stock'], deps: AdapterDeps): StockSource[] {
   const provider = cfg.provider;
@@ -22,6 +22,8 @@ export function createStockSources(cfg: AppConfig['stock'], deps: AdapterDeps): 
       const common = { logger: deps.logger, repo: deps.repo };
       return [createPexelsSource(cfg, { ...common, apiKey: pexelsKey }), createPixabaySource(cfg, { ...common, apiKey: pixabayKey })];
     }
+    case 'off':
+      return [];
     default: {
       const unreachable: never = provider;
       throw new ConfigError(`unknown stock.provider: ${String(unreachable)}`);

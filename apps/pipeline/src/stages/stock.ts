@@ -129,6 +129,16 @@ export async function fetchCutaways(deps: FetchCutawaysDeps, input: FetchCutaway
   const clipsDir = path.join(jobDir, 'public', 'clips');
   const tmpDir = path.join(jobDir, 'stock-tmp');
 
+  // WR-05 / D-10: stock.provider off gives no sources. Skip every cutaway quietly (one info log, no alert,
+  // no dirs); the beats play their animated scenes.
+  if (deps.stock.length === 0) {
+    log.info({ stage: 'stock' }, 'stock disabled (stock.provider off); cutaways play their animated scenes');
+    return {
+      clips,
+      skipped: script.beats.filter((b) => b.cutaway).map((b) => ({ beatId: b.id, reason: 'stock.provider off' })),
+    };
+  }
+
   for (const beat of script.beats) {
     const cutaway = beat.cutaway;
     if (!cutaway) continue;
