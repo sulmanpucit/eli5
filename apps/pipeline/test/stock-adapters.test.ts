@@ -425,6 +425,12 @@ describe('createStockSources factory and the fake source', () => {
     expect(createStockSources(d.config.stock, d).map((s) => s.provider)).toEqual(['fake']);
   });
 
+  it('off returns no sources and needs no keys (WR-05)', () => {
+    const d = depsFor({ ELI5_STOCK_PROVIDER: 'off' });
+    expect(d.config.stock.provider).toBe('off');
+    expect(createStockSources(d.config.stock, d)).toEqual([]);
+  });
+
   it('real fails naming the missing variable, never a value', () => {
     const noPexels = depsFor({ ELI5_STOCK_PROVIDER: 'real', PIXABAY_API_KEY: PIXABAY_KEY });
     const a = () => createStockSources(noPexels.config.stock, noPexels);

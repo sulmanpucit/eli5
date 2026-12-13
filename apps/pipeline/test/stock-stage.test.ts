@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -87,6 +88,22 @@ describe('fetchCutaways (VID-03, D-10, D-11)', () => {
     expect(rows[0]!.pageUrl).toMatch(/^https:/);
     expect(alert).not.toHaveBeenCalled();
     expect(clipsForProps(out)).toEqual({ b5: { file: 'clips/b5.mp4', width: 720, height: 540, frame: 'window', label: 'Real ocean', showMs: 5000 } });
+  });
+
+  it('stock.provider off (no sources) skips every cutaway beat silently, with no alert and no dirs (WR-05)', async () => {
+    t.deps.stock = [];
+    const base = skyBlue();
+    const withCut = base.beats.find((b) => b.cutaway)!;
+    const other = base.beats.find((b) => !b.cutaway && b.id !== withCut.id)!;
+    const script = { ...base, beats: base.beats.map((b) => (b.id === other.id ? { ...b, cutaway: withCut.cutaway } : b)) };
+    const ids = script.beats.filter((b) => b.cutaway).map((b) => b.id);
+    expect(ids).toHaveLength(2);
+    const out = await fetchCutaways(t.deps, { jobId, jobDir, script, beatRanges: RANGES, seed: jobId, logger: silent });
+    expect(out.clips).toEqual([]);
+    expect(out.skipped).toEqual(ids.map((beatId) => ({ beatId, reason: 'stock.provider off' })));
+    expect(alert).not.toHaveBeenCalled();
+    expect(existsSync(path.join(jobDir, 'stock-tmp'))).toBe(false);
+    expect(existsSync(path.join(jobDir, 'public', 'clips'))).toBe(false);
   });
 
   it('skips the beat with one warn alert when no candidate is acceptable', async () => {
