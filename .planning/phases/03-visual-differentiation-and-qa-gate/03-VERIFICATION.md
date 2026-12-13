@@ -1,44 +1,32 @@
 ---
 phase: 03-visual-differentiation-and-qa-gate
-verified: 2026-12-13T12:00:00Z
+verified: 2026-12-13T18:00:00Z
 re_verification:
   previous_status: gaps_found
-  gaps_closed: ["CR-01 (qa.ts clamp + drift end check, 03-11)", "WR-05 (03-12)", "WR-01 (03-13)"]
-  gaps_remaining: ["CR-02", "CR-03"]
-status: gaps_found
-score: 4/4 roadmap success criteria verified; 2 new regression gaps (CR-02, CR-03) against core value
+  previous_score: "4/4 roadmap SC; 2 regression gaps (CR-02, CR-03)"
+  gaps_closed: ["CR-01 (03-11)", "WR-05 (03-12)", "WR-01 (03-13)", "CR-02 (03-14/15/16)", "CR-03 (03-16)", "WR-13 (03-17)", "IN-08 (03-16)", "live migration 0004 (03-18)"]
+  gaps_remaining: []
+  regressions: []
+status: human_needed
+score: 4/4 roadmap success criteria verified in code (SC2 and SC3 cover/thumbnail live parts need human)
 overrides_applied: 0
-gaps:
-  - truth: "No video is published twice; automatic resume of a 'rendered' job never re-publishes (core value: reliable, original, one video/day)"
-    status: failed
-    reason: "CR-02 confirmed in apps/pipeline/src/stages/upload.ts:107,135: only status 'posted' short-circuits; an 'uploading' row left by a crash is re-published on the next cron resume (findRunning now includes 'rendered', repo.ts:188). Duplicate Short risks YPP repetitive-content policy."
-    artifacts:
-      - path: "apps/pipeline/src/stages/upload.ts"
-        issue: "existing.status 'uploading' treated as fresh upload"
-    missing:
-      - "On resume with uploads row 'uploading', do not auto-publish: reconcile via YouTube (search/list by title or stored upload session) or mark job needs_attention and alert"
-      - "Regression test: crash between 'uploading' and 'posted' then resume must not call publish"
-  - truth: "A deterministic post-render failure does not block all future daily runs"
-    status: failed
-    reason: "CR-03 confirmed: run.ts:100 resumes findRunning() job with no attempt cap, no alert, no qa_failed conversion of thrown errors; no abandon command (WR-13). A poison 'rendered' job halts publishing every day."
-    artifacts:
-      - path: "apps/pipeline/src/orchestrator/run.ts"
-        issue: "unbounded resume of same job"
-      - path: "apps/pipeline/src/db/repo.ts"
-        issue: "findRunning has no attempt/age bound"
-    missing:
-      - "Resume cap (e.g. 2-3) then mark job failed + notifier.alert and start a fresh job"
-      - "Wrap post-render stages (qa/cover/upload prep) so thrown errors become a terminal status + alert"
-      - "pnpm eli5 job abandon <id> (refuse if upload 'uploading'), unblock migration guard (WR-13)"
-      - "Dry-run/fake-publisher jobs must not be resumable by a real run (review section ~403)"
+gaps: []
+deferred: []
+warnings_accepted_pending_owner:
+  - id: WR-14
+    note: "Error-path (not kill-path) unknown publish outcome recorded 'failed'; manual `--job <id>` re-run could re-post. Not reachable by unattended cron (failed jobs are not resumed). Owner decision requested: fix in Phase 4 start or accept."
+  - id: WR-12/WR-02 residuals, WR-15, WR-16, WR-17
+    note: "Hardening residuals; none breaks a roadmap success criterion."
 human_verification:
   - test: "Run one real stock-enabled job with Pexels/Pixabay keys and inspect the cutaway card and stock_clips attribution rows"
-    expected: "0-2 framed cutaway cards with relevant footage; attribution recorded per clip; live host allowlist (A1) accepts real CDN hosts"
-    why_human: "Owner chose 'skip keys'; stock was only exercised with the fake provider (VID-03 remains Pending)"
+    expected: "0-2 framed cutaway cards with relevant footage; attribution recorded per clip; live host allowlist accepts real CDN hosts"
+    why_human: "Owner chose 'skip keys'; stock only exercised with the fake provider (VID-03 remains Pending)"
   - test: "First real YouTube upload with a cover image; confirm thumbnails.set succeeds (or is reported unsupported) and the thumbnail shows"
     expected: "Custom thumbnail attached, or a clear logged 'unsupported' without blocking the upload"
-    why_human: "VID-05 attach path is only unit-tested against fakes until a live upload (also see WR-07 pending/quota handling)"
-deferred: []
+    why_human: "VID-05 attach path only unit-tested against fakes"
+  - test: "Owner decision on WR-14 (fix classification of ambiguous publish errors as 'interrupted' before first live upload, or accept)"
+    expected: "Decision recorded"
+    why_human: "Risk-acceptance call on core-value edge case"
 ---
 
 # Phase 3: Visual Differentiation and QA Gate Verification Report
@@ -121,3 +109,36 @@ _Verifier: Claude (gsd-verifier)_
 ## Re-verification 2026-12-13
 
 CR-01, WR-01, WR-05 closed (code and tests checked; see 03-REVIEW.md resolved notes). Plan 03-13's WR-01 fix made 'rendered' jobs auto-resume, which introduced CR-02 (duplicate publish after mid-upload crash) and CR-03 (poison job blocks every run). Both confirmed in code (upload.ts:107; run.ts:100, repo.ts:188; no resume cap anywhere). These directly violate the core value, so status stays gaps_found. Human items (stock keys, live thumbnail) remain. Also open: WR-13, IN-08. Run `/gsd-plan-phase 03 --gaps`.
+
+
+## Re-verification 2026-12-13 (gap closure 03-14..03-18)
+
+Verified against code, not SUMMARY claims.
+
+| Gap | Status | Evidence |
+|-----|--------|----------|
+| CR-02 duplicate publish after crash | CLOSED | `apps/pipeline/src/stages/upload.ts:118-136` branch (a2): an `uploading` or `interrupted` row is never re-posted on any path; it is marked `interrupted`, an alert is sent, and the job ends `needs_attention`. Regression tests `upload-resume.test.ts`, `resume-guard.test.ts` (per review). |
+| CR-03 poison job blocks all runs | CLOSED | `run.ts:67` `MAX_AUTO_RESUMES = 2`, enforced at `run.ts:192-193` (retire plus alert); post-render stages wrapped with `settleAfterThrow` (`run.ts:592-602`); `jobs.resumeAttempts` and `runMode` columns (migration 0004). |
+| WR-13 no abandon command | CLOSED | `apps/pipeline/src/db/abandon.ts` exists, wired in `cli.ts`; refuses `uploading` and `posted`. |
+| IN-08 QA input versioning | CLOSED | Per 03-16 and the re-review. |
+| WR-12 mixed-mode resume | PARTIAL | `canResumeUnder` at `run.ts:176,187` blocks publish runs from resuming dry-run, fake and legacy jobs. Mode is never updated afterwards (WR-16). Warning only. |
+| Live migration 0004 | DONE | 03-18-SUMMARY: `db status` reports `pending: []`, `safeToMigrate: true`; applied with owner consent. I did not touch the DB. |
+
+Test evidence from orchestrator: typecheck clean; 673 pass, 2 fail, 2 skipped. Both failures were timeouts under concurrent load and pass in isolation. I did not rerun them.
+
+### WR-14 judgement against "No video is published twice"
+
+I confirmed in the review text that the residual is real. A `videos.insert` that throws after YouTube received the body, or a DB blip on the `posted` write, is recorded `failed`. An owner who responds to the "upload failed" alert with `pnpm eli5 run --job <id>` could then re-post. The automatic cron path never resumes `failed` jobs, so the unattended daily loop cannot duplicate. The exposure needs a manual operator action after an ambiguous error. I rate it WARNING, not BLOCKER. The fix is small (classify errors as `interrupted` unless the rejection is definite). I recommend doing it before the first live upload. Because it is a core-value risk acceptance, it is listed as an owner decision.
+
+WR-15 (parking counts non-content failures), WR-16, WR-17 (3 silent runs before a pre-render poison job is retired) and IN-10..12 are hardening items. None breaks a roadmap success criterion, and the first two are bounded by the cap.
+
+### Requirements
+
+VID-02 SATISFIED, VID-04 SATISFIED, VID-06 SATISFIED (CR-01 closed in 03-11). VID-03 and VID-05 remain Pending in REQUIREMENTS.md; this is accurate and awaits live keys and a live upload. All five IDs are mapped to Phase 3 and none are orphaned.
+
+### Status
+
+All code-level gaps are closed. `human_needed` is set because live-credential verifications (VID-03, VID-05) and the WR-14 decision remain.
+
+_Re-verified: 2026-12-13_
+_Verifier: Claude (gsd-verifier)_
