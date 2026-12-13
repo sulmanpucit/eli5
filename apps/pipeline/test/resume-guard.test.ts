@@ -1,0 +1,285 @@
+import { writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AppConfigSchema, YoutubePublisherConfigSchema, type AppConfig } from '@eli5/core';
+import type { Deps } from '../src/container.js';
+import { JobNotResumableError, MAX_AUTO_RESUMES, SimulatedCrash, runPipeline } from '../src/orchestrator/run.js';
+import { canResumeUnder, runModeFor } from '../src/orchestrator/switches.js';
+import { makeTestDeps, type TestDeps } from './helpers/deps.js';
+
+// Same media stand-ins as publish-gate.test.ts: this file is about job state, not pixels.
+vi.mock('../src/stages/render.js', () => ({
+  renderVideo: vi.fn(async ({ jobDir }: { jobDir: string }) => {
+    const videoPath = path.join(jobDir, 'video.voice.mp4');
+    await writeFile(videoPath, 'not really an mp4');
+    return { videoPath, bundleMs: 1, renderMs: 1 };
+  }),
+}));
+
+vi.mock('../src/stages/mix.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/stages/mix.js')>();
+  const { copyFile } = await import('node:fs/promises');
+  const { sha256File } = await import('../src/orchestrator/checkpoint.js');
+  return {
+    ...actual,
+    chooseTrack: vi.fn(async () => null),
+    mixVideo: vi.fn(async (_deps: unknown, { jobDir, voiceVideoPath }: { jobDir: string; voiceVideoPath: string }) => {
+      const videoPath = path.join(jobDir, 'video.mp4');
+      await copyFile(voiceVideoPath, videoPath);
+      return {
+        videoPath,
+        videoSha256: await sha256File(videoPath),
+        trackId: null,
+        attributionRequired: false,
+        creditLine: null,
+        gainDb: null,
+        voiceLufs: null,
+        integratedLufs: -14,
+        truePeakDb: -1.5,
+        passes: 1,
+        mixMs: 1,
+      };
+    }),
+  };
+});
+
+vi.mock('../src/stages/qa.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/stages/qa.js')>();
+  return { ...actual, runQa: vi.fn(async () => ({ passed: true, checks: [], videoSha256: 'stand-in', qaMs: 0, grabsDir: null })) };
+});
+
+const ENV_KEYS = ['ELI5_KILL_SWITCH', 'ELI5_DRY_RUN', 'ELI5_ALLOW_FAKE_CONTENT'] as const;
+const REAL_YT = YoutubePublisherConfigSchema.parse({ provider: 'youtube' });
+
+/**
+ * A "publishing run": a real-provider publisher config with allowFakeContent, so the run mode is
+ * publish_fake_content. The publisher object stays the fake adapter: nothing leaves the machine.
+ */
+function publishingDeps(t: TestDeps): Deps {
+  const c = t.deps.config;
+  return { ...t.deps, config: { ...c, publisher: { youtube: REAL_YT }, pipeline: { ...c.pipeline, allowFakeContent: true } } as AppConfig };
+}
+
+function allReal(over: Partial<AppConfig['pipeline']> = {}): AppConfig {
+  const base = AppConfigSchema.parse({});
+  return {
+    ...base,
+    topics: { ...base.topics, provider: 'seed-file' },
+    llm: { ...base.llm, provider: 'anthropic' },
+    tts: { ...base.tts, provider: 'edge' },
+    music: { ...base.music, provider: 'library' },
+    stock: { ...base.stock, provider: 'off' },
+    publisher: { youtube: REAL_YT },
+    pipeline: { ...base.pipeline, ...over },
+  } as AppConfig;
+}
+
+let t: TestDeps | undefined;
+const saved: Record<string, string | undefined> = {};
+
+beforeEach(() => {
+  for (const k of ENV_KEYS) {
+    saved[k] = process.env[k];
+    delete process.env[k];
+  }
+});
+
+afterEach(async () => {
+  vi.restoreAllMocks();
+  for (const k of ENV_KEYS) {
+    if (saved[k] === undefined) delete process.env[k];
+    else process.env[k] = saved[k];
+  }
+  await t?.cleanup();
+  t = undefined;
+});
+
+/** Run 1 crashes after render (job A created), runs 2 and 3 resume A and crash again: resumeAttempts 2. */
+async function jobAtResumeCap(deps: Deps): Promise<{ jobId: string; topicId: string }> {
+  await expect(runPipeline(deps, { crashAfter: 'render' })).rejects.toBeInstanceOf(SimulatedCrash);
+  const a = (await deps.repo.jobs.findRunning())!;
+  expect(a.status).toBe('rendered');
+  for (let i = 1; i <= MAX_AUTO_RESUMES; i++) {
+    await expect(runPipeline(deps, { crashAfter: 'render' })).rejects.toBeInstanceOf(SimulatedCrash);
+    const again = (await deps.repo.jobs.get(a.id))!;
+    expect(again.resumeAttempts).toBe(i);
+    expect((await deps.repo.jobs.findRunning())?.id).toBe(a.id);
+  }
+  return { jobId: a.id, topicId: a.topicId! };
+}
+
+describe('switches: runModeFor / canResumeUnder (03-16)', () => {
+  it('runModeFor: dry run, then fake publisher, then fake content, else publish', () => {
+    const fakeAll = AppConfigSchema.parse({});
+    expect(runModeFor(fakeAll, {}, false)).toBe('fake_publisher');
+    expect(runModeFor(fakeAll, {}, true)).toBe('dry_run');
+    expect(runModeFor(allReal(), {}, false)).toBe('publish');
+    expect(runModeFor(allReal(), {}, true)).toBe('dry_run');
+    expect(runModeFor(allReal(), { ELI5_DRY_RUN: '1' }, false)).toBe('dry_run');
+    expect(runModeFor(allReal({ dryRun: true }), {}, false)).toBe('dry_run');
+    const real = allReal();
+    expect(runModeFor({ ...real, stock: { ...real.stock, provider: 'fake' } } as AppConfig, {}, false)).toBe('publish_fake_content');
+  });
+
+  it('WR-12 canResumeUnder: non-publishing runs resume anything; publishing runs only their own kind', () => {
+    const modes = ['publish', 'publish_fake_content', 'dry_run', 'fake_publisher', null] as const;
+    for (const m of modes) {
+      expect(canResumeUnder(m, 'dry_run', false)).toBe(true);
+      expect(canResumeUnder(m, 'fake_publisher', false)).toBe(true);
+    }
+    expect(canResumeUnder('publish', 'publish', false)).toBe(true);
+    for (const m of ['publish_fake_content', 'dry_run', 'fake_publisher', null] as const) expect(canResumeUnder(m, 'publish', true)).toBe(false);
+    expect(canResumeUnder('publish', 'publish_fake_content', false)).toBe(true);
+    expect(canResumeUnder('publish_fake_content', 'publish_fake_content', true)).toBe(true);
+    expect(canResumeUnder('publish_fake_content', 'publish_fake_content', false)).toBe(false);
+    for (const m of ['dry_run', 'fake_publisher', null] as const) expect(canResumeUnder(m, 'publish_fake_content', true)).toBe(false);
+  });
+});
+
+describe('CR-03 resume cap (03-16)', () => {
+  it('the third automatic pick-up retires the job (failed, alert) and the same run publishes a fresh job', async () => {
+    t = await makeTestDeps();
+    const { deps } = t;
+    const { jobId } = await jobAtResumeCap(deps);
+    const alert = vi.spyOn(deps.notifier, 'alert');
+    const publish = vi.spyOn(deps.publishers.youtube, 'publish');
+
+    const summary = await runPipeline(deps, {});
+    expect(summary.jobId).not.toBe(jobId);
+    expect(summary.outcome).toBe('published');
+    expect(publish.mock.calls.map((c) => c[0].jobId)).toEqual([summary.jobId]);
+
+    const a = (await deps.repo.jobs.get(jobId))!;
+    expect(a.status).toBe('failed');
+    expect(a.error).toMatch(/resume cap/);
+    const resumeAlerts = alert.mock.calls.map((c) => c[0]).filter((x) => x.stage === 'resume');
+    expect(resumeAlerts).toHaveLength(1);
+    expect(resumeAlerts[0]).toMatchObject({ level: 'error', jobId });
+    expect(resumeAlerts[0]!.message).toMatch(/fresh job/);
+  });
+
+  it('a capped job whose upload row is "uploading" ends needs_attention, row interrupted, topic used, never published', async () => {
+    t = await makeTestDeps();
+    const { deps } = t;
+    const { jobId, topicId } = await jobAtResumeCap(deps);
+    await deps.repo.uploads.set(jobId, 'youtube', { status: 'uploading', attempts: 1 });
+    const alert = vi.spyOn(deps.notifier, 'alert');
+    const publish = vi.spyOn(deps.publishers.youtube, 'publish');
+
+    const summary = await runPipeline(deps, {});
+    expect(summary.jobId).not.toBe(jobId);
+    expect(publish.mock.calls.every((c) => c[0].jobId !== jobId)).toBe(true);
+    expect((await deps.repo.jobs.get(jobId))?.status).toBe('needs_attention');
+    expect((await deps.repo.uploads.get(jobId, 'youtube'))?.status).toBe('interrupted');
+    expect((await deps.repo.topics.get(topicId))?.status).toBe('used');
+    const resumeAlert = alert.mock.calls.map((c) => c[0]).find((x) => x.stage === 'resume');
+    expect(resumeAlert?.message).toMatch(/job abandon/);
+  });
+
+  it('retirement hands the topic back under the park cap', async () => {
+    t = await makeTestDeps();
+    const { deps } = t;
+    const { topicId } = await jobAtResumeCap(deps);
+    const markNew = vi.spyOn(deps.repo.topics, 'markNew');
+    const markRejected = vi.spyOn(deps.repo.topics, 'markRejected');
+    await runPipeline(deps, {});
+    expect(markNew).toHaveBeenCalledWith(topicId);
+    expect(markRejected).not.toHaveBeenCalledWith(topicId, expect.anything());
+  });
+
+  it('retirement parks a topic that has reached qa.maxQaFailuresPerTopic failures', async () => {
+    t = await makeTestDeps();
+    const { deps } = t;
+    const { topicId } = await jobAtResumeCap(deps);
+    const cap = deps.config.qa.maxQaFailuresPerTopic;
+    for (let i = 0; i < cap; i++) {
+      const id = `j_earlier_${i}`;
+      await deps.repo.jobs.create({ id, dir: path.join(t.tmp, 'runs', id), topicId });
+      await deps.repo.jobs.setStatus(id, i % 2 === 0 ? 'failed' : 'qa_failed', 'earlier');
+    }
+    const markRejected = vi.spyOn(deps.repo.topics, 'markRejected');
+    await runPipeline(deps, {});
+    expect(markRejected).toHaveBeenCalledWith(topicId, 'failure_parked');
+    expect((await deps.repo.topics.get(topicId))?.status).toBe('rejected');
+  });
+
+  it('an explicit --job resume is not capped and does not count', async () => {
+    t = await makeTestDeps();
+    const { deps } = t;
+    await expect(runPipeline(deps, { crashAfter: 'render' })).rejects.toBeInstanceOf(SimulatedCrash);
+    const a = (await deps.repo.jobs.findRunning())!;
+    for (let i = 0; i < 3; i++) await deps.repo.jobs.bumpResumeAttempts(a.id);
+
+    const summary = await runPipeline(deps, { jobId: a.id });
+    expect(summary.jobId).toBe(a.id);
+    expect(summary.outcome).toBe('published');
+    expect((await deps.repo.jobs.get(a.id))?.resumeAttempts).toBe(3);
+  });
+});
+
+describe('WR-12 run-mode guard (03-16)', () => {
+  it('new jobs record the run mode that created them', async () => {
+    t = await makeTestDeps();
+    const { deps } = t;
+    const fake = await runPipeline(deps, {});
+    expect((await deps.repo.jobs.get(fake.jobId))?.runMode).toBe('fake_publisher');
+    const dry = await runPipeline(deps, { dryRun: true });
+    expect((await deps.repo.jobs.get(dry.jobId))?.runMode).toBe('dry_run');
+  });
+
+  it('a publishing run retires a dry-run job (failed, alert) and starts a fresh publish_fake_content job', async () => {
+    t = await makeTestDeps();
+    await expect(runPipeline(t.deps, { dryRun: true, crashAfter: 'render' })).rejects.toBeInstanceOf(SimulatedCrash);
+    const d = (await t.deps.repo.jobs.findRunning())!;
+    expect(d.runMode).toBe('dry_run');
+    const alert = vi.spyOn(t.deps.notifier, 'alert');
+    const publish = vi.spyOn(t.deps.publishers.youtube, 'publish');
+
+    const summary = await runPipeline(publishingDeps(t), {});
+    expect(summary.jobId).not.toBe(d.id);
+    expect(summary.outcome).toBe('published');
+    expect(publish.mock.calls.map((c) => c[0].jobId)).toEqual([summary.jobId]);
+    const retired = (await t.deps.repo.jobs.get(d.id))!;
+    expect(retired.status).toBe('failed');
+    expect(retired.error).toMatch(/not resumable/);
+    expect((await t.deps.repo.jobs.get(summary.jobId))?.runMode).toBe('publish_fake_content');
+    expect(alert).toHaveBeenCalledWith(expect.objectContaining({ level: 'error', stage: 'resume', jobId: d.id }));
+  });
+
+  it('a publishing run retires a legacy (runMode null) rendered job the same way', async () => {
+    t = await makeTestDeps();
+    const id = 'j_legacy';
+    await t.deps.repo.jobs.create({ id, dir: path.join(t.tmp, 'runs', id) });
+    await t.deps.repo.jobs.setStatus(id, 'rendered');
+    const alert = vi.spyOn(t.deps.notifier, 'alert');
+
+    const summary = await runPipeline(publishingDeps(t), {});
+    expect(summary.jobId).not.toBe(id);
+    const legacy = (await t.deps.repo.jobs.get(id))!;
+    expect(legacy.status).toBe('failed');
+    expect(legacy.error).toMatch(/not resumable.*pre-0004/);
+    expect(alert).toHaveBeenCalledWith(expect.objectContaining({ level: 'error', stage: 'resume', jobId: id }));
+  });
+
+  it('an explicit --job of a dry-run job under a publishing run is refused without changing state', async () => {
+    t = await makeTestDeps();
+    await expect(runPipeline(t.deps, { dryRun: true, crashAfter: 'render' })).rejects.toBeInstanceOf(SimulatedCrash);
+    const d = (await t.deps.repo.jobs.findRunning())!;
+    const publish = vi.spyOn(t.deps.publishers.youtube, 'publish');
+
+    await expect(runPipeline(publishingDeps(t), { jobId: d.id })).rejects.toBeInstanceOf(JobNotResumableError);
+    const after = (await t.deps.repo.jobs.get(d.id))!;
+    expect(after.status).toBe('rendered');
+    expect(after.runMode).toBe('dry_run');
+    expect(after.resumeAttempts).toBe(0);
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('a fake-publisher run still resumes a dry-run job', async () => {
+    t = await makeTestDeps();
+    await expect(runPipeline(t.deps, { dryRun: true, crashAfter: 'render' })).rejects.toBeInstanceOf(SimulatedCrash);
+    const d = (await t.deps.repo.jobs.findRunning())!;
+    const summary = await runPipeline(t.deps, {});
+    expect(summary.jobId).toBe(d.id);
+  });
+});
