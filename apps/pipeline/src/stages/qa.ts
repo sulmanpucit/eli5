@@ -153,9 +153,13 @@ export async function runQa(deps: Pick<Deps, 'config' | 'logger'>, input: RunQaI
     atSec: badFreezes.map((f) => f.start),
   });
 
-  // dead air (voice only): long silences before the last caption ends (the EOF tail is excluded)
+  // dead air (voice only): long silences before the last caption ends. CR-01: each silence is clamped
+  // to the speech window [start, min(end, lastCaptionEnd)], so a dropout that runs from mid-narration
+  // to EOF is measured; only the tail after the last caption end is excluded.
   const long = await speechOnsets(input.voiceVideoPath, { noiseDb: qa.deadAir.noiseDb, minSilenceSec: qa.deadAir.maxSec });
-  const gaps = long.silences.filter((s) => s.start < lastCaptionEndSec && s.end < long.durationSec - EOF_EPSILON_SEC);
+  const gaps = long.silences
+    .map((s) => ({ start: s.start, end: Math.min(s.end, lastCaptionEndSec) }))
+    .filter((s) => s.start < lastCaptionEndSec && s.end - s.start > qa.deadAir.maxSec);
   // Short-silence pass (also the drift onsets): the lead silence before the first word.
   const short = await speechOnsets(input.voiceVideoPath, { noiseDb: qa.drift.noiseDb, minSilenceSec: qa.drift.minSilenceSec });
   const first = short.silences[0];
@@ -177,12 +181,17 @@ export async function runQa(deps: Pick<Deps, 'config' | 'logger'>, input: RunQaI
   const voiceEndSec = tail ? tail.start : short.durationSec;
   const endMs = Math.abs(lastCaptionEndSec - voiceEndSec) * 1000;
   const d = qa.drift;
-  const driftRule = `median <= ${d.maxMedianMs} ms, p90 <= ${d.maxP90Ms} ms, |trend| <= ${d.maxTrendMs} ms, |end| <= ${d.maxEndMs} ms (>= ${d.minOnsets} onsets)`;
+  const driftRule = `median <= ${d.maxMedianMs} ms, p90 <= ${d.maxP90Ms} ms, |trend| <= ${d.maxTrendMs} ms (when >= ${d.minOnsets} onsets); |end| <= ${d.maxEndMs} ms (always)`;
+  // CR-01: the end check (voice end vs last caption end) always decides, even with too few onsets.
+  const endOk = endMs <= d.maxEndMs;
   if (drift.n < d.minOnsets) {
-    log.warn({ stage: 'qa', onsets: drift.n, minOnsets: d.minOnsets }, 'too few speech onsets to measure caption drift; drift check skipped');
-    add({ id: 'drift', passed: true, value: `insufficient onsets (${drift.n})`, rule: driftRule });
+    log.warn(
+      { stage: 'qa', onsets: drift.n, minOnsets: d.minOnsets },
+      'too few speech onsets to measure caption drift; median/p90/trend checks skipped, only the end check ran',
+    );
+    add({ id: 'drift', passed: endOk, value: `insufficient onsets (${drift.n}), end ${Math.round(endMs)} ms`, rule: driftRule, atSec: endOk ? [] : [voiceEndSec] });
   } else {
-    const ok = drift.medianAbsMs <= d.maxMedianMs && drift.p90AbsMs <= d.maxP90Ms && Math.abs(drift.trendMs) <= d.maxTrendMs && endMs <= d.maxEndMs;
+    const ok = drift.medianAbsMs <= d.maxMedianMs && drift.p90AbsMs <= d.maxP90Ms && Math.abs(drift.trendMs) <= d.maxTrendMs && endOk;
     add({
       id: 'drift',
       passed: ok,
