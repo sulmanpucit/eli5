@@ -158,7 +158,7 @@ describe('Phase 3 schema: migration 0003 (VID-03, VID-04, VID-05, VID-06)', () =
     }
   });
 
-  it('a brand-new empty file: DB (no jobs table) migrates cleanly to 0003 through openDb', async () => {
+  it('a brand-new empty file: DB (no jobs table) migrates cleanly to the latest migration through openDb', async () => {
     const url = freshUrl();
     expect(await findRunningJobsRaw({ url })).toEqual([]);
     expect(await hasPendingMigrations({ url }, MIGRATIONS_FOLDER)).toBe(true);
@@ -166,7 +166,7 @@ describe('Phase 3 schema: migration 0003 (VID-03, VID-04, VID-05, VID-06)', () =
     try {
       const tags = (await client.execute('select count(*) as n from __drizzle_migrations')).rows[0]!.n;
       expect(Number(tags)).toBe(journalTags().length);
-      expect(journalTags().at(-1)).toMatch(/^0003_/);
+      expect(journalTags().at(-1)).toMatch(/^0004_/);
     } finally {
       close();
     }
@@ -262,33 +262,118 @@ describe('Phase 3 schema: migration 0003 (VID-03, VID-04, VID-05, VID-06)', () =
     }
   });
 
+  /**
+   * A file DB migrated only through the migration whose tag starts with `lastTagPrefix` (e.g. '0002', '0003'),
+   * so every later tag is genuinely pending. Optionally raw-inserts job 'j_inflight' with `status`.
+   */
+  async function dbThrough(lastTagPrefix: string, withJob: boolean, status: string = 'running'): Promise<string> {
+    const folder = path.join(tmp, `mig-${++n}`);
+    await cp(MIGRATIONS_FOLDER, folder, { recursive: true });
+    const journalFile = path.join(folder, 'meta', '_journal.json');
+    const journal = JSON.parse(await readFile(journalFile, 'utf8')) as { entries: Array<{ tag: string }> };
+    journal.entries = journal.entries.filter((e) => e.tag.slice(0, lastTagPrefix.length) <= lastTagPrefix);
+    await writeFile(journalFile, JSON.stringify(journal));
+    const url = freshUrl();
+    const client = createClient({ url });
+    try {
+      await migrate(drizzle(client), { migrationsFolder: folder });
+      if (withJob) {
+        await client.execute(
+          `insert into jobs (id, dir, status, createdAt, updatedAt) values ('j_inflight', '/tmp/x', '${status}', '2026-12-07T00:00:00Z', '2026-12-07T00:00:00Z')`,
+        );
+      }
+    } finally {
+      client.close();
+    }
+    return url;
+  }
+
+  /** Tags after the 0002 cut (0003 onwards): pending on a db0002 DB. */
+  const tagsAfter0002 = (): string[] => journalTags().filter((t) => t >= '0003');
+
+  describe('jobs resume guard columns (CR-02/CR-03, 03-14)', () => {
+    it('create stores resumeAttempts 0 and the run mode (null when omitted)', async () => {
+      const { db, close } = await openDb({ url: freshUrl() });
+      try {
+        const repo = createRepo(db);
+        const created = await repo.jobs.create({ id: 'j_pub', dir: '/tmp/p', runMode: 'publish' });
+        expect(created).toMatchObject({ resumeAttempts: 0, runMode: 'publish' });
+        expect(await repo.jobs.get('j_pub')).toMatchObject({ resumeAttempts: 0, runMode: 'publish' });
+        await repo.jobs.create({ id: 'j_none', dir: '/tmp/n' });
+        expect(await repo.jobs.get('j_none')).toMatchObject({ resumeAttempts: 0, runMode: null });
+        await repo.jobs.create({ id: 'j_dry', dir: '/tmp/d', runMode: 'dry_run' });
+        expect((await repo.jobs.get('j_dry'))?.runMode).toBe('dry_run');
+      } finally {
+        close();
+      }
+    });
+
+    it('bumpResumeAttempts increments and returns the new count', async () => {
+      const { db, close } = await openDb({ url: freshUrl() });
+      try {
+        const repo = createRepo(db);
+        await repo.jobs.create({ id: 'j1', dir: '/tmp/j1', runMode: 'publish' });
+        expect(await repo.jobs.bumpResumeAttempts('j1')).toBe(1);
+        expect(await repo.jobs.bumpResumeAttempts('j1')).toBe(2);
+        expect((await repo.jobs.get('j1'))?.resumeAttempts).toBe(2);
+        await expect(repo.jobs.bumpResumeAttempts('nope')).rejects.toThrow('job nope missing');
+      } finally {
+        close();
+      }
+    });
+
+    it('needs_attention is terminal: findRunning never returns it', async () => {
+      const { db, close } = await openDb({ url: freshUrl() });
+      try {
+        const repo = createRepo(db);
+        await repo.jobs.create({ id: 'j1', dir: '/tmp/j1', runMode: 'publish' });
+        await repo.jobs.setStatus('j1', 'needs_attention', 'x');
+        expect(await repo.jobs.get('j1')).toMatchObject({ status: 'needs_attention', error: 'x' });
+        expect(await repo.jobs.findRunning()).toBeNull();
+        await repo.uploads.set('j1', 'youtube', { status: 'interrupted' });
+        expect((await repo.uploads.get('j1', 'youtube'))?.status).toBe('interrupted');
+      } finally {
+        close();
+      }
+    });
+
+    it('a 0003-era DB with a terminal job migrates to 0004 with resumeAttempts 0 and runMode null', async () => {
+      const url = await dbThrough('0003', true, 'published');
+      const pending = await pendingMigrations({ url }, MIGRATIONS_FOLDER);
+      expect(pending).toEqual(journalTags().filter((t) => t >= '0004'));
+      expect(pending[0]).toMatch(/^0004_/);
+      const { db, client, close } = await openDb({ url });
+      try {
+        const cols = (await client.execute('pragma table_info(jobs)')).rows.map((r) => String(r.name));
+        expect(cols).toEqual(expect.arrayContaining(['resumeAttempts', 'runMode']));
+        expect(await createRepo(db).jobs.get('j_inflight')).toMatchObject({ status: 'published', resumeAttempts: 0, runMode: null });
+      } finally {
+        close();
+      }
+      expect(await hasPendingMigrations({ url }, MIGRATIONS_FOLDER)).toBe(false);
+    });
+
+    it('a 0003-era DB with a rendered job still blocks 0004 (T-03-06)', async () => {
+      const url = await dbThrough('0003', true, 'rendered');
+      const err = await openDb({ url }).then(
+        () => null,
+        (e: unknown) => e,
+      );
+      expect(err).toBeInstanceOf(MigrationBlockedError);
+      expect((err as Error).message).toContain('j_inflight');
+      expect(await hasPendingMigrations({ url }, MIGRATIONS_FOLDER)).toBe(true);
+    });
+  });
+
   describe('migration guard (Pitfall 6, T-03-06)', () => {
     /** A file DB migrated only through 0002, optionally with an in-flight job ('running' or 'rendered'). */
     async function db0002(withRunningJob: boolean, status: 'running' | 'rendered' = 'running'): Promise<string> {
-      const folder = path.join(tmp, `mig-${++n}`);
-      await cp(MIGRATIONS_FOLDER, folder, { recursive: true });
-      const journalFile = path.join(folder, 'meta', '_journal.json');
-      const journal = JSON.parse(await readFile(journalFile, 'utf8')) as { entries: Array<{ tag: string }> };
-      journal.entries = journal.entries.filter((e) => !e.tag.startsWith('0003_'));
-      await writeFile(journalFile, JSON.stringify(journal));
-      const url = freshUrl();
-      const client = createClient({ url });
-      try {
-        await migrate(drizzle(client), { migrationsFolder: folder });
-        if (withRunningJob) {
-          await client.execute(
-            `insert into jobs (id, dir, status, createdAt, updatedAt) values ('j_inflight', '/tmp/x', '${status}', '2026-12-07T00:00:00Z', '2026-12-07T00:00:00Z')`,
-          );
-        }
-      } finally {
-        client.close();
-      }
-      return url;
+      return dbThrough('0002', withRunningJob, status);
     }
 
     it('openDb throws MigrationBlockedError naming the running job on a 0002 DB', async () => {
       const url = await db0002(true);
-      expect(await pendingMigrations({ url }, MIGRATIONS_FOLDER)).toEqual([journalTags().at(-1)]);
+      expect(await pendingMigrations({ url }, MIGRATIONS_FOLDER)).toEqual(tagsAfter0002());
       expect(await findRunningJobsRaw({ url })).toEqual(['j_inflight']);
       const err = await openDb({ url }).then(
         () => null,
@@ -330,7 +415,7 @@ describe('Phase 3 schema: migration 0003 (VID-03, VID-04, VID-05, VID-06)', () =
       const url = await db0002(true);
       const res = runCli(url, ['db', 'status']);
       expect(res.status, res.stderr).toBe(0);
-      expect(JSON.parse(res.stdout)).toEqual({ pending: [journalTags().at(-1)], runningJobs: ['j_inflight'], safeToMigrate: false });
+      expect(JSON.parse(res.stdout)).toEqual({ pending: tagsAfter0002(), runningJobs: ['j_inflight'], safeToMigrate: false });
       expect(await hasPendingMigrations({ url }, MIGRATIONS_FOLDER)).toBe(true);
     }, 60_000);
 
