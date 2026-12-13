@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: Completed 03-17-PLAN.md
-last_updated: "2026-12-13T19:10:22.095Z"
+stopped_at: Completed 03-16-PLAN.md
+last_updated: "2026-12-13T19:46:59.888Z"
 last_activity: 2026-12-13
 progress:
   total_phases: 6
   completed_phases: 2
   total_plans: 30
-  completed_plans: 28
+  completed_plans: 29
   percent: 33
 ---
 
@@ -26,9 +26,9 @@ See: .planning/PROJECT.md (updated 2026-10-29)
 ## Current Position
 
 Phase: 03 (visual-differentiation-and-qa-gate) — EXECUTING (gap closure 03-14..03-18)
-Plan: 16 of 18 complete
-Status: Ready to execute 03-16 (then 03-18)
-Last activity: 2026-12-13 -- Completed 03-17 (WR-13: pnpm eli5 job abandon <id>, migration guard unblock)
+Plan: 17 of 18 complete
+Status: Executing — next: 03-18 (owner-gated live migration)
+Last activity: 2026-12-13 -- Completed 03-16 (CR-03 resume cap + in-run post-render settlement, WR-12 run-mode guard, IN-08 QA logic version)
 
 Progress: [██░░░░░░░░] 17% (1 of 6 phases)
 
@@ -70,6 +70,7 @@ Progress: [██░░░░░░░░] 17% (1 of 6 phases)
 | Phase 03 P14 | 27 min | 2 tasks | 8 files |
 | Phase 03 P15 | 15 min | 1 tasks | 3 files |
 | Phase 03 P17 | 15 min | 2 tasks | 4 files |
+| Phase 03 P16 | 35min | 2 tasks | 4 files |
 
 ## Accumulated Context
 
@@ -116,6 +117,10 @@ Recent decisions affecting current work:
 - [Phase 03]: 03-14: needs_attention is a terminal job status and run outcome (exit 4); upload status interrupted; findRunning unchanged
 - [Phase 03]: 03-15: CR-02 closed fail-closed: an 'uploading'/'interrupted' upload row is never re-posted; job ends needs_attention + error alert, topic burned; no YouTube reconciliation, no --force-republish
 - [Phase 03]: 03-17: pnpm eli5 job abandon <id> uses raw libSQL + pre-0004 columns (never migrates), refuses uploading/posted uploads; unblocks the migration guard without --force (WR-13)
+- [Phase 03]: 03-16: automatic resumes capped at MAX_AUTO_RESUMES=2; the 3rd pick-up retires the job (settled by its upload row) and the same run starts a fresh job; explicit --job is never capped
+- [Phase 03]: 03-16: publishing runs never resume dry_run, fake_publisher or legacy (null runMode) jobs: auto path retires them, --job refuses with JobNotResumableError before any state write
+- [Phase 03]: 03-16: every non-SimulatedCrash error after render is settled in-run (posted->published, uploading/interrupted->needs_attention, else failed + alert); a runQa exception is 'failed', not 'qa_failed'
+- [Phase 03]: 03-16: post-render failures count with qa_failed against qa.maxQaFailuresPerTopic (park reason failure_parked); QA_LOGIC_VERSION (2) is in the qa inputSha
 
 ### Phase 2 live run
 
@@ -150,6 +155,6 @@ Recent decisions affecting current work:
 
 ## Session Continuity
 
-Last session: 2026-12-13T19:10:22.092Z
-Stopped at: Completed 03-17-PLAN.md
+Last session: 2026-12-13T19:46:59.879Z
+Stopped at: Completed 03-16-PLAN.md
 Resume file: None

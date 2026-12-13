@@ -116,7 +116,7 @@ Plans:
   3. Caption style, color theme and layout change between consecutive videos, drawn from the configured pool. Each video gets a cover/thumbnail frame.
   4. A render that fails any QA check blocks the upload and alerts the operator. The checks are: duration outside 62-88s (ffprobe), bad loudness, black or frozen frames, caption-audio drift, and wrong resolution.
 
-**Plans:** 16/18 plans executed
+**Plans:** 17/18 plans executed
 Plans:
 **Wave 1**
 
@@ -157,7 +157,7 @@ Plans:
 - [x] 03-14-PLAN.md — Migration 0004 (jobs.resumeAttempts, jobs.runMode), terminal needs_attention job status, 'interrupted' upload status, needs_attention outcome (exit 4) (VID-06)
 - [x] 03-15-PLAN.md — CR-02: a resumed 'uploading'/'interrupted' upload is never re-posted; job ends needs_attention + alert, topic burned (VID-06)
 - [x] 03-17-PLAN.md — WR-13: `pnpm eli5 job abandon <id>` (raw SQL, works with pending migrations, refuses uploading/posted) (VID-06)
-- [ ] 03-16-PLAN.md — CR-03: resume cap (2) with retirement + alert + fresh job, run-mode guard (no dry-run/fake/legacy job resumed by a real run), post-render throws settled in-run, QA_LOGIC_VERSION in QA inputSha (IN-08) (VID-06)
+- [x] 03-16-PLAN.md — CR-03: resume cap (2) with retirement + alert + fresh job, run-mode guard (no dry-run/fake/legacy job resumed by a real run), post-render throws settled in-run, QA_LOGIC_VERSION in QA inputSha (IN-08) (VID-06)
 - [ ] 03-18-PLAN.md — [BLOCKING] owner-approved live Turso apply of 0004 (VID-06)
 
 **Research flag**: Measure render time on a 2-vCPU runner, and decide how diagram scenes are described in the script schema.
@@ -221,7 +221,7 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 (Phase 3 can overlap
 |-------|----------------|--------|-----------|
 | 1. Walking Skeleton and Long-Lead Setup | 7/7 | Complete    | 2026-12-02 |
 | 2. Content and Voice Quality | 5/5 | Complete    | 2026-12-03 |
-| 3. Visual Differentiation and QA Gate | 16/18 | In Progress|  |
+| 3. Visual Differentiation and QA Gate | 17/18 | In Progress|  |
 | 4. Unattended YouTube Publishing | 0/TBD | Not started | - |
 | 5. Affiliate Link Hub | 0/TBD | Not started | - |
 | 6. TikTok and Meta Publishing | 0/TBD | Not started | - |
