@@ -300,7 +300,7 @@ describe('e2e: QA gate (VID-06, D-17)', () => {
         return { ...q, passed: false, checks: q.checks.map((c) => (c.id === 'black' ? { ...c, passed: false, value: 'test hook' } : c)) };
       };
       await expect(runPipeline(deps, { topicOverride: QUESTION, qaTestHook: hook, crashAfter: 'qa' })).rejects.toBeInstanceOf(SimulatedCrash);
-      // The job is 'rendered' after the render stage, so it is resumed explicitly by id.
+      // The job is 'rendered' after the render stage; it is resumed explicitly by id here (a no-jobId run would also resume it, WR-01).
       const jobId = await latestJobId(deps);
       const renderRow = await deps.repo.stages.get(jobId, 'render');
       for (const crashAfter of ['render.r2', 'mix.r2', 'qa.r2']) {

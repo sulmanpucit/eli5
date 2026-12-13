@@ -184,9 +184,16 @@ export function createRepo(db: Db) {
         await db.insert(jobs).values(row);
         return row;
       },
-      /** The most recent job still marked running (a crashed or killed run). */
+      /** The most recent non-terminal job (running or rendered): a crashed, killed or thrown run (WR-01). */
       async findRunning(): Promise<JobRow | null> {
-        return (await db.select().from(jobs).where(eq(jobs.status, 'running')).orderBy(desc(jobs.createdAt)).get()) ?? null;
+        return (
+          (await db
+            .select()
+            .from(jobs)
+            .where(inArray(jobs.status, ['running', 'rendered']))
+            .orderBy(desc(jobs.createdAt))
+            .get()) ?? null
+        );
       },
       async get(id: string): Promise<JobRow | null> {
         return (await db.select().from(jobs).where(eq(jobs.id, id)).get()) ?? null;

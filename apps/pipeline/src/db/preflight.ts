@@ -32,13 +32,13 @@ async function withClient<T>(target: PreflightTarget, fn: (c: Client) => Promise
 const isNoSuchTable = (e: unknown): boolean => String((e as Error)?.message ?? e).toLowerCase().includes('no such table');
 
 /**
- * Ids of jobs in status 'running'. A DB without a `jobs` table (brand new, never migrated) has no
- * running jobs and returns []; any other error is rethrown (fail closed).
+ * Ids of non-terminal jobs (running or rendered, WR-01). A DB without a `jobs` table (brand new,
+ * never migrated) has no in-flight jobs and returns []; any other error is rethrown (fail closed).
  */
 export async function findRunningJobsRaw(target: PreflightTarget): Promise<string[]> {
   return withClient(target, async (c) => {
     try {
-      const rs = await c.execute("SELECT id FROM jobs WHERE status = 'running' ORDER BY createdAt");
+      const rs = await c.execute("SELECT id FROM jobs WHERE status IN ('running', 'rendered') ORDER BY createdAt");
       return rs.rows.map((r) => String(r.id));
     } catch (e) {
       if (isNoSuchTable(e)) return [];
