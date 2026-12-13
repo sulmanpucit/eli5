@@ -1,10 +1,15 @@
 ---
 phase: 03-visual-differentiation-and-qa-gate
 reviewed: 2026-12-09T22:11:12Z
-rereviewed: 2026-12-13T17:23:16Z
-rereview_diff: 57a6d88..HEAD
+rereviewed: 2026-12-13T20:04:50Z
+rereview_diff: 892725a..HEAD
+rereview_history:
+  - rereviewed: 2026-12-13T17:23:16Z
+    rereview_diff: 57a6d88..HEAD
+  - rereviewed: 2026-12-13T20:04:50Z
+    rereview_diff: 892725a..HEAD
 depth: standard
-files_reviewed: 128
+files_reviewed: 133
 files_reviewed_list:
   - .github/workflows/render-benchmark.yml
   - apps/pipeline/drizzle/0003_remarkable_punisher.sql
@@ -137,15 +142,28 @@ files_reviewed_list:
   - .env.example
   - apps/pipeline/src/orchestrator/switches.ts
   - apps/pipeline/test/publish-gate.test.ts
+  - apps/pipeline/drizzle/0004_jobs_resume_guard.sql
+  - apps/pipeline/src/db/abandon.ts
+  - apps/pipeline/test/abandon.test.ts
+  - apps/pipeline/test/resume-guard.test.ts
+  - apps/pipeline/test/upload-resume.test.ts
 findings:
   critical: 2
-  warning: 11
-  info: 9
-  total: 22
+  warning: 15
+  info: 12
+  total: 29
+open_critical: 0
 resolved:
   - CR-01
   - WR-01
   - WR-05
+  - CR-02
+  - CR-03
+  - WR-13
+  - IN-08
+partially_resolved:
+  - WR-02
+  - WR-12
 status: issues_found
 ---
 
@@ -215,6 +233,8 @@ A crash, a timeout or an ffmpeg error anywhere in that window leaves the job `re
 **Fix:** Keep the job `running` until a terminal outcome and record "rendered" as a stage, not a status. Otherwise include `rendered` in both `findRunning()` and `findRunningJobsRaw()`: `WHERE status IN ('running','rendered')`. Wrap `runQa` so an exception becomes a failed QA artifact with outcome `qa_failed` and an alert, instead of an unhandled throw.
 
 ### WR-02: A job whose render fails deterministically is resumed every day without limit, and the cutaway layer is outside the scene error boundary
+
+> **PARTIALLY RESOLVED (verified 2026-12-13, plan 03-16).** The resume cap is in place: `jobs.resumeAttempts` (migration 0004), `bumpResumeAttempts` (`repo.ts:227`), and `MAX_AUTO_RESUMES = 2` enforced in `openJob` (`run.ts:191-195`), which then retires the job with an alert. **Still open:** `Cutaway` is still rendered outside `SceneErrorBoundary` (`apps/video/src/Eli5Short.tsx:51-53`). A pre-render deterministic throw also costs 3 slots with no alert before retirement; see WR-17.
 
 **File:** `apps/pipeline/src/orchestrator/run.ts:92-104`, `apps/video/src/Eli5Short.tsx:51-55`
 **Issue:** `openJob` always resumes the latest `running` job, and there is no attempt counter. Phase 3 adds new render inputs that come from outside:
@@ -360,6 +380,8 @@ Nothing checks that the job's topic is still `in_progress` for this job.
 
 ### CR-02: An automatic resume after a crash mid-upload publishes the video a second time
 
+> **RESOLVED for the crash/kill window (verified 2026-12-13, plans 03-14/03-15/03-16).** A new branch (a2) in `uploadStage` (`upload.ts:118-136`) never re-posts an `uploading` or `interrupted` row on any path (auto resume, `--job`, dry run, kill switch). It marks the row `interrupted`, alerts, and the job ends `needs_attention` (terminal, exit 4, not returned by `findRunning`, not blocking migrations). `retireJob` and `settleAfterThrow` apply the same rule, and the topic is burned instead of handed back. The regression tests are in `upload-resume.test.ts` and `resume-guard.test.ts`. One residual: an outcome-unknown *error* (as opposed to a kill) is still recorded as `failed` and can be re-posted with `--job`; see WR-14.
+
 **File:** `apps/pipeline/src/stages/upload.ts:105-147`, `apps/pipeline/src/db/repo.ts:188-196`
 **Issue:** `uploadStage` writes `status: 'uploading'` before calling `publisher.publish`, and writes `posted` only after the call returns. On resume, only `existing?.status === 'posted'` counts as "already published". A row left at `uploading` is treated as a fresh upload and published again. The job is always `rendered` while the upload runs. Before WR-01, a process killed in that window (runner timeout, OOM, SIGKILL, network partition after YouTube accepted the resumable upload) left a job that no unattended run would touch. Now the next cron run picks it up through `findRunning()` and calls `videos.insert` again. The channel gets a duplicate Short of the same topic, which risks the repetitive-content (YPP) policy the project depends on. The persisted `uploading` intent (T-01-08) exists to detect exactly this, but nothing reads it.
 **Fix:** Treat an `uploading` row as "outcome unknown" and never re-post it automatically:
@@ -374,6 +396,8 @@ if (existing?.status === 'uploading') {
 A better fix: tag each upload with the jobId (for example in the description or a private tag) and reconcile through `search.list` or `videos.list` before re-posting. Add a regression test: a crash inside `publish`, then a run without `jobId`, must not call `publish` twice.
 
 ### CR-03: A deterministic throw after render now blocks every future run (poison `rendered` job)
+
+> **RESOLVED (verified 2026-12-13, plan 03-16).** Everything after `setStatus('rendered')` (cover, mix, QA, retries, metadata, upload, settle) is wrapped in a single try (`run.ts:384-593`). Any error other than `SimulatedCrash` goes to `settleAfterThrow` (`run.ts:602-654`), which settles by the upload row (`posted` gives `published`; `uploading`/`interrupted` gives `needs_attention`; otherwise `failed`, with the topic handed back or parked, and an alert). The resume cap catches the remaining case (a throw inside `settleAfterThrow` itself, e.g. DB down). Residual: WR-15 (the parking count now includes non-content failures).
 
 **File:** `apps/pipeline/src/orchestrator/run.ts:97-101`, `apps/pipeline/src/orchestrator/run.ts:350-380`, `apps/pipeline/src/stages/qa.ts:159-164`, `apps/pipeline/src/stages/mix.ts:33,84`
 **Issue:** WR-01's fix makes `findRunning()` return `rendered` jobs. Its second half (turn a thrown QA error into `qa_failed`) was not done, and WR-02 (no resume attempt cap) is still open. Everything after `setStatus('rendered')` can throw outside any handler:
@@ -394,6 +418,8 @@ Test: a `qaTestHook` that throws on every run must end with `outcome: 'failed'` 
 
 ### WR-12: The fake-content guard checks only the current config; a resumed job can still publish fake topic and script artifacts
 
+> **PARTIALLY RESOLVED (verified 2026-12-13, plans 03-14/03-16).** `jobs.runMode` is recorded at creation (`runModeFor`, `switches.ts:63`). `canResumeUnder` (`switches.ts:76`) stops a publishing run from resuming dry-run, fake-publisher or legacy (null) jobs: `openJob` retires them automatically and refuses them on `--job` (`JobNotResumableError`). **Still open:** the mode is never updated when a run of a *different* mode works on the job, and `script.<key>` still has no `inputSha` (`topic-loop.ts:223`). Mixed-mode contamination of a `publish` job is therefore still possible; see WR-16.
+
 **File:** `apps/pipeline/src/orchestrator/switches.ts:43-56`, `apps/pipeline/src/orchestrator/run.ts:116`, `apps/pipeline/src/orchestrator/topic-loop.ts:201,223`
 **Issue:** `assertNoFakeContentForPublish` inspects `config` before `openJob`, but resumed jobs reuse cached artifacts from whatever providers created them:
 - The `script.<key>` stage has **no `inputSha`** (`topic-loop.ts:223`), so a canned fake-LLM script is reused.
@@ -404,6 +430,8 @@ The guard is also skipped on dry runs (`switches.ts:45`). So a dry run, or a `pu
 **Fix:** Record the content providers on the job (`jobs.providers` JSON, written at create time and updated as each stage runs). Re-run the guard in `openJob` against `config ∪ job.providers`, and refuse (alert, `failed`) to resume a job that ran with fake content or as a dry run under a real publisher. Also add `llm.provider` (and model) to the `script.<key>` inputSha.
 
 ### WR-13: A pending migration plus a stranded `rendered` job deadlocks the daily run, and the "abandon" path does not exist
+
+> **RESOLVED (verified 2026-12-13, plan 03-17).** `pnpm eli5 job abandon <id>` (`cli.ts:128-146`, `db/abandon.ts`) runs on a raw libSQL client and reads only pre-0004 columns, so it works while a migration is pending. All SQL is parameterised. It refuses `uploading` and `posted` upload rows. The job update is a compare-and-set that re-checks the upload row inside the same write batch, and the topic is handed back only when it is still `in_progress` for this job. The migration-blocked message names the command. Residuals: IN-11 (no liveness check) and WR-15 (abandoned jobs count toward topic parking).
 
 **File:** `apps/pipeline/src/db/client.ts:44-50`, `apps/pipeline/src/db/preflight.ts:41,85`, `apps/pipeline/src/cli.ts:32-34`
 **Issue:** `openDb` runs the migration guard on the **run** path. With a pending migration and any job in `running` or `rendered`, `buildContainer` throws `MigrationBlockedError` before `runPipeline` can resume and finish that job. So the job can never clear itself. Both the CLI help and the error message tell the owner to "finish or abandon these jobs", but there is no abandon command: the only ways out are `db migrate --force` (which skips the guard T-03-06 exists for) or a manual SQL update. WR-01 put every historical stranded `rendered` job (pre-fix, the outcome of every post-render crash) into this set. The first deploy that ships a migration after this change will stop the daily run until someone intervenes by hand.
@@ -419,6 +447,8 @@ The guard is also skipped on dry runs (`switches.ts:45`). So a dry run, or a `pu
 
 ### IN-08: The QA inputSha has no logic version, so a pass cached under the pre-CR-01 logic is reused on resume
 
+> **RESOLVED (verified 2026-12-13, plan 03-16).** `QA_LOGIC_VERSION = 2` (`qa.ts:14`) is part of the QA inputSha (`run.ts:485`), so a pass cached under v1 logic is re-checked. The test is `resume-guard.test.ts` "a QA pass cached without the logic version is re-checked on resume".
+
 **File:** `apps/pipeline/src/orchestrator/run.ts:375`
 **Issue:** `inputSha: sha256Json({ video, qa: config.qa })` does not change when the QA code changes. A `rendered` job stranded before 03-11 whose `qa` stage passed under the old dead-air filter is now resumed automatically (WR-01), and the cached pass is reused with no re-check. That is exactly the CR-01 class.
 **Fix:** Add a `QA_LOGIC_VERSION` constant (bump it when the check logic changes) to the QA inputSha.
@@ -429,8 +459,101 @@ The guard is also skipped on dry runs (`switches.ts:45`). So a dry run, or a `pu
 **Issue:** Any empty source list is reported as `reason: 'stock.provider off'` with only an info log. The natural fix for WR-04 (build no sources when keys are missing) would therefore silently drop all cutaways, with a misleading reason and no alert.
 **Fix:** Check `deps.config.stock.provider === 'off'` for the quiet path. Treat any other empty list as a warn plus an alert.
 
+## Gap Closure Re-review 2 (2026-12-13, 03-14..03-17)
+
+**Scope:** `git diff 892725a..HEAD -- apps packages` (18 files: migration 0004, `abandon.ts`, `cli.ts`, `preflight.ts`, `repo.ts`, `schema.ts`, `exit-codes.ts`, `run.ts`, `switches.ts`, `qa.ts`, `upload.ts`, `core/schemas/job.ts`, plus 4 test files). I read these together with the code they depend on: `topic-loop.ts`, `checkpoint.ts`, `adapters/publish/youtube.ts` and `apps/video/src/Eli5Short.tsx`. I could not run the tests locally, because the local Node is v18.15 and vitest/rolldown needs `node:util.styleText`. That is an environment problem, not a finding.
+
+**Verified fixed:** CR-02 (the crash/kill window), CR-03, WR-13 and IN-08. **Partially fixed:** WR-02 (the cap is in; the cutaway boundary is not) and WR-12 (runMode is recorded but never updated). There are no open Critical findings. The notes are on each original entry above.
+
+**Overall:** The double-publish and poison-job holes are closed for the failure modes the plans targeted. The new findings are at the edges:
+- Outcome-unknown *errors*, as opposed to kills, are still recorded as `failed`.
+- Topic parking now counts failures that have nothing to do with the content.
+- Non-publishing runs can still contaminate `publish` jobs.
+- Pre-render throws are silent until the cap retires the job.
+
+## Warnings (re-review 2)
+
+### WR-14: A publish whose outcome is unknown, from an error rather than a kill, is recorded `failed` and is re-posted by `--job`
+
+**File:** `apps/pipeline/src/stages/upload.ts:163-184`, `apps/pipeline/src/adapters/publish/youtube.ts:282-299`
+**Issue:** CR-02's fix covers a process that dies while the row is `uploading`. Two in-process paths still turn a publish that may be live into `status: 'failed'`:
+1. `videos.insert` throws *after* YouTube received the full body, for example ETIMEDOUT, ECONNRESET or a 5xx on the final resumable-upload response. `sanitizeGoogleError` rethrows, catch (h) writes `failed`, and the error becomes `UploadFailedError`.
+2. The `posted` write at (g) (`upload.ts:170`) is inside the same `try` as `publish()`. A transient DB error at that moment (for example a Turso blip) is caught by (h). If the DB is back by the time (h) writes, the row ends `failed` and the job `failed`, even though the video **is live**.
+
+In both cases `run.ts:557-564` marks the job `failed`, burns the topic and alerts "YouTube upload failed". Nothing tells the owner the video might be live. The natural owner response to "upload failed" is `pnpm eli5 run --job <id>`, and `uploadStage` re-posts any row that is not `posted`/`uploading`/`interrupted`. The result is a duplicate Short, the same failure class as CR-02. `job abandon` also accepts these jobs without warning.
+**Fix:** Move the `posted` write out of the publish `try`, and send a failure of that write to `interrupted`, not `failed`. Then classify publish errors: only a definitive client rejection before the body was accepted (HTTP 4xx from the API, `privacyStatus` refusal, `ReauthRequiredError`) is `failed`, and everything else is `interrupted`:
+```ts
+let res: PublishResult;
+try {
+  res = await publisher.publish({ jobId: job.id, videoPath: video.videoPath, metadata });
+} catch (e) {
+  const message = e instanceof Error ? e.message : String(e);
+  const definite = isDefiniteRejection(e); // 4xx / ReauthRequired / local precondition
+  const row = await repo.uploads.set(job.id, PLATFORM, { status: definite ? 'failed' : 'interrupted', lastError: message.slice(0, 1000) });
+  if (!definite) return row; // run.ts maps 'interrupted' -> needs_attention
+  throw new UploadFailedError(message, row);
+}
+const posted = await repo.uploads.set(job.id, PLATFORM, { status: 'posted', remoteId: res.remoteId, ... }); // a throw here -> settleAfterThrow sees 'uploading' -> needs_attention
+```
+
+### WR-15: Topic parking now counts every `failed` job, including failures unrelated to the content (abandon, TTS outage, foreign-mode retirement, runner timeouts)
+
+**File:** `apps/pipeline/src/orchestrator/run.ts:105-118`, `run.ts:141-143`, `run.ts:525`, `apps/pipeline/src/db/abandon.ts:71`
+**Issue:** `settleTopicAfterFailure` parks a topic once `count(qa_failed) + count(failed) >= qa.maxQaFailuresPerTopic` (default **2**). Many paths write `jobs.status = 'failed'` for reasons that say nothing about whether the topic can be rendered:
+- `tts_failed` (a voice provider outage, `run.ts:272`)
+- `job abandon` (the owner cleaning up)
+- `retireJob` of a dry-run or legacy job by a publishing run (WR-12 path, `run.ts:188`)
+- resume-cap retirement after repeated runner timeouts
+- a transient ffmpeg OOM in `mix`
+
+For example, a topic whose TTS failed once during an ElevenLabs outage and then hits one transient mix error is permanently `rejected 'failure_parked'`. A topic picked by a crashed local dry run can be parked by the production run that retires that dry-run job. The `qa_failed` branch (`run.ts:525`) still counts only `qa_failed`, so the two settlement paths disagree about the same cap.
+**Fix:** Count only failures that are evidence against the topic. Either add a dedicated status (`postrender_failed`) or count with an error-prefix filter (`error LIKE 'post-render error%'`). Do not count retirements for a foreign run mode or for being abandoned. Use the same counter in both the `qa_failed` and `settleTopicAfterFailure` paths:
+```ts
+const failures = await repo.jobs.countTopicFailures(topicId); // qa_failed + failed with error LIKE 'post-render error%' OR 'resume cap%'
+```
+
+### WR-16: WR-12 residual: runMode is fixed at creation, so dry-run and fake-publisher runs can still contaminate or fake-settle a `publish` job
+
+**File:** `apps/pipeline/src/orchestrator/switches.ts:76-81`, `apps/pipeline/src/orchestrator/run.ts:184-197`, `apps/pipeline/src/orchestrator/topic-loop.ts:223`
+**Issue:** `canResumeUnder` lets `dry_run` and `fake_publisher` runs automatically resume **any** job, including `publish` jobs, on the grounds that "they cannot publish". That reasoning ignores two effects:
+1. **Content contamination.** A dry run whose config has `llm.provider: fake` resumes a `publish` job that crashed before its script stage. `script.<key>` has no `inputSha`, so the canned fake script is written under the `publish` job. If that run then dies (a crash, Ctrl-C, or a post-render `SimulatedCrash`-class kill), the job is still `runMode: 'publish'`. The next real cron run resumes it, `canResumeUnder('publish', 'publish')` is true, it reuses the cached fake script and publishes it. This is exactly the WR-12 scenario; recording the mode did not close it because the mode is never updated.
+2. **Fake settlement.** A `fake_publisher` run that resumes a `publish` job sends it through `deps.publishers.youtube` (the fake). The fake writes a `platform: 'youtube'` row with `status: 'posted'` and a fake remoteId, the job becomes `published`, and the topic is `markUsed`. The DB now claims a real YouTube video exists, and a later `--job` can never post it (row `posted`).
+
+Each such resume also calls `bumpResumeAttempts`, so a local dry run uses up a production job's resume budget.
+**Fix:** Pick one:
+- Automatic resume (no `--job`) only of jobs with the *same* mode. Non-publishing runs resume `dry_run`/`fake_publisher` jobs and leave `publish` jobs alone. Keep cross-mode resumes behind `--job`.
+- Downgrade `jobs.runMode` (to `dry_run`/`fake_publisher`) whenever a non-publishing run opens a job, so a later publishing run retires it.
+
+Either way, add the LLM provider and model to the `script.<key>` inputSha.
+
+### WR-17: A deterministic pre-render throw is silent for 3 scheduled runs before the resume cap retires the job
+
+**File:** `apps/pipeline/src/orchestrator/run.ts:184-197`, `run.ts:336-375`, `apps/pipeline/src/cli.ts:296-305`
+**Issue:** The CR-03 try/catch starts *after* `setStatus('rendered')`. Throws from `props`, from an unwrapped part of the topic loop, or from `renderAs('render')` (WR-02's motivating case: `renderMedia` failing the same way on a cached clip or prop set) still escape `runPipeline`. The CLI's top-level handler only prints `eli5: <name>: <msg>` and exits 1, with **no notifier alert**. With `MAX_AUTO_RESUMES = 2`, the original run and two resumes all fail silently. Only the 4th run retires the job (the first alert) and publishes. At 1 video/day that is 3 missed days with only red Actions runs as a signal, which works against the core value.
+**Fix:** Wrap the pre-render section too, or at least send an alert on any non-`SimulatedCrash` error escaping `runPipeline` once `job` exists: `catch (e) { await notifier.alert({ level: 'error', stage: 'run', jobId, message: \`run failed (attempt ${job.resumeAttempts + 1}/${MAX_AUTO_RESUMES + 1}): ${msg}\` }); throw e; }`. Consider setting the cap to 1 for errors seen twice with the same message.
+
+## Info (re-review 2)
+
+### IN-10: `retireJob` tells the owner "the previous publish may be live, check the channel" for fake-publisher jobs
+
+**File:** `apps/pipeline/src/orchestrator/run.ts:129-151`
+**Issue:** When a publishing run retires a foreign `fake_publisher` job whose row is `uploading`, it marks it `needs_attention`, burns a real topic and sends a "may be live on YouTube" alert, but a fake publisher cannot be live. A `posted` row from a fake publisher is likewise settled as `published` with a real topic `markUsed`.
+**Fix:** Branch on `job.runMode`: for `dry_run`/`fake_publisher` jobs, ignore the upload row and settle as `failed` with the topic handed back (and do not count it toward parking, see WR-15).
+
+### IN-11: `job abandon` has no liveness check against a run that is still executing
+
+**File:** `apps/pipeline/src/db/abandon.ts:26-95`
+**Issue:** A `running` job may belong to a pipeline run that is in progress right now (an Actions job started minutes ago). Abandon sets it `failed` and hands its topic back while that run continues. The run later overwrites the status (`published`, etc.) and re-burns the topic. The upload compare-and-set prevents the worst case (abandoning after the upload intent is recorded), but the job/topic history becomes inconsistent.
+**Fix:** Refuse (or require `--force`) when `jobs.updatedAt` is newer than a threshold, e.g. 45 minutes (longer than the workflow timeout), and say why.
+
+### IN-12: Topic burned on `needs_attention` even when the owner confirms the video is not live
+
+**File:** `apps/pipeline/src/orchestrator/run.ts:133,636`, `apps/pipeline/src/stages/upload.ts:126-130`, `apps/pipeline/src/db/abandon.ts:76-83`
+**Issue:** The guidance says "if the video is missing, clear the job with `job abandon` and the next run makes a new video". Abandon only hands back topics that are `in_progress`, and the `needs_attention` paths already set the topic `used`. So a seed that was never published is permanently consumed. That is safe (no duplicates) but silently loses the seed, and the message suggests otherwise.
+**Fix:** Add `job abandon <id> --not-live` (owner-asserted), which sets the `interrupted` row to `failed` and the topic back to `new`, or state in the alert that the topic stays used.
+
 ---
 
-_Reviewed: 2026-12-09T22:11:12Z (re-reviewed 2026-12-13T17:23:16Z, gap closure 03-11..03-13)_
+_Reviewed: 2026-12-09T22:11:12Z (re-reviewed 2026-12-13T17:23:16Z, gap closure 03-11..03-13; re-reviewed 2026-12-13T20:04:50Z, gap closure 03-14..03-17, diff 892725a..HEAD)_
 _Reviewer: Claude (gsd-code-reviewer)_
 _Depth: standard_
