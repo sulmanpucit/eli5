@@ -203,7 +203,8 @@ if [ "$REAL" = 1 ]; then
     exit 1
   fi
   # WR-09: a fake music bed (test tones) or fake topic source must never pass a real run either.
-  FAKES=$(printf '%s' "$STARTUP" | json '["topics","llm","tts","music","publisher.youtube"].filter((k) => j.providers?.[k] === "fake").join(",")')
+  # WR-05: nor fake stock (testsrc2 colour bars in the cutaway cards); keyless real runs use stock.provider off.
+  FAKES=$(printf '%s' "$STARTUP" | json '["topics","llm","tts","music","stock","publisher.youtube"].filter((k) => j.providers?.[k] === "fake").join(",")')
   if [ -n "$FAKES" ]; then
     echo "docker-smoke: real mode is using fake provider(s): $FAKES" >&2
     exit 1
