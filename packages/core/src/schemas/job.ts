@@ -9,6 +9,8 @@ export const RunOutcomeSchema = z.enum([
   'failed',
   /** VID-06 / D-17: the QA gate blocked the upload. */
   'qa_failed',
+  /** CR-02 (03-14): the publish outcome is unknown; nothing was re-posted; the owner must check the channel. */
+  'needs_attention',
 ]);
 export type RunOutcome = z.infer<typeof RunOutcomeSchema>;
 
