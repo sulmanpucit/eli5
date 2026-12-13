@@ -95,6 +95,8 @@ export type DurationConfig = z.infer<typeof DurationConfigSchema>;
 export const PipelineConfigSchema = z.object({
   /** FND-06: render everything, never call a publisher. ELI5_DRY_RUN / --dry-run also enable it. */
   dryRun: z.boolean().default(false),
+  /** WR-05: allow fake topics/llm/tts/music/stock with a real publisher (testing only; never set for the daily run). */
+  allowFakeContent: z.boolean().default(false),
   maxTopicsPerRun: z.number().int().positive().default(3),
   maxRevisions: z.number().int().nonnegative().default(1),
   /** D-06: writer revisions driven by lint feedback before the fact-check (no verifier cost). */

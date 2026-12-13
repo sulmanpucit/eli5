@@ -23,7 +23,7 @@ import { bundleComposition, renderVideo, resolveGl } from '../stages/render.js';
 import { StockArtifactSchema, clipsForProps, fetchCutaways, stockArtifactValid, stockInputSha, type StockArtifact } from '../stages/stock.js';
 import { UploadFailedError, toUploadSummary, uploadStage } from '../stages/upload.js';
 import { runStage, sha256File, sha256Json, type JobCtx } from './checkpoint.js';
-import { isKillSwitchOn } from './switches.js';
+import { assertNoFakeContentForPublish, isKillSwitchOn } from './switches.js';
 import { runTopicLoop, type TopicLoopResult } from './topic-loop.js';
 import type { JobStatus, UploadStatus } from '../db/schema.js';
 
@@ -112,6 +112,8 @@ async function openJob(deps: Deps, opts: RunOptions): Promise<{ job: JobRow; res
  */
 export async function runPipeline(deps: Deps, opts: RunOptions = {}): Promise<RunSummary> {
   const { logger, notifier, repo, config } = deps;
+  // WR-05: refuse a real publish with fake content before any job or topic claim exists.
+  assertNoFakeContentForPublish(config, deps.env, opts.dryRun ?? false, logger);
   const { job, resumed } = await openJob(deps, opts);
   const jobId = job.id;
   const jobDir = job.dir;

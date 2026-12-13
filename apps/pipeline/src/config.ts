@@ -26,6 +26,7 @@ export const ENV_OVERRIDES: Record<string, string> = {
   TURSO_DATABASE_URL: 'db.url',
   TURSO_AUTH_TOKEN: 'db.authToken',
   ELI5_DRY_RUN: 'pipeline.dryRun',
+  ELI5_ALLOW_FAKE_CONTENT: 'pipeline.allowFakeContent',
   ELI5_YOUTUBE_PROVIDER: 'publisher.youtube.provider',
   ELI5_YOUTUBE_PRIVACY: 'publisher.youtube.privacy',
   // D-03: render tuning per host (Docker/Actions vs a laptop).
@@ -35,7 +36,7 @@ export const ENV_OVERRIDES: Record<string, string> = {
 };
 
 /** Config paths whose env value is a boolean: '1'/'true' → true, '0'/'false' → false (else zod rejects it). */
-const BOOLEAN_PATHS = new Set(['pipeline.dryRun']);
+const BOOLEAN_PATHS = new Set(['pipeline.dryRun', 'pipeline.allowFakeContent']);
 
 function coerceEnv(dotted: string, value: string): unknown {
   if (!BOOLEAN_PATHS.has(dotted)) return value;
