@@ -19,7 +19,7 @@ export type PreflightTarget = PreflightDbInput | Client;
 
 const isClient = (t: PreflightTarget): t is Client => typeof (t as Client).execute === 'function';
 
-async function withClient<T>(target: PreflightTarget, fn: (c: Client) => Promise<T>): Promise<T> {
+export async function withClient<T>(target: PreflightTarget, fn: (c: Client) => Promise<T>): Promise<T> {
   if (isClient(target)) return fn(target);
   const client = createClient(target.authToken ? { url: target.url, authToken: target.authToken } : { url: target.url });
   try {
@@ -29,7 +29,7 @@ async function withClient<T>(target: PreflightTarget, fn: (c: Client) => Promise
   }
 }
 
-const isNoSuchTable = (e: unknown): boolean => String((e as Error)?.message ?? e).toLowerCase().includes('no such table');
+export const isNoSuchTable = (e: unknown): boolean => String((e as Error)?.message ?? e).toLowerCase().includes('no such table');
 
 /**
  * Ids of non-terminal jobs (running or rendered, WR-01). A DB without a `jobs` table (brand new,
@@ -82,7 +82,8 @@ export class MigrationBlockedError extends Error {
   ) {
     super(
       `pending migration(s) ${pending.join(', ')} not applied: job(s) ${jobIds.join(', ')} still running; ` +
-        'finish or abandon these jobs, then run `pnpm eli5 db migrate`',
+        'finish or abandon these jobs, then run `pnpm eli5 db migrate`' +
+        '; abandon a stranded job with `pnpm eli5 job abandon <id>`',
     );
   }
 }
