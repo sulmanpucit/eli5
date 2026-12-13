@@ -5,6 +5,8 @@ import { AppConfigSchema, YoutubePublisherConfigSchema, type AppConfig } from '@
 import type { Deps } from '../src/container.js';
 import { JobNotResumableError, MAX_AUTO_RESUMES, SimulatedCrash, runPipeline } from '../src/orchestrator/run.js';
 import { canResumeUnder, runModeFor } from '../src/orchestrator/switches.js';
+import { sha256File, sha256Json } from '../src/orchestrator/checkpoint.js';
+import { QA_LOGIC_VERSION } from '../src/stages/qa.js';
 import { makeTestDeps, type TestDeps } from './helpers/deps.js';
 
 // Same media stand-ins as publish-gate.test.ts: this file is about job state, not pixels.
@@ -281,5 +283,144 @@ describe('WR-12 run-mode guard (03-16)', () => {
     const d = (await t.deps.repo.jobs.findRunning())!;
     const summary = await runPipeline(t.deps, {});
     expect(summary.jobId).toBe(d.id);
+  });
+});
+
+describe('CR-03 post-render errors are terminal (03-16)', () => {
+  const QUESTION = 'Why is the sky blue?';
+
+  it('a QA gate that throws on every call ends the job failed in the same run, alerts, and the next run starts fresh', async () => {
+    t = await makeTestDeps();
+    const { deps } = t;
+    const alert = vi.spyOn(deps.notifier, 'alert');
+    const publish = vi.spyOn(deps.publishers.youtube, 'publish');
+
+    const summary = await runPipeline(deps, {
+      qaTestHook: () => {
+        throw new Error('ffprobe exploded');
+      },
+    });
+    expect(summary.outcome).toBe('failed');
+    const job = (await deps.repo.jobs.get(summary.jobId))!;
+    expect(job.status).toBe('failed');
+    expect(job.error).toMatch(/post-render/);
+    expect(job.error).toMatch(/qa/);
+    expect(job.error).toMatch(/ffprobe exploded/);
+    expect(alert).toHaveBeenCalledWith(expect.objectContaining({ level: 'error', stage: 'qa', jobId: summary.jobId }));
+    expect(await deps.repo.jobs.findRunning()).toBeNull();
+    expect(publish).not.toHaveBeenCalled();
+
+    const next = await runPipeline(deps, {});
+    expect(next.jobId).not.toBe(summary.jobId);
+    expect(next.outcome).toBe('published');
+    expect(publish.mock.calls.map((c) => c[0].jobId)).toEqual([next.jobId]);
+  });
+
+  it('a mix error ends the job failed (stage mix) and hands the topic back; at the park cap the topic is parked', async () => {
+    t = await makeTestDeps();
+    const { deps } = t;
+    const mixVideo = vi.mocked((await import('../src/stages/mix.js')).mixVideo);
+    mixVideo.mockRejectedValueOnce(new Error('probe failed'));
+
+    const first = await runPipeline(deps, { topicOverride: QUESTION });
+    expect(first.outcome).toBe('failed');
+    const job = (await deps.repo.jobs.get(first.jobId))!;
+    expect(job.error).toMatch(/post-render error in mix: probe failed/);
+    expect((await deps.repo.topics.get(job.topicId!))?.status).toBe('new');
+
+    // qa.maxQaFailuresPerTopic (2) - 1 earlier failed job: the next failure parks the topic.
+    expect(deps.config.qa.maxQaFailuresPerTopic).toBe(2);
+    mixVideo.mockRejectedValueOnce(new Error('probe failed again'));
+    const second = await runPipeline(deps, { topicOverride: QUESTION });
+    expect(second.outcome).toBe('failed');
+    const job2 = (await deps.repo.jobs.get(second.jobId))!;
+    expect(job2.topicId).toBe(job.topicId);
+    const topic = await deps.repo.topics.get(job.topicId!);
+    expect(topic?.status).toBe('rejected');
+  });
+
+  it('an error thrown during the publish (row "uploading") ends needs_attention, row interrupted, topic used, one publish only', async () => {
+    t = await makeTestDeps();
+    const { deps } = t;
+    const uploads = deps.repo.uploads;
+    const original = uploads.set.bind(uploads);
+    const setSpy = vi.spyOn(uploads, 'set').mockImplementation(async (jobId, platform, patch) => {
+      if (patch.status === 'posted' || patch.status === 'failed') throw new Error('db write failed');
+      return original(jobId, platform, patch);
+    });
+    const publish = vi.spyOn(deps.publishers.youtube, 'publish');
+    const alert = vi.spyOn(deps.notifier, 'alert');
+
+    const summary = await runPipeline(deps, {});
+    expect(summary.outcome).toBe('needs_attention');
+    expect(publish).toHaveBeenCalledTimes(1);
+    expect((await deps.repo.uploads.get(summary.jobId, 'youtube'))?.status).toBe('interrupted');
+    const job = (await deps.repo.jobs.get(summary.jobId))!;
+    expect(job.status).toBe('needs_attention');
+    expect((await deps.repo.topics.get(job.topicId!))?.status).toBe('used');
+    const uploadAlert = alert.mock.calls.map((c) => c[0]).find((a) => a.level === 'error' && a.stage === 'upload');
+    expect(uploadAlert?.message).toMatch(/job abandon/);
+
+    setSpy.mockRestore();
+    const next = await runPipeline(deps, {});
+    expect(next.jobId).not.toBe(summary.jobId);
+    expect(publish.mock.calls.filter((c) => c[0].jobId === summary.jobId)).toHaveLength(1);
+  });
+
+  it('an error thrown after the upload row is posted settles the job as published and never re-posts', async () => {
+    t = await makeTestDeps();
+    const { deps } = t;
+    vi.spyOn(deps.repo.topics, 'markUsed').mockRejectedValueOnce(new Error('db blip'));
+    const publish = vi.spyOn(deps.publishers.youtube, 'publish');
+    const alert = vi.spyOn(deps.notifier, 'alert');
+
+    const summary = await runPipeline(deps, {});
+    expect(summary.outcome).toBe('published');
+    expect((await deps.repo.jobs.get(summary.jobId))?.status).toBe('published');
+    expect(summary.uploads.map((u) => u.status)).toEqual(['posted']);
+    expect(alert).toHaveBeenCalledWith(expect.objectContaining({ level: 'warn', stage: 'upload', jobId: summary.jobId }));
+
+    const next = await runPipeline(deps, {});
+    expect(next.jobId).not.toBe(summary.jobId);
+    expect(publish.mock.calls.filter((c) => c[0].jobId === summary.jobId)).toHaveLength(1);
+  });
+
+  it('SimulatedCrash after mix still rejects and leaves the job rendered', async () => {
+    t = await makeTestDeps();
+    await expect(runPipeline(t.deps, { crashAfter: 'mix' })).rejects.toBeInstanceOf(SimulatedCrash);
+    expect((await t.deps.repo.jobs.findRunning())?.status).toBe('rendered');
+  });
+});
+
+describe('IN-08 QA logic version (03-16)', () => {
+  it('the qa inputSha includes QA_LOGIC_VERSION', async () => {
+    t = await makeTestDeps();
+    const { deps } = t;
+    const summary = await runPipeline(deps, {});
+    const videoSha = await sha256File(summary.videoPath!);
+    const row = await deps.repo.stages.get(summary.jobId, 'qa');
+    expect(row?.inputSha).toBe(sha256Json({ video: videoSha, qa: deps.config.qa, logic: QA_LOGIC_VERSION }));
+  });
+
+  it('a QA pass cached without the logic version is re-checked on resume', async () => {
+    t = await makeTestDeps();
+    const { deps } = t;
+    const runQa = vi.mocked((await import('../src/stages/qa.js')).runQa);
+    await expect(runPipeline(deps, { crashAfter: 'qa' })).rejects.toBeInstanceOf(SimulatedCrash);
+    const job = (await deps.repo.jobs.findRunning())!;
+    const row = (await deps.repo.stages.get(job.id, 'qa'))!;
+    const videoSha = await sha256File(path.join(job.dir, 'video.mp4'));
+    // A pre-IN-08 row: same artifact, inputSha without `logic`.
+    await deps.repo.stages.markDone(job.id, 'qa', {
+      artifactPath: row.artifactPath!,
+      sha256: row.sha256!,
+      inputSha: sha256Json({ video: videoSha, qa: deps.config.qa }),
+    });
+    const before = runQa.mock.calls.length;
+
+    const summary = await runPipeline(deps, {});
+    expect(summary.jobId).toBe(job.id);
+    expect(summary.outcome).toBe('published');
+    expect(runQa.mock.calls.length).toBe(before + 1);
   });
 });
