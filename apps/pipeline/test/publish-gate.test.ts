@@ -3,9 +3,11 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EXIT_CODES } from '../src/exit-codes.js';
 import { runPipeline } from '../src/orchestrator/run.js';
-import { isDryRun, isKillSwitchOn } from '../src/orchestrator/switches.js';
+import { AppConfigSchema, YoutubePublisherConfigSchema, type AppConfig } from '@eli5/core';
+import { ConfigError } from '../src/config.js';
+import { assertNoFakeContentForPublish, fakeContentProviders, isDryRun, isKillSwitchOn } from '../src/orchestrator/switches.js';
 import { buildMetadata } from '../src/stages/metadata.js';
-import { makeTestDeps, type TestDeps } from './helpers/deps.js';
+import { makeTestDeps, silent, type TestDeps } from './helpers/deps.js';
 import { skyBlue } from './helpers/scripts.js';
 
 // The publish gate is about state and switches, not pixels: render.test.ts and e2e cover rendering.
@@ -51,7 +53,7 @@ vi.mock('../src/stages/qa.js', async (importOriginal) => {
   return { ...actual, runQa: vi.fn(async () => ({ passed: true, checks: [], videoSha256: 'stand-in', qaMs: 0, grabsDir: null })) };
 });
 
-const ENV_KEYS =['ELI5_KILL_SWITCH', 'ELI5_DRY_RUN'] as const;
+const ENV_KEYS = ['ELI5_KILL_SWITCH', 'ELI5_DRY_RUN', 'ELI5_ALLOW_FAKE_CONTENT'] as const;
 
 /** WR-08: both publish gates read the container's injected env; tests flip switches there. */
 function setEnv(t: TestDeps, name: string, value: string): void {
@@ -238,5 +240,77 @@ describe('buildMetadata', () => {
     expect(md.description).toContain('#Shorts #ELI5');
     expect(md.description.startsWith('Light dark balways/b.')).toBe(true);
     expect(md.tags).toEqual(['eli5', 'explained', 'science-nature']);
+  });
+});
+
+describe('WR-05: no fake content on a real publish', () => {
+  const REAL_YT = YoutubePublisherConfigSchema.parse({ provider: 'youtube' });
+  /** All content real except stock (fake), publisher real. */
+  const realButFakeStock = (over: Partial<AppConfig['pipeline']> = {}): AppConfig => {
+    const base = AppConfigSchema.parse({});
+    return {
+      ...base,
+      topics: { ...base.topics, provider: 'seed-file' },
+      llm: { ...base.llm, provider: 'anthropic' },
+      tts: { ...base.tts, provider: 'edge' },
+      music: { ...base.music, provider: 'library' },
+      stock: { ...base.stock, provider: 'fake' },
+      publisher: { youtube: REAL_YT },
+      pipeline: { ...base.pipeline, ...over },
+    } as AppConfig;
+  };
+  const warnSpy = () => vi.spyOn(silent, 'warn');
+
+  let t: TestDeps | undefined;
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await t?.cleanup();
+    t = undefined;
+  });
+
+  it('fakeContentProviders lists fake content providers in fixed order', () => {
+    expect(fakeContentProviders(AppConfigSchema.parse({}))).toEqual(['topics', 'llm', 'tts', 'music', 'stock']);
+    const cfg = realButFakeStock();
+    expect(fakeContentProviders(cfg)).toEqual(['stock']);
+    expect(fakeContentProviders({ ...cfg, stock: { ...cfg.stock, provider: 'off' } })).toEqual([]);
+  });
+
+  it('a fake publisher never trips the guard, whatever the content providers are', () => {
+    expect(() => assertNoFakeContentForPublish(AppConfigSchema.parse({}), {}, false, silent)).not.toThrow();
+  });
+
+  it('a real publisher with fake stock (not dry-run) throws ConfigError naming stock and the fixes', () => {
+    const f = () => assertNoFakeContentForPublish(realButFakeStock(), {}, false, silent);
+    expect(f).toThrow(ConfigError);
+    expect(f).toThrow(/stock/);
+    expect(f).toThrow(/allowFakeContent/);
+    expect(f).toThrow(/stock\.provider off/);
+  });
+
+  it('dry-run (config, flag or ELI5_DRY_RUN=1) lifts the guard', () => {
+    expect(() => assertNoFakeContentForPublish(realButFakeStock({ dryRun: true }), {}, false, silent)).not.toThrow();
+    expect(() => assertNoFakeContentForPublish(realButFakeStock(), {}, true, silent)).not.toThrow();
+    expect(() => assertNoFakeContentForPublish(realButFakeStock(), { ELI5_DRY_RUN: '1' }, false, silent)).not.toThrow();
+  });
+
+  it('pipeline.allowFakeContent lifts the guard and warns once with the fake provider list', () => {
+    const warn = warnSpy();
+    expect(() => assertNoFakeContentForPublish(realButFakeStock({ allowFakeContent: true }), {}, false, silent)).not.toThrow();
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]![0]).toEqual({ fakeProviders: ['stock'] });
+  });
+
+  it('ELI5_ALLOW_FAKE_CONTENT=1 sets pipeline.allowFakeContent', async () => {
+    t = await makeTestDeps({ env: { ELI5_ALLOW_FAKE_CONTENT: '1' } });
+    expect(t.deps.config.pipeline.allowFakeContent).toBe(true);
+  });
+
+  it('runPipeline with a real publisher and fake content rejects before any job is created', async () => {
+    t = await makeTestDeps();
+    const publish = vi.spyOn(t.deps.publishers.youtube, 'publish');
+    const deps = { ...t.deps, config: { ...t.deps.config, publisher: { youtube: REAL_YT } } };
+    await expect(runPipeline(deps, {})).rejects.toBeInstanceOf(ConfigError);
+    expect(publish).not.toHaveBeenCalled();
+    expect(await t.deps.repo.jobs.findRunning()).toBeNull();
   });
 });
