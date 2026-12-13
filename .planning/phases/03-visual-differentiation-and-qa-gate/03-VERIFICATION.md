@@ -1,20 +1,36 @@
 ---
 phase: 03-visual-differentiation-and-qa-gate
-verified: 2026-12-09T23:00:00Z
+verified: 2026-12-13T12:00:00Z
+re_verification:
+  previous_status: gaps_found
+  gaps_closed: ["CR-01 (qa.ts clamp + drift end check, 03-11)", "WR-05 (03-12)", "WR-01 (03-13)"]
+  gaps_remaining: ["CR-02", "CR-03"]
 status: gaps_found
-score: 3/4 roadmap success criteria verified (SC4 partial: CR-01)
+score: 4/4 roadmap success criteria verified; 2 new regression gaps (CR-02, CR-03) against core value
 overrides_applied: 0
 gaps:
-  - truth: "A render that fails any QA check blocks the upload and alerts the operator (duration, loudness, black/frozen, caption-audio drift, resolution)"
-    status: partial
-    reason: "CR-01 confirmed in code. A voice track that goes silent mid-video while captions continue passes dead_air (silence reaching EOF is dropped by the `s.end < durationSec - EOF_EPSILON_SEC` filter, qa.ts:158) and drift (end check only runs when onsets >= minOnsets, qa.ts:181-193, otherwise passed:true 'insufficient onsets'). Coverage, duration and loudness also pass. The video is uploaded."
+  - truth: "No video is published twice; automatic resume of a 'rendered' job never re-publishes (core value: reliable, original, one video/day)"
+    status: failed
+    reason: "CR-02 confirmed in apps/pipeline/src/stages/upload.ts:107,135: only status 'posted' short-circuits; an 'uploading' row left by a crash is re-published on the next cron resume (findRunning now includes 'rendered', repo.ts:188). Duplicate Short risks YPP repetitive-content policy."
     artifacts:
-      - path: "apps/pipeline/src/stages/qa.ts"
-        issue: "dead_air excludes EOF-reaching silences even when they start long before the last caption; drift end check skipped below minOnsets"
+      - path: "apps/pipeline/src/stages/upload.ts"
+        issue: "existing.status 'uploading' treated as fresh upload"
     missing:
-      - "Clamp silences to the speech window (start < lastCaptionEnd, measure to min(end, lastCaptionEnd)) instead of dropping EOF-reaching ones"
-      - "Always evaluate the drift end check (|lastCaptionEnd - voiceEnd| <= maxEndMs) regardless of onset count"
-      - "Regression test: voice silent from ~20s to end with captions to ~70s must fail QA"
+      - "On resume with uploads row 'uploading', do not auto-publish: reconcile via YouTube (search/list by title or stored upload session) or mark job needs_attention and alert"
+      - "Regression test: crash between 'uploading' and 'posted' then resume must not call publish"
+  - truth: "A deterministic post-render failure does not block all future daily runs"
+    status: failed
+    reason: "CR-03 confirmed: run.ts:100 resumes findRunning() job with no attempt cap, no alert, no qa_failed conversion of thrown errors; no abandon command (WR-13). A poison 'rendered' job halts publishing every day."
+    artifacts:
+      - path: "apps/pipeline/src/orchestrator/run.ts"
+        issue: "unbounded resume of same job"
+      - path: "apps/pipeline/src/db/repo.ts"
+        issue: "findRunning has no attempt/age bound"
+    missing:
+      - "Resume cap (e.g. 2-3) then mark job failed + notifier.alert and start a fresh job"
+      - "Wrap post-render stages (qa/cover/upload prep) so thrown errors become a terminal status + alert"
+      - "pnpm eli5 job abandon <id> (refuse if upload 'uploading'), unblock migration guard (WR-13)"
+      - "Dry-run/fake-publisher jobs must not be resumable by a real run (review section ~403)"
 human_verification:
   - test: "Run one real stock-enabled job with Pexels/Pixabay keys and inspect the cutaway card and stock_clips attribution rows"
     expected: "0-2 framed cutaway cards with relevant footage; attribution recorded per clip; live host allowlist (A1) accepts real CDN hosts"
@@ -101,3 +117,7 @@ One blocking gap: CR-01 in `stages/qa.ts`. Everything else the phase promised ex
 
 _Verified: 2026-12-09_
 _Verifier: Claude (gsd-verifier)_
+
+## Re-verification 2026-12-13
+
+CR-01, WR-01, WR-05 closed (code and tests checked; see 03-REVIEW.md resolved notes). Plan 03-13's WR-01 fix made 'rendered' jobs auto-resume, which introduced CR-02 (duplicate publish after mid-upload crash) and CR-03 (poison job blocks every run). Both confirmed in code (upload.ts:107; run.ts:100, repo.ts:188; no resume cap anywhere). These directly violate the core value, so status stays gaps_found. Human items (stock keys, live thumbnail) remain. Also open: WR-13, IN-08. Run `/gsd-plan-phase 03 --gaps`.
