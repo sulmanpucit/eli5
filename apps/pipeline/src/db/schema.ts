@@ -15,7 +15,18 @@ export const JOB_STATUSES = [
   'exhausted',
   /** VID-06 / D-17: the QA gate blocked the upload after its one free retry. */
   'qa_failed',
+  /**
+   * CR-02: the publish outcome is unknown (a crash between 'uploading' and 'posted'); terminal, never resumed
+   * or re-published automatically; the owner checks the channel and clears it with `pnpm eli5 job abandon <id>`.
+   */
+  'needs_attention',
 ] as const;
+/**
+ * CR-02/CR-03 (03-14): the publish mode a job was created under. Only 'publish' (and 'publish_fake_content'
+ * under pipeline.allowFakeContent) jobs may be resumed by a real publishing run (WR-12). Null on rows created
+ * before 0004 (treated as not resumable by a publishing run).
+ */
+export const JOB_RUN_MODES = ['publish', 'publish_fake_content', 'dry_run', 'fake_publisher'] as const;
 /** VID-05 / D-19: custom thumbnail outcome per upload. */
 export const THUMBNAIL_STATUSES = ['set', 'unsupported', 'pending', 'failed'] as const;
 export const UPLOAD_STATUSES = [
@@ -25,6 +36,8 @@ export const UPLOAD_STATUSES = [
   'failed',
   'skipped_dry_run',
   'blocked_kill_switch',
+  /** CR-02: a previous publish attempt never recorded its result (process killed mid-publish); never re-posted automatically. */
+  'interrupted',
 ] as const;
 
 export const topics = sqliteTable('topics', {
@@ -62,6 +75,10 @@ export const jobs = sqliteTable('jobs', {
   dir: text().notNull(),
   status: text({ enum: JOB_STATUSES }).notNull(),
   error: text(),
+  /** CR-03: automatic resumes by findRunning (not --job); capped in openJob. */
+  resumeAttempts: integer().notNull().default(0),
+  /** CR-02/CR-03: the run mode that created the job (see JOB_RUN_MODES); null for rows created before 0004. */
+  runMode: text({ enum: JOB_RUN_MODES }),
   createdAt: text().notNull(),
   updatedAt: text().notNull(),
 });
@@ -168,6 +185,7 @@ export const oauthTokens = sqliteTable(
 export type TopicStatus = (typeof TOPIC_STATUSES)[number];
 export type PairVerdict = (typeof PAIR_VERDICTS)[number];
 export type JobStatus = (typeof JOB_STATUSES)[number];
+export type JobRunMode = (typeof JOB_RUN_MODES)[number];
 export type UploadStatus = (typeof UPLOAD_STATUSES)[number];
 export type TopicRow = typeof topics.$inferSelect;
 export type JobRow = typeof jobs.$inferSelect;

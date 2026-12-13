@@ -1,4 +1,4 @@
-import { and, count, desc, eq, inArray, isNotNull, ne } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, isNotNull, ne, sql } from 'drizzle-orm';
 import type { Topic, Variation } from '@eli5/core';
 import type { Db } from './client.js';
 import {
@@ -12,6 +12,7 @@ import {
   topics,
   uploads,
   type JobRow,
+  type JobRunMode,
   type JobStageRow,
   type JobStatus,
   type JobVariationRow,
@@ -178,13 +179,37 @@ export function createRepo(db: Db) {
     },
 
     jobs: {
-      async create({ id, topicId = null, dir }: { id: string; topicId?: string | null; dir: string }): Promise<JobRow> {
+      async create({
+        id,
+        topicId = null,
+        dir,
+        runMode = null,
+      }: {
+        id: string;
+        topicId?: string | null;
+        dir: string;
+        /** CR-02/CR-03 (03-14): the run mode creating this job; null when unknown. */
+        runMode?: JobRunMode | null;
+      }): Promise<JobRow> {
         const ts = now();
-        const row: JobRow = { id, topicId, dir, status: 'running', error: null, createdAt: ts, updatedAt: ts };
+        const row: JobRow = {
+          id,
+          topicId,
+          dir,
+          status: 'running',
+          error: null,
+          resumeAttempts: 0,
+          runMode,
+          createdAt: ts,
+          updatedAt: ts,
+        };
         await db.insert(jobs).values(row);
         return row;
       },
-      /** The most recent non-terminal job (running or rendered): a crashed, killed or thrown run (WR-01). */
+      /**
+       * The most recent non-terminal job (running or rendered): a crashed, killed or thrown run (WR-01).
+       * needs_attention (CR-02) is terminal and never returned here.
+       */
       async findRunning(): Promise<JobRow | null> {
         return (
           (await db
@@ -197,6 +222,16 @@ export function createRepo(db: Db) {
       },
       async get(id: string): Promise<JobRow | null> {
         return (await db.select().from(jobs).where(eq(jobs.id, id)).get()) ?? null;
+      },
+      /** CR-03: count one automatic resume; returns the new count. */
+      async bumpResumeAttempts(id: string): Promise<number> {
+        await db
+          .update(jobs)
+          .set({ resumeAttempts: sql`${jobs.resumeAttempts} + 1`, updatedAt: now() })
+          .where(eq(jobs.id, id));
+        const row = await db.select({ n: jobs.resumeAttempts }).from(jobs).where(eq(jobs.id, id)).get();
+        if (!row) throw new Error(`job ${id} missing`);
+        return row.n;
       },
       async setTopic(id: string, topicId: string): Promise<void> {
         await db.update(jobs).set({ topicId, updatedAt: now() }).where(eq(jobs.id, id));
