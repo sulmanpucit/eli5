@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: Completed 03-14-PLAN.md
-last_updated: "2026-12-13T18:41:49.292Z"
+stopped_at: Completed 03-15-PLAN.md
+last_updated: "2026-12-13T18:56:33.275Z"
 last_activity: 2026-12-13
 progress:
   total_phases: 6
   completed_phases: 2
   total_plans: 30
-  completed_plans: 26
+  completed_plans: 27
   percent: 33
 ---
 
@@ -26,9 +26,9 @@ See: .planning/PROJECT.md (updated 2026-10-29)
 ## Current Position
 
 Phase: 03 (visual-differentiation-and-qa-gate) — EXECUTING (gap closure 03-14..03-18)
-Plan: 14 of 18 complete
-Status: Ready to execute 03-15
-Last activity: 2026-12-13 -- Completed 03-14 (jobs resume guard state, migration 0004)
+Plan: 15 of 18 complete
+Status: Ready to execute 03-17 (then 03-16)
+Last activity: 2026-12-13 -- Completed 03-15 (CR-02: interrupted publish never re-posted)
 
 Progress: [██░░░░░░░░] 17% (1 of 6 phases)
 
@@ -68,6 +68,7 @@ Progress: [██░░░░░░░░] 17% (1 of 6 phases)
 | Phase 03 P12 | 20 min | 3 tasks | 14 files |
 | Phase 03 P13 | 20min | 1 tasks | 4 files |
 | Phase 03 P14 | 27 min | 2 tasks | 8 files |
+| Phase 03 P15 | 15 min | 1 tasks | 3 files |
 
 ## Accumulated Context
 
@@ -112,6 +113,7 @@ Recent decisions affecting current work:
 - [Phase 03]: 'rendered' is a non-terminal job status: auto-resumed and blocks pending migrations like 'running' (WR-01)
 - [Phase 03]: 03-14: Migration 0004 (generated, additive) adds jobs.resumeAttempts/runMode; legacy rows get runMode NULL (fail closed for publishing resumes)
 - [Phase 03]: 03-14: needs_attention is a terminal job status and run outcome (exit 4); upload status interrupted; findRunning unchanged
+- [Phase 03]: 03-15: CR-02 closed fail-closed: an 'uploading'/'interrupted' upload row is never re-posted; job ends needs_attention + error alert, topic burned; no YouTube reconciliation, no --force-republish
 
 ### Phase 2 live run
 
@@ -146,6 +148,6 @@ Recent decisions affecting current work:
 
 ## Session Continuity
 
-Last session: 2026-12-13T18:41:49.289Z
-Stopped at: Completed 03-14-PLAN.md
+Last session: 2026-12-13T18:56:33.271Z
+Stopped at: Completed 03-15-PLAN.md
 Resume file: None
