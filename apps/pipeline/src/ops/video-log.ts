@@ -1,5 +1,7 @@
-import type { PublishMetadata, Topic } from '@eli5/core';
-import type { JobStageRow, JobVariationRow, VideoLogRow } from '../db/schema.js';
+import type { Notifier, PublishMetadata, Topic } from '@eli5/core';
+import type { Repo, VideoLogEntry } from '../db/repo.js';
+import type { JobStageRow, JobVariationRow, UploadRow, VideoLogRow } from '../db/schema.js';
+import type { Logger } from '../logger.js';
 import type { FactCheckStats } from '../orchestrator/topic-loop.js';
 
 /** USD per million tokens for one model (llm.pricing in config, D-19). */
@@ -124,4 +126,115 @@ export function buildVideoLogRow(x: BuildVideoLogInput): VideoLogRow {
     createdAt: ts,
     updatedAt: ts,
   };
+}
+
+/** The upload fields the short form needs. */
+export type ShortUpload = Pick<UploadRow, 'status' | 'url' | 'publishAt'>;
+
+export interface FormatShortOptions {
+  /** Include the URL as the last line (default true). The Telegram alert passes it as event.url instead. */
+  includeUrl?: boolean;
+  /** Used when there is no video_log row (the title-only form). */
+  title?: string | null;
+}
+
+/** '$0.42' at 10 cents and above, '$0.0123' below (haiku runs cost fractions of a cent). */
+export function formatUsd(usd: number): string {
+  return `$${usd >= 0.1 ? usd.toFixed(2) : usd.toFixed(4)}`;
+}
+
+/** HH:MM UTC of an ISO time, or the raw text when it does not parse. */
+function hhmmUtc(iso: string): string {
+  const t = new Date(iso);
+  return Number.isNaN(t.getTime()) ? iso : `${t.toISOString().slice(11, 16)} UTC`;
+}
+
+function headline(upload: ShortUpload | null): string {
+  if (!upload) return 'Not uploaded';
+  if (upload.status !== 'posted') return `Upload ${upload.status}`;
+  return upload.publishAt ? `Scheduled ${hhmmUtc(upload.publishAt)}` : 'Published';
+}
+
+/**
+ * D-14 / D-19: the short form shared by the success alert and `pnpm eli5 log`. Plain text (the Telegram
+ * adapter escapes every value, T-04-07-01):
+ *   Scheduled 14:00 UTC — <question>      (or 'Published — <question>')
+ *   74s · $0.0123 · fact-check 5/5
+ *   <url>
+ * Without a video_log row it degrades to the headline with the title, then the URL.
+ */
+export function formatShort(row: VideoLogRow | null, upload: ShortUpload | null, opts: FormatShortOptions = {}): string {
+  const includeUrl = opts.includeUrl ?? true;
+  const lines: string[] = [];
+  if (row) {
+    lines.push(`${headline(upload)} — ${row.question ?? row.title ?? row.jobId}`);
+    const dur = row.durationMs === null ? '?s' : `${Math.round(row.durationMs / 1000)}s`;
+    const cost = row.costUsd === null ? '$?' : formatUsd(row.costUsd);
+    const fc = row.factcheckClaims === null ? 'fact-check ?' : `fact-check ${row.factcheckPassing ?? '?'}/${row.factcheckClaims}`;
+    lines.push(`${dur} · ${cost} · ${fc}`);
+  } else {
+    lines.push(`${headline(upload)} — ${opts.title ? `"${opts.title}"` : '(no video log row)'}`);
+  }
+  if (includeUrl && upload?.url) lines.push(upload.url);
+  return lines.join('\n');
+}
+
+export interface NotifyPostedDeps {
+  repo: Pick<Repo, 'videoLog'>;
+  notifier: Notifier;
+  logger?: Logger;
+}
+
+/**
+ * D-14: the one success message per posted upload (fresh publish or reconcile found). Never throws: a
+ * video_log read failure falls back to the title-only form, and the notifier itself never throws.
+ * The URL travels as event.url (its own line in Telegram), so the message omits it.
+ */
+export async function notifyPosted(deps: NotifyPostedDeps, jobId: string, upload: UploadRow, title: string | null = null): Promise<void> {
+  try {
+    let row: VideoLogRow | null = null;
+    try {
+      row = await deps.repo.videoLog.get(jobId);
+    } catch (e) {
+      deps.logger?.warn({ stage: 'upload', error: e instanceof Error ? e.message : String(e) }, 'video log read failed; short alert');
+    }
+    await deps.notifier.alert({
+      level: 'info',
+      stage: 'upload',
+      kind: upload.publishAt ? 'scheduled' : 'published',
+      jobId,
+      ...(upload.url ? { url: upload.url } : {}),
+      ...(upload.publishAt ? { publishAt: upload.publishAt } : {}),
+      message: formatShort(row, upload, { includeUrl: false, title }),
+    });
+  } catch (e) {
+    deps.logger?.warn({ stage: 'upload', error: e instanceof Error ? e.message : String(e) }, 'success alert failed');
+  }
+}
+
+export const LOG_LAST_DEFAULT = 10;
+export const LOG_LAST_MAX = 200;
+
+/** `--last` for `pnpm eli5 log`: default 10, an integer from 1 to 200, else null (exit 64). */
+export function parseLogLast(raw: string | undefined): number | null {
+  if (raw === undefined) return LOG_LAST_DEFAULT;
+  if (!/^\d+$/.test(raw)) return null;
+  const n = Number.parseInt(raw, 10);
+  return n >= 1 && n <= LOG_LAST_MAX ? n : null;
+}
+
+/** The upload the short form shows for a log entry: YouTube first, else the first platform. */
+function primaryUpload(entry: VideoLogEntry): ShortUpload | null {
+  return entry.uploads.find((u) => u.platform === 'youtube') ?? entry.uploads[0] ?? null;
+}
+
+/**
+ * D-19: `pnpm eli5 log [--last N] [--json]`. JSON: the newest N entries (newest first) with their uploads;
+ * text: one formatShort block per entry (plus the job id), separated by blank lines.
+ */
+export async function runLogCommand(repo: Pick<Repo, 'videoLog'>, opts: { last: number; json: boolean }): Promise<string> {
+  const entries = await repo.videoLog.listRecent(opts.last);
+  if (opts.json) return JSON.stringify(entries, null, 2);
+  if (entries.length === 0) return '(no videos logged yet)';
+  return entries.map((e) => `${formatShort(e, primaryUpload(e))}\njob ${e.jobId}`).join('\n\n');
 }

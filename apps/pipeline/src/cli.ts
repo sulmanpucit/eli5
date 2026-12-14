@@ -27,6 +27,7 @@ import { JOB_ID_RE, youtubeFind, youtubeRecent } from './youtube-find.js';
 import { createCompositeNotifier } from './adapters/notify/composite.js';
 import { createConsoleNotifier } from './adapters/notify/console.js';
 import { planRun, runSlot } from './ops/publish-run.js';
+import { parseLogLast, runLogCommand } from './ops/video-log.js';
 
 const USAGE = `Usage: pnpm eli5 <command> [options]
 
@@ -87,6 +88,9 @@ Commands:
                                catch-up marks the slot skipped and alerts (D-11, no backlog). Prints
                                {action, reason, slot, rampLevel, killSwitch, run} as the last line; exit code
                                follows run.outcome (0 when skipped). --slot <i> runs today's slot i now.
+  log [--last N] [--json]  D-19: per-video metadata log (topic, hook, template, voice, theme, duration, fact-check, cost, post ids).
+                               Read-only; newest first, N from 1 to 200 (default 10). --json prints the rows
+                               with their uploads (post id, URL, visibility, publishAt).
 `;
 
 
@@ -134,6 +138,7 @@ async function main(argv: string[]): Promise<number> {
   const isYoutubeRecent = command === 'youtube' && sub === 'recent';
   const isSlotPlan = command === 'slot' && sub === 'plan';
   const isPublish = command === 'publish' && sub === undefined;
+  const isLog = command === 'log' && sub === undefined;
   if (
     values.help ||
     (!isRun &&
@@ -150,10 +155,18 @@ async function main(argv: string[]): Promise<number> {
       !isYoutubeFind &&
       !isYoutubeRecent &&
       !isSlotPlan &&
-      !isPublish)
+      !isPublish &&
+      !isLog)
   ) {
     process.stderr.write(USAGE);
     return values.help ? 0 : 64;
+  }
+
+  // D-19: validate --last before loading config or opening the DB.
+  const logLast = isLog ? parseLogLast(values.last) : null;
+  if (isLog && logLast === null) {
+    process.stderr.write('log --last must be an integer from 1 to 200\n');
+    return 64;
   }
 
   // T-04-03-05: validate youtube arguments before loading config or touching the API.
@@ -221,6 +234,18 @@ async function main(argv: string[]): Promise<number> {
         { now: new Date(), ...(explicitIndex !== undefined ? { explicitIndex } : {}), trigger: values.trigger ?? null },
       );
       process.stdout.write(JSON.stringify(report) + '\n');
+      return 0;
+    } finally {
+      close();
+    }
+  }
+
+  if (isLog) {
+    // D-19: read-only listing, no adapters. Prints content metadata, costs and post ids only (T-04-07-03).
+    const { db, close } = await openDb(config.db);
+    try {
+      const out = await runLogCommand(createRepo(db), { last: logLast as number, json: values.json ?? false });
+      process.stdout.write(out + '\n');
       return 0;
     } finally {
       close();
