@@ -23,6 +23,12 @@ export interface UploadStageOptions {
   publishAt?: string | null;
   /** PUB-07: the platform to publish to (default 'youtube'); its publisher must exist in deps.publishers. */
   platform?: PlatformId;
+  /**
+   * D-16 (04-08): false when the rendered video file is not available (the 14-day artifact expired or could not
+   * be downloaded). The upload can still be reconciled (found -> posted), but any path that would call publish
+   * ends needs_attention ('rendered video artifact missing'); a re-render is never automatic. Default true.
+   */
+  videoAvailable?: boolean;
 }
 
 /**
@@ -264,6 +270,21 @@ export async function uploadStage(
     }
   }
 
+  // (a3) D-05 (04-08): a definitive refusal ('failed': nothing can be live) is retried without a lookup, but the
+  // attempts cap still applies, so a repeatedly rejected video is never re-sent forever.
+  if (existing?.status === 'failed' && existing.attempts >= 1 + config.reconcile.maxAutoReuploads) {
+    const reason = `upload rejected ${existing.attempts} times; automatic retry cap reached (D-05)`;
+    log.error({ stage: 'upload', attempts: existing.attempts }, 'failed upload at the retry cap; not re-sending');
+    const row = await repo.uploads.set(job.id, platform, { status: 'failed', lastError: `${reason}: ${existing.lastError ?? ''}`.slice(0, 1000) });
+    await notifier.alert({
+      level: 'error',
+      stage: 'upload',
+      jobId: job.id,
+      message: `YouTube upload for job ${job.id} needs attention: ${reason}. Title: "${title}". Last error: ${existing.lastError ?? 'n/a'}`.slice(0, 2000),
+    });
+    throw new UploadNeedsAttentionError(`upload needs attention: ${reason}`, row);
+  }
+
   // (b) Dry-run.
   if (isDryRun(config, deps.env, opts.dryRun ?? false)) {
     log.info({ stage: 'upload' }, 'dry-run: skipping publish');
@@ -279,6 +300,25 @@ export async function uploadStage(
 
   // (c) Kill switch.
   if (isKillSwitchOn(config, deps.env)) return block();
+
+  // (c2) D-16 (04-08): every path that reaches here would publish. Without the rendered file it cannot: record
+  // why (the row stays 'interrupted' so the evidence and attempts are kept), alert, and stop. Never re-render.
+  if (opts.videoAvailable === false) {
+    const reason = 'rendered video artifact missing; re-render is not automatic';
+    log.error({ stage: 'upload', attempts: existing?.attempts ?? 0 }, 'rendered video artifact missing; cannot publish');
+    const row = await repo.uploads.set(job.id, platform, { status: 'interrupted', lastError: 'rendered video artifact missing' });
+    await notifier.alert({
+      level: 'error',
+      stage: 'upload',
+      jobId: job.id,
+      message: (
+        `YouTube upload for job ${job.id} needs attention: rendered video artifact missing (the 14-day artifact ` +
+        `expired or could not be downloaded). Nothing was posted. Title: "${title}". ` +
+        `Publish it with \`pnpm eli5 upload retry --job ${job.id} --video <path>\` or clear it with \`pnpm eli5 job abandon ${job.id}\`.`
+      ).slice(0, 2000),
+    });
+    throw new UploadNeedsAttentionError(reason, row);
+  }
 
   // (d) D-06: persist intent before the call.
   await repo.uploads.set(job.id, platform, {

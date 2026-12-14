@@ -22,7 +22,8 @@ import { buildRenderProps } from '../stages/props.js';
 import { QA_LOGIC_VERSION, QaArtifactSchema, classifyQaFailures, describeQaFailures, runQa, type QaArtifact } from '../stages/qa.js';
 import { bundleComposition, renderVideo, resolveGl } from '../stages/render.js';
 import { StockArtifactSchema, clipsForProps, fetchCutaways, stockArtifactValid, stockInputSha, type StockArtifact } from '../stages/stock.js';
-import { UploadFailedError, UploadInterruptedError, UploadNeedsAttentionError, toUploadSummary, uploadStage } from '../stages/upload.js';
+import { settleUpload } from '../stages/publish-upload.js';
+import { toUploadSummary, uploadStage } from '../stages/upload.js';
 import { runStage, sha256File, sha256Json, type JobCtx } from './checkpoint.js';
 import {
   PLATFORM_ORDER,
@@ -36,7 +37,7 @@ import {
 } from './switches.js';
 import { runTopicLoop, type TopicLoopResult } from './topic-loop.js';
 import { buildVideoLogRow } from '../ops/video-log.js';
-import type { JobStatus, UploadStatus } from '../db/schema.js';
+import type { JobStatus } from '../db/schema.js';
 
 export interface RunOptions {
   /** CLI `--topic`: use this question instead of asking the topic source (new jobs only). */
@@ -643,33 +644,9 @@ export async function runPipeline(deps: Deps, opts: RunOptions = {}): Promise<Ru
         publishAt: opts.publishAt ?? null,
       });
     } catch (e) {
-      if (e instanceof UploadInterruptedError) {
-        // D-03 / WR-14: the outcome may be live. Burn the topic; the next run reconciles with YouTube first (D-01).
-        await repo.topics.markUsed(topic.id);
-        await repo.jobs.setStatus(jobId, 'upload_pending', `upload outcome unknown: ${e.message}`.slice(0, 1000));
-        log.warn({ stage: 'upload', error: e.message }, 'upload outcome unknown; job upload_pending');
-        await notifier.alert({
-          level: 'warn',
-          stage: 'upload',
-          jobId,
-          message: `YouTube upload for job ${jobId} outcome unknown; the next run reconciles with YouTube first (D-01): ${e.message}`.slice(0, 2000),
-        });
-        return { outcome: 'upload_pending', jobId, videoPath: finalVideo.videoPath, timings, uploads: e.upload ? [toUploadSummary(e.upload)] : [] };
-      }
-      if (e instanceof UploadNeedsAttentionError) {
-        // D-01 / D-05: the owner was alerted by uploadStage; nothing was re-posted.
-        await repo.topics.markUsed(topic.id);
-        await repo.jobs.setStatus(jobId, 'needs_attention', e.message.slice(0, 1000));
-        log.error({ stage: 'upload', error: e.message }, 'upload needs attention');
-        return { outcome: 'needs_attention', jobId, videoPath: finalVideo.videoPath, timings, uploads: [toUploadSummary(e.upload)] };
-      }
-      if (!(e instanceof UploadFailedError)) throw e;
-      // A definitive refusal (D-03) keeps burning the topic (retry from the artifact is plan 04-08).
-      await repo.topics.markUsed(topic.id);
-      await repo.jobs.setStatus(jobId, 'failed', `upload failed: ${e.message}`.slice(0, 1000));
-      log.error({ stage: 'upload', error: e.message }, 'upload failed');
-      await notifier.alert({ level: 'error', stage: 'upload', jobId, message: `YouTube upload failed: ${e.message}` });
-      return { outcome: 'failed', jobId, videoPath: finalVideo.videoPath, timings, uploads: [toUploadSummary(e.upload)] };
+      // 04-08: the same settlement as `upload retry` (publish-upload.ts); a non-upload error is rethrown.
+      const settled = await settleUpload(deps, { jobId, topicId: topic.id, error: e, log });
+      return { outcome: settled.outcome, jobId, videoPath: finalVideo.videoPath, timings, uploads: settled.uploads };
     }
 
     // Secondary platforms (none until Phase 6): attempted after the primary, never change the job's settlement.
@@ -689,27 +666,14 @@ export async function runPipeline(deps: Deps, opts: RunOptions = {}): Promise<Ru
     }
 
     postRenderStage = 'settle';
-    // WR-03: a dry run or kill-switch block hands the topic back so the seed is not consumed.
-    // CR-02 / D-01: an interrupted publish may be live, so its topic is burned, never handed back.
-    if (upload.status === 'skipped_dry_run' || upload.status === 'blocked_kill_switch') await repo.topics.markNew(topic.id);
-    else await repo.topics.markUsed(topic.id);
-
-    const status = JOB_STATUS_FOR_UPLOAD[upload.status] ?? 'failed';
-    await repo.jobs.setStatus(
-      jobId,
-      status,
-      status === 'failed'
-        ? `unexpected upload status ${upload.status}`
-        : status === 'upload_pending'
-          ? `upload outcome unknown; reconciled with YouTube on the next run (D-01): ${upload.lastError ?? 'interrupted'}`.slice(0, 1000)
-          : null,
-    );
+    // WR-03 / CR-02 / D-01: topic and job settled by the primary upload row (shared with `upload retry`).
+    const settled = await settleUpload(deps, { jobId, topicId: topic.id, upload, log });
     return {
-      outcome: status,
+      outcome: settled.outcome,
       jobId,
       videoPath: finalVideo.videoPath,
       timings,
-      uploads: [toUploadSummary(upload)],
+      uploads: settled.uploads,
     };
   } catch (e) {
     if (e instanceof SimulatedCrash) throw e;
@@ -794,11 +758,3 @@ export function exhaustedCounts(loop: Extract<TopicLoopResult, { status: 'exhaus
     duplicate: loop.duplicates.length,
   };
 }
-
-const JOB_STATUS_FOR_UPLOAD: Partial<Record<UploadStatus, Exclude<JobStatus, 'running' | 'rendered'>>> = {
-  posted: 'published',
-  skipped_dry_run: 'dry_run_complete',
-  blocked_kill_switch: 'blocked_kill_switch',
-  // D-01: outcome unknown; the next run reconciles with the platform first.
-  interrupted: 'upload_pending',
-};

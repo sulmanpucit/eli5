@@ -1,3 +1,4 @@
+import { existsSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
@@ -28,6 +29,8 @@ import { createCompositeNotifier } from './adapters/notify/composite.js';
 import { createConsoleNotifier } from './adapters/notify/console.js';
 import { planRun, runSlot } from './ops/publish-run.js';
 import { parseLogLast, runLogCommand } from './ops/video-log.js';
+import { acquireLock, releaseLock } from './ops/lock.js';
+import { UploadRetryRefusedError, collectPendingUploads, publishUpload } from './stages/publish-upload.js';
 
 const USAGE = `Usage: pnpm eli5 <command> [options]
 
@@ -88,6 +91,17 @@ Commands:
                                catch-up marks the slot skipped and alerts (D-11, no backlog). Prints
                                {action, reason, slot, rampLevel, killSwitch, run} as the last line; exit code
                                follows run.outcome (0 when skipped). --slot <i> runs today's slot i now.
+  upload pending [--job <id>] [--json]
+                               D-16: no adapters. Moves upload_pending jobs older than reconcile.lookbackHours
+                               (48) to needs_attention (one alert each), then prints the pending uploads a
+                               scheduled run finishes first as JSON [{jobId, status, artifactRunId,
+                               artifactName}]; with --job, that job's record whatever its status.
+  upload retry --job <id> --video <mp4> [--cover <jpg>]
+                               D-16 / OPS-05: publish an already-rendered video without re-rendering, using the
+                               title/description/tags from video_log. Refused (exit 1) unless the job is
+                               upload_pending, failed or needs_attention and the file's sha256 matches the
+                               logged one. Takes the pipeline lease and checks YouTube first (D-01..D-05), so
+                               nothing is double-posted. Prints {outcome, jobId, via, upload} as the last line.
   log [--last N] [--json]  D-19: per-video metadata log (topic, hook, template, voice, theme, duration, fact-check, cost, post ids).
                                Read-only; newest first, N from 1 to 200 (default 10). --json prints the rows
                                with their uploads (post id, URL, visibility, publishAt).
@@ -119,6 +133,9 @@ async function main(argv: string[]): Promise<number> {
       slot: { type: 'string' },
       trigger: { type: 'string' },
       json: { type: 'boolean' },
+      video: { type: 'string' },
+      cover: { type: 'string' },
+      'pending-dir': { type: 'string' },
       help: { type: 'boolean', short: 'h' },
     },
   });
@@ -139,6 +156,8 @@ async function main(argv: string[]): Promise<number> {
   const isSlotPlan = command === 'slot' && sub === 'plan';
   const isPublish = command === 'publish' && sub === undefined;
   const isLog = command === 'log' && sub === undefined;
+  const isUploadPending = command === 'upload' && sub === 'pending';
+  const isUploadRetry = command === 'upload' && sub === 'retry';
   if (
     values.help ||
     (!isRun &&
@@ -156,7 +175,9 @@ async function main(argv: string[]): Promise<number> {
       !isYoutubeRecent &&
       !isSlotPlan &&
       !isPublish &&
-      !isLog)
+      !isLog &&
+      !isUploadPending &&
+      !isUploadRetry)
   ) {
     process.stderr.write(USAGE);
     return values.help ? 0 : 64;
@@ -179,6 +200,22 @@ async function main(argv: string[]): Promise<number> {
     youtubeLast = /^\d+$/.test(values.last) ? Number.parseInt(values.last, 10) : Number.NaN;
     if (!Number.isInteger(youtubeLast) || youtubeLast < 1 || youtubeLast > 100) {
       process.stderr.write('youtube recent --last must be an integer from 1 to 100\n');
+      return 64;
+    }
+  }
+
+  // D-16 / T-04-08-02: validate the job id and the video path before loading config or touching the API.
+  if (isUploadPending && values.job !== undefined && !JOB_ID_RE.test(values.job)) {
+    process.stderr.write('upload pending --job must match ^j_\\d{14}_[0-9a-f]{6}$\n');
+    return 64;
+  }
+  if (isUploadRetry) {
+    if (values.job === undefined || !JOB_ID_RE.test(values.job)) {
+      process.stderr.write('upload retry needs --job <id> matching ^j_\\d{14}_[0-9a-f]{6}$\n');
+      return 64;
+    }
+    if (!values.video || !existsSync(values.video) || !statSync(values.video).isFile()) {
+      process.stderr.write('upload retry needs --video <path> of an existing file\n');
       return 64;
     }
   }
@@ -249,6 +286,65 @@ async function main(argv: string[]): Promise<number> {
       return 0;
     } finally {
       close();
+    }
+  }
+
+  if (isUploadPending) {
+    // D-16: no adapters (the retry workflow's Locate step needs only the DB and Telegram secrets).
+    const { db, close } = await openDb(config.db);
+    try {
+      const repo = createRepo(db);
+      const notifier = createCompositeNotifier(createConsoleNotifier(logger), telegramFromEnv(process.env, logger));
+      const pending = await collectPendingUploads({ repo, config, notifier, logger }, new Date());
+      if (values.job !== undefined) {
+        const job = await repo.jobs.get(values.job);
+        if (!job) {
+          process.stderr.write(`eli5: no job with id ${values.job}\n`);
+          return 1;
+        }
+        process.stdout.write(JSON.stringify({ jobId: job.id, status: job.status, artifactRunId: job.artifactRunId, artifactName: job.artifactName }) + '\n');
+        return 0;
+      }
+      process.stdout.write(JSON.stringify(pending) + '\n');
+      return 0;
+    } finally {
+      close();
+    }
+  }
+
+  if (isUploadRetry) {
+    const jobId = values.job as string;
+    const deps = await buildContainer({ config, logger, env: process.env });
+    // GITHUB_RUN_ID is set by Actions itself (not an owner setting, so not in .env.example).
+    const { GITHUB_RUN_ID: ghaRunId } = process.env;
+    const holder = ghaRunId ? `gha-${ghaRunId}` : `host-${process.pid}`;
+    try {
+      // WR-02 / T-04-08-03: never race a scheduled run (or another retry) on the same job.
+      if (!(await acquireLock(deps.repo, holder, new Date(), config.schedule.lockTtlMinutes * 60_000))) {
+        process.stderr.write('eli5: pipeline lock held by another run; try again when it finishes\n');
+        return 1;
+      }
+      try {
+        const result = await publishUpload(deps, {
+          jobId,
+          videoPath: path.resolve(values.video as string),
+          coverPath: values.cover ? path.resolve(values.cover) : null,
+          logger,
+        });
+        // The result is always the LAST stdout line.
+        process.stdout.write(JSON.stringify(result) + '\n');
+        return EXIT_CODES[result.outcome];
+      } catch (e) {
+        if (e instanceof UploadRetryRefusedError) {
+          process.stderr.write(`eli5: upload retry refused: ${e.message}\n`);
+          return 1;
+        }
+        throw e;
+      } finally {
+        await releaseLock(deps.repo, holder).catch(() => undefined);
+      }
+    } finally {
+      deps.closeDb();
     }
   }
 
