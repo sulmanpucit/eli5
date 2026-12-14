@@ -1,12 +1,10 @@
 import { access } from 'node:fs/promises';
-import { PublishError, type PublishMetadata, type PublishResult, type Publisher, type ThumbnailResult, type UploadSummary } from '@eli5/core';
+import { PublishError, type PlatformId, type PublishMetadata, type PublishResult, type Publisher, type ThumbnailResult, type UploadSummary } from '@eli5/core';
 import type { Deps } from '../container.js';
 import type { JobRow, UploadRow } from '../db/schema.js';
 import type { Logger } from '../logger.js';
 import { decideReconcile, type ReconcileLookup } from '../ops/reconcile.js';
 import { isDryRun, isKillSwitchOn } from '../orchestrator/switches.js';
-
-const PLATFORM = 'youtube';
 
 export interface UploadVideo {
   videoPath: string;
@@ -22,6 +20,8 @@ export interface UploadStageOptions {
   now?: () => Date;
   /** D-08: scheduled go-live time passed to the publisher (ISO). */
   publishAt?: string | null;
+  /** PUB-07: the platform to publish to (default 'youtube'); its publisher must exist in deps.publishers. */
+  platform?: PlatformId;
 }
 
 /**
@@ -84,6 +84,7 @@ export function toUploadSummary(row: UploadRow): UploadSummary {
 async function attachThumbnail(
   deps: Deps,
   publisher: Publisher,
+  platform: PlatformId,
   jobId: string,
   remoteId: string,
   coverPath: string | null | undefined,
@@ -106,7 +107,7 @@ async function attachThumbnail(
     log.warn({ stage: 'upload', remoteId, error: e instanceof Error ? e.message : String(e) }, 'setThumbnail threw; recorded as failed');
   }
   try {
-    await deps.repo.uploads.setThumbnail(jobId, PLATFORM, status);
+    await deps.repo.uploads.setThumbnail(jobId, platform, status);
   } catch (e) {
     log.warn({ stage: 'upload', remoteId, thumbnail: status, error: e instanceof Error ? e.message : String(e) }, 'could not record the thumbnail status');
     return null;
@@ -114,6 +115,17 @@ async function attachThumbnail(
   if (status === 'set') log.info({ stage: 'upload', remoteId, thumbnail: status }, 'thumbnail set');
   else log.warn({ stage: 'upload', remoteId, thumbnail: status }, `thumbnail not set (${status})`);
   return status;
+}
+
+/**
+ * D-21 / PUB-06: the AI-disclosure value the config asks for: publisher.youtube.containsSyntheticMedia on the
+ * real YouTube provider (schema default true); null for the fake or another platform (no such field yet).
+ */
+function intendedAiDisclosure(deps: Deps, platform: PlatformId): boolean | null {
+  if (platform !== 'youtube') return null;
+  const yt = deps.config.publisher.youtube as { provider: string; containsSyntheticMedia?: unknown };
+  if (yt.provider !== 'youtube') return null;
+  return typeof yt.containsSyntheticMedia === 'boolean' ? yt.containsSyntheticMedia : null;
 }
 
 /** Privacy the config asks for. Plan 05 adds publisher.youtube.privacy; the fake has none. */
@@ -167,17 +179,19 @@ export async function uploadStage(
 ): Promise<UploadRow> {
   const { repo, config, notifier } = deps;
   const log = opts.logger;
-  const publisher = deps.publishers.youtube;
+  const platform: PlatformId = opts.platform ?? 'youtube';
+  const publisher = deps.publishers[platform];
+  if (!publisher) throw new Error(`no publisher for platform ${platform}; enable it in publishing.platforms (PUB-07)`);
   const now = opts.now ?? (() => new Date());
   const title = metadata.title.slice(0, 100);
 
   // (a) Never re-post.
-  const existing = await repo.uploads.get(job.id, PLATFORM);
+  const existing = await repo.uploads.get(job.id, platform);
   if (existing?.status === 'posted') {
     log.info({ stage: 'upload', remoteId: existing.remoteId }, 'already posted, not re-publishing');
     // A run killed between 'posted' and the thumbnail call tries the thumbnail once more on resume.
     if (existing.thumbnail === null && existing.remoteId && !isKillSwitchOn(config, deps.env)) {
-      const thumbnail = await attachThumbnail(deps, publisher, job.id, existing.remoteId, opts.coverPath, log);
+      const thumbnail = await attachThumbnail(deps, publisher, platform, job.id, existing.remoteId, opts.coverPath, log);
       if (thumbnail !== null) return { ...existing, thumbnail };
     }
     return existing;
@@ -192,7 +206,7 @@ export async function uploadStage(
 
     if (decision.action === 'posted') {
       const { found } = decision;
-      const row = await repo.uploads.set(job.id, PLATFORM, {
+      const row = await repo.uploads.set(job.id, platform, {
         status: 'posted',
         remoteId: found.remoteId,
         url: found.url,
@@ -209,7 +223,7 @@ export async function uploadStage(
         message: `Interrupted upload found on YouTube and recorded as published: ${found.url} — "${title}"`,
       });
       if (row.thumbnail === null && !isKillSwitchOn(config, deps.env)) {
-        const thumbnail = await attachThumbnail(deps, publisher, job.id, found.remoteId, opts.coverPath, log);
+        const thumbnail = await attachThumbnail(deps, publisher, platform, job.id, found.remoteId, opts.coverPath, log);
         if (thumbnail !== null) return { ...row, thumbnail };
       }
       return row;
@@ -217,7 +231,7 @@ export async function uploadStage(
 
     if (decision.action === 'defer') {
       log.warn({ stage: 'upload', attempts: existing.attempts, reason: decision.reason }, 'interrupted upload not settled yet; reconcile deferred');
-      return repo.uploads.set(job.id, PLATFORM, {
+      return repo.uploads.set(job.id, platform, {
         status: 'interrupted',
         reconcileCheckedAt: checkedIso,
         reconcileFirstMissingAt: decision.firstMissingAt,
@@ -226,7 +240,7 @@ export async function uploadStage(
 
     if (decision.action === 'needs_attention') {
       log.error({ stage: 'upload', attempts: existing.attempts, reason: decision.reason }, 'interrupted upload needs the owner; not re-posting');
-      const row = await repo.uploads.set(job.id, PLATFORM, {
+      const row = await repo.uploads.set(job.id, platform, {
         status: 'interrupted',
         reconcileCheckedAt: checkedIso,
         lastError: decision.reason.slice(0, 1000),
@@ -249,18 +263,18 @@ export async function uploadStage(
     if (isDryRun(config, deps.env, opts.dryRun ?? false) || isKillSwitchOn(config, deps.env)) {
       // Keep the 'interrupted' evidence (and the burned topic): a dry run or the kill switch never re-uploads.
       log.warn({ stage: 'upload' }, 'dry run or kill switch: clearly-missing upload left interrupted, not re-uploaded');
-      return repo.uploads.set(job.id, PLATFORM, { status: 'interrupted', reconcileCheckedAt: checkedIso });
+      return repo.uploads.set(job.id, platform, { status: 'interrupted', reconcileCheckedAt: checkedIso });
     }
   }
 
   // (b) Dry-run.
   if (isDryRun(config, deps.env, opts.dryRun ?? false)) {
     log.info({ stage: 'upload' }, 'dry-run: skipping publish');
-    return repo.uploads.set(job.id, PLATFORM, { status: 'skipped_dry_run' });
+    return repo.uploads.set(job.id, platform, { status: 'skipped_dry_run' });
   }
 
   const block = async (): Promise<UploadRow> => {
-    const row = await repo.uploads.set(job.id, PLATFORM, { status: 'blocked_kill_switch' });
+    const row = await repo.uploads.set(job.id, platform, { status: 'blocked_kill_switch' });
     log.warn({ stage: 'upload' }, 'kill switch is on: publish blocked');
     await notifier.alert({ level: 'warn', stage: 'upload', jobId: job.id, message: 'Kill switch on: upload blocked.' });
     return row;
@@ -270,13 +284,20 @@ export async function uploadStage(
   if (isKillSwitchOn(config, deps.env)) return block();
 
   // (d) D-06: persist intent before the call.
-  await repo.uploads.set(job.id, PLATFORM, {
+  await repo.uploads.set(job.id, platform, {
     status: 'uploading',
     attempts: (existing?.attempts ?? 0) + 1,
     attemptStartedAt: now().toISOString(),
     reconcileFirstMissingAt: null,
     reconcileCheckedAt: null,
     privacyRequested: requestedPrivacy(deps),
+    // D-21 / PUB-06 (T-04-04-02): the intended disclosure is on record before the call; overwritten with what was sent.
+    sentJson: JSON.stringify({
+      platform,
+      aiDisclosure: intendedAiDisclosure(deps, platform),
+      privacy: requestedPrivacy(deps),
+      publishAt: opts.publishAt ?? null,
+    }),
     lastError: null,
   });
 
@@ -291,10 +312,10 @@ export async function uploadStage(
     // Message only: never persist request/response objects (T-01-09).
     const message = errMessage(e);
     if (isDefinitiveRefusal(e)) {
-      const row = await repo.uploads.set(job.id, PLATFORM, { status: 'failed', lastError: message.slice(0, 1000) });
+      const row = await repo.uploads.set(job.id, platform, { status: 'failed', lastError: message.slice(0, 1000) });
       throw new UploadFailedError(message, row);
     }
-    const row = await repo.uploads.set(job.id, PLATFORM, {
+    const row = await repo.uploads.set(job.id, platform, {
       status: 'interrupted',
       lastError: `publish outcome unknown: ${message}`.slice(0, 1000),
     });
@@ -304,7 +325,7 @@ export async function uploadStage(
   // (g) WR-14: record the remote id immediately, OUTSIDE the publish try: a DB failure here is never 'failed'.
   let posted: UploadRow;
   try {
-    posted = await repo.uploads.set(job.id, PLATFORM, {
+    posted = await repo.uploads.set(job.id, platform, {
       status: 'posted',
       remoteId: res.remoteId,
       url: res.url,
@@ -312,24 +333,27 @@ export async function uploadStage(
       privacyReported: res.privacyReported,
       madeForKidsReported: res.madeForKidsReported,
       publishAt: res.publishAt ?? null,
+      // D-21: the non-secret request fields actually sent (ports/publisher.ts contract, T-04-04-04).
+      sentJson: JSON.stringify({ platform, ...res.sent }),
     });
   } catch (dbErr) {
     const message = `posted write failed: ${errMessage(dbErr)}`.slice(0, 1000);
     log.error({ stage: 'upload', remoteId: res.remoteId, error: message }, 'published but the posted write failed; left interrupted');
     let row: UploadRow | null = null;
     try {
-      row = await repo.uploads.set(job.id, PLATFORM, { status: 'interrupted', remoteId: res.remoteId, url: res.url, lastError: message });
+      row = await repo.uploads.set(job.id, platform, { status: 'interrupted', remoteId: res.remoteId, url: res.url, lastError: message });
     } catch (e) {
       log.error({ stage: 'upload', remoteId: res.remoteId, error: errMessage(e) }, 'could not record the interrupted state either');
     }
     throw new UploadInterruptedError(message, row);
   }
-  log.info({ stage: 'upload', remoteId: res.remoteId, sent: res.sent, privacyReported: res.privacyReported }, 'published');
+  const aiDisclosure = typeof res.sent.containsSyntheticMedia === 'boolean' ? res.sent.containsSyntheticMedia : null;
+  log.info({ stage: 'upload', platform, remoteId: res.remoteId, sent: res.sent, privacyReported: res.privacyReported, aiDisclosure }, 'published');
 
   // (h) Success alert (04-07 upgrades the text).
   await notifier.alert({ level: 'info', stage: 'upload', jobId: job.id, message: `Published ${res.url} — "${title}"` });
 
   // (i) VID-05: the cover as the thumbnail, outside the publish try so it can never mark the upload failed.
-  const thumbnail = await attachThumbnail(deps, publisher, job.id, posted.remoteId ?? '', opts.coverPath, log);
+  const thumbnail = await attachThumbnail(deps, publisher, platform, job.id, posted.remoteId ?? '', opts.coverPath, log);
   return thumbnail === null ? posted : { ...posted, thumbnail };
 }

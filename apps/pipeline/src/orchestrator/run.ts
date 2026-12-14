@@ -24,7 +24,16 @@ import { bundleComposition, renderVideo, resolveGl } from '../stages/render.js';
 import { StockArtifactSchema, clipsForProps, fetchCutaways, stockArtifactValid, stockInputSha, type StockArtifact } from '../stages/stock.js';
 import { UploadFailedError, UploadInterruptedError, UploadNeedsAttentionError, toUploadSummary, uploadStage } from '../stages/upload.js';
 import { runStage, sha256File, sha256Json, type JobCtx } from './checkpoint.js';
-import { assertNoFakeContentForPublish, canResumeUnder, isKillSwitchOn, runModeFor } from './switches.js';
+import {
+  PLATFORM_ORDER,
+  assertNoFakeContentForPublish,
+  canResumeUnder,
+  enabledPlatforms,
+  isKillSwitchOn,
+  isPlatformEnabled,
+  primaryPlatform,
+  runModeFor,
+} from './switches.js';
 import { runTopicLoop, type TopicLoopResult } from './topic-loop.js';
 import type { JobStatus, UploadStatus } from '../db/schema.js';
 
@@ -553,9 +562,19 @@ export async function runPipeline(deps: Deps, opts: RunOptions = {}): Promise<Ru
     await opts.beforeUpload?.();
 
     postRenderStage = 'upload';
+    // PUB-07 / D-20: one line with every platform switch, then one line per disabled platform (never blocking).
+    log.info(
+      { stage: 'upload', platforms: Object.fromEntries(PLATFORM_ORDER.map((p) => [p, isPlatformEnabled(config, p) ? 'enabled' : 'disabled'])) },
+      'publishing platforms',
+    );
+    for (const p of PLATFORM_ORDER) {
+      if (!isPlatformEnabled(config, p)) log.info({ stage: 'upload', platform: p, skipped: 'disabled' }, `${p} disabled; skipped`);
+    }
+    const primary = primaryPlatform(config);
     let upload;
     try {
-      upload = await uploadStage(deps, job, finalVideo, metadata, { dryRun: opts.dryRun ?? false, logger: log, coverPath });
+      // The primary platform's row settles the job exactly as before (only YouTube can be enabled until Phase 6).
+      upload = await uploadStage(deps, job, finalVideo, metadata, { dryRun: opts.dryRun ?? false, logger: log, coverPath, platform: primary });
     } catch (e) {
       if (e instanceof UploadInterruptedError) {
         // D-03 / WR-14: the outcome may be live. Burn the topic; the next run reconciles with YouTube first (D-01).
@@ -584,6 +603,16 @@ export async function runPipeline(deps: Deps, opts: RunOptions = {}): Promise<Ru
       log.error({ stage: 'upload', error: e.message }, 'upload failed');
       await notifier.alert({ level: 'error', stage: 'upload', jobId, message: `YouTube upload failed: ${e.message}` });
       return { outcome: 'failed', jobId, videoPath: finalVideo.videoPath, timings, uploads: [toUploadSummary(e.upload)] };
+    }
+
+    // Secondary platforms (none until Phase 6): attempted after the primary, never change the job's settlement.
+    for (const p of enabledPlatforms(config)) {
+      if (p === primary) continue;
+      try {
+        await uploadStage(deps, job, finalVideo, metadata, { dryRun: opts.dryRun ?? false, logger: log, coverPath, platform: p });
+      } catch (e) {
+        log.error({ stage: 'upload', platform: p, error: e instanceof Error ? e.message : String(e) }, 'secondary platform upload did not complete');
+      }
     }
 
     postRenderStage = 'settle';
