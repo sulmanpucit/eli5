@@ -173,6 +173,18 @@ describe('Anthropic LlmClient (CONT-03, CONT-04)', () => {
     expect(f).toMatchObject({ provider: 'anthropic', model: 'claude-sonnet-5-5', promptVersion: factcheckVersion });
   });
 
+  it('D-19: every result carries the token usage from msg.usage', async () => {
+    const w = await client({ ...scriptFixture, usage: { input_tokens: 1200, output_tokens: 800 } }, []).writeScript(writerInput());
+    expect(w.usage).toEqual({ inputTokens: 1200, outputTokens: 800 });
+    const f = await client(factcheckFixture, []).factCheck({ question: 'Why is the sky blue?', script: sampleScript });
+    expect(f.usage).toEqual({ inputTokens: 812, outputTokens: 356 });
+  });
+
+  it('D-19: config defaults carry the haiku and sonnet prices for the cost estimate', () => {
+    expect(cfg.pricing['claude-haiku-5-5']).toEqual({ inputPerMTok: 0.1, outputPerMTok: 0.5 });
+    expect(cfg.pricing['claude-sonnet-5-5']).toEqual({ inputPerMTok: 2, outputPerMTok: 10 });
+  });
+
   it.each(['refusal', 'max_tokens'])('4: stop_reason %s throws LlmOutputError with the role', async (stop) => {
     const res = { ...factcheckFixture, stop_reason: stop };
     const err = await client(res, [])

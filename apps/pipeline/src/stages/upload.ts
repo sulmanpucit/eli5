@@ -4,6 +4,7 @@ import type { Deps } from '../container.js';
 import type { JobRow, UploadRow } from '../db/schema.js';
 import type { Logger } from '../logger.js';
 import { decideReconcile, type ReconcileLookup } from '../ops/reconcile.js';
+import { notifyPosted } from '../ops/video-log.js';
 import { isDryRun, isKillSwitchOn } from '../orchestrator/switches.js';
 
 export interface UploadVideo {
@@ -216,12 +217,8 @@ export async function uploadStage(
         lastError: null,
       });
       log.info({ stage: 'upload', remoteId: found.remoteId, attempts: existing.attempts }, 'interrupted upload found on the platform; recorded as posted');
-      await notifier.alert({
-        level: 'info',
-        stage: 'upload',
-        jobId: job.id,
-        message: `Interrupted upload found on YouTube and recorded as published: ${found.url} — "${title}"`,
-      });
+      // D-14: the same short-form success message as a fresh publish (never throws).
+      await notifyPosted({ repo, notifier, logger: log }, job.id, row, title);
       if (row.thumbnail === null && !isKillSwitchOn(config, deps.env)) {
         const thumbnail = await attachThumbnail(deps, publisher, platform, job.id, found.remoteId, opts.coverPath, log);
         if (thumbnail !== null) return { ...row, thumbnail };
@@ -350,8 +347,8 @@ export async function uploadStage(
   const aiDisclosure = typeof res.sent.containsSyntheticMedia === 'boolean' ? res.sent.containsSyntheticMedia : null;
   log.info({ stage: 'upload', platform, remoteId: res.remoteId, sent: res.sent, privacyReported: res.privacyReported, aiDisclosure }, 'published');
 
-  // (h) Success alert (04-07 upgrades the text).
-  await notifier.alert({ level: 'info', stage: 'upload', jobId: job.id, message: `Published ${res.url} — "${title}"` });
+  // (h) D-14: one short-form success alert (link, topic, duration, cost, go-live time); never throws.
+  await notifyPosted({ repo, notifier, logger: log }, job.id, posted, title);
 
   // (i) VID-05: the cover as the thumbnail, outside the publish try so it can never mark the upload failed.
   const thumbnail = await attachThumbnail(deps, publisher, platform, job.id, posted.remoteId ?? '', opts.coverPath, log);

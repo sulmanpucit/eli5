@@ -15,6 +15,7 @@ import {
   topicPairs,
   topics,
   uploads,
+  videoLog,
   type JobRow,
   type JobRunMode,
   type JobStageRow,
@@ -28,6 +29,7 @@ import {
   type ThumbnailStatus,
   type TopicStatus,
   type UploadRow,
+  type VideoLogRow,
 } from './schema.js';
 
 /** JSON.parse that returns null instead of throwing (a corrupt style row must not crash a run). */
@@ -60,6 +62,10 @@ export interface StageDone extends StageMeta {
 export type UploadPatch = Partial<Omit<UploadRow, 'jobId' | 'platform' | 'updatedAt'>>;
 export type TokenUpsert = Omit<OauthTokenRow, 'updatedAt'>;
 export type SlotPatch = Partial<Omit<SlotRow, 'slotDate' | 'slotIndex' | 'updatedAt'>>;
+/** D-19: the upload fields `pnpm eli5 log` shows next to a video_log row. */
+export type VideoLogUpload = Pick<UploadRow, 'platform' | 'status' | 'remoteId' | 'url' | 'privacyReported' | 'publishAt' | 'sentJson'>;
+export type VideoLogEntry = VideoLogRow & { uploads: VideoLogUpload[] };
+
 export interface PipelineRunStart {
   /** Defaults to a random 'r_<uuid>'. */
   id?: string;
@@ -283,6 +289,10 @@ export function createRepo(db: Db) {
             .get()) ?? null
         );
       },
+      /** Every stage row of a job (D-19 cost estimate reads their meta). */
+      async listForJob(jobId: string): Promise<JobStageRow[]> {
+        return db.select().from(jobStages).where(eq(jobStages.jobId, jobId)).all();
+      },
       async markRunning(jobId: string, stage: string, meta: StageMeta = {}): Promise<void> {
         const set = {
           status: 'running' as const,
@@ -408,6 +418,48 @@ export function createRepo(db: Db) {
           .update(uploads)
           .set({ thumbnail: status, updatedAt: now() })
           .where(and(eq(uploads.jobId, jobId), eq(uploads.platform, platform)));
+      },
+    },
+
+    /** D-19 / OPS-06: one durable row per video that reached the metadata step (written before upload). */
+    videoLog: {
+      /** Upsert keyed by jobId; an existing row keeps its createdAt. Returns the stored row. */
+      async upsert(row: VideoLogRow): Promise<VideoLogRow> {
+        const { jobId, createdAt: _createdAt, ...rest } = row;
+        const set = { ...rest, updatedAt: row.updatedAt };
+        await db.insert(videoLog).values(row).onConflictDoUpdate({ target: videoLog.jobId, set });
+        const stored = await this.get(jobId);
+        if (!stored) throw new Error(`video_log row ${jobId} missing after write`);
+        return stored;
+      },
+      async get(jobId: string): Promise<VideoLogRow | null> {
+        return (await db.select().from(videoLog).where(eq(videoLog.jobId, jobId)).get()) ?? null;
+      },
+      /** The newest `limit` rows (newest first), each with its upload rows (empty when none: a LEFT JOIN). */
+      async listRecent(limit: number): Promise<VideoLogEntry[]> {
+        const rows = await db
+          .select()
+          .from(videoLog)
+          .orderBy(desc(videoLog.createdAt), desc(sql`rowid`))
+          .limit(limit)
+          .all();
+        if (rows.length === 0) return [];
+        const ups = await db
+          .select({
+            jobId: uploads.jobId,
+            platform: uploads.platform,
+            status: uploads.status,
+            remoteId: uploads.remoteId,
+            url: uploads.url,
+            privacyReported: uploads.privacyReported,
+            publishAt: uploads.publishAt,
+            sentJson: uploads.sentJson,
+          })
+          .from(uploads)
+          .where(inArray(uploads.jobId, rows.map((r) => r.jobId)))
+          .orderBy(uploads.platform)
+          .all();
+        return rows.map((r) => ({ ...r, uploads: ups.filter((u) => u.jobId === r.jobId).map(({ jobId: _j, ...u }) => u) }));
       },
     },
 

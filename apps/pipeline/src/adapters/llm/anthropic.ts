@@ -86,7 +86,17 @@ export function createAnthropicLlmClient(cfg: AnthropicLlmConfig, deps: Anthropi
     }
     const checked = spec.schema.safeParse(msg.parsed_output);
     if (!checked.success) throw new LlmOutputError('parse_error', spec.role, `${spec.role} output failed schema validation`);
-    return { output: checked.data, provider: 'anthropic', model: spec.model, promptVersion: spec.prompt.version };
+    // D-19: usage is returned (and stored in the stage meta by the topic loop), not only debug-logged.
+    const usage = msg.usage
+      ? { inputTokens: msg.usage.input_tokens ?? 0, outputTokens: msg.usage.output_tokens ?? 0 }
+      : undefined;
+    return {
+      output: checked.data,
+      provider: 'anthropic',
+      model: spec.model,
+      promptVersion: spec.prompt.version,
+      ...(usage ? { usage } : {}),
+    };
   }
 
   return {

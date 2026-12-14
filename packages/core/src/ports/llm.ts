@@ -8,6 +8,8 @@ export interface LlmResult<T> {
   provider: string;
   model: string;
   promptVersion: string;
+  /** D-19 / OPS-06: token usage reported by the provider (absent for the fake); stored in the stage meta for the cost estimate. */
+  usage?: { inputTokens: number; outputTokens: number };
 }
 
 /** Feedback blocks for a writer revision; each is null when that check did not ask for changes. */
