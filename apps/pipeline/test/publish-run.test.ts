@@ -140,8 +140,8 @@ describe('OPS-01 / OPS-02 / WR-02: slot runs (04-05)', () => {
     vi.mocked(renderVideo).mockRejectedValue(new Error('render exploded'));
     const alert = vi.spyOn(t.deps.notifier, 'alert');
     try {
-      const s = await runSlot(t.deps, { now: clock(`${TODAY}T15:17:00Z`), privacy: 'public' }).catch((e: unknown) => e);
-      if (!(s instanceof Error)) expect(s.run?.outcome).not.toBe('published');
+      const s: unknown = await runSlot(t.deps, { now: clock(`${TODAY}T15:17:00Z`), privacy: 'public' }).catch((e: unknown) => e);
+      if (!(s instanceof Error)) expect((s as Awaited<ReturnType<typeof runSlot>>).run?.outcome).not.toBe('published');
     } finally {
       vi.mocked(renderVideo).mockReset();
     }
