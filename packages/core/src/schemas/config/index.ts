@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { AudioConfigSchema } from './audio.js';
 import { LlmConfigSchema } from './llm.js';
-import { ReconcileConfigSchema } from './ops.js';
+import { ReconcileConfigSchema, ScheduleConfigSchema } from './ops.js';
 import { PublisherConfigSchema } from './publisher.js';
 import { StockConfigSchema } from './stock.js';
 import { TopicsConfigSchema } from './topics.js';
@@ -190,5 +190,7 @@ export const AppConfigSchema = z.object({
   qa: QaConfigSchema.prefault({}),
   /** PUB-05 / D-01 / D-04 / D-05: interrupted-upload reconcile (autoReupload off until plan 04-11). */
   reconcile: ReconcileConfigSchema.prefault({}),
+  /** OPS-01 / OPS-02 (D-07..D-11, WR-02): publish slots, catch-up windows, ramp and the pipeline lease. */
+  schedule: ScheduleConfigSchema.prefault({}),
 });
 export type AppConfig = z.infer<typeof AppConfigSchema>;

@@ -1,4 +1,5 @@
-import { and, count, desc, eq, inArray, isNotNull, ne, sql } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+import { and, count, desc, eq, gte, inArray, isNotNull, lte, ne, sql } from 'drizzle-orm';
 import type { Topic, Variation } from '@eli5/core';
 import type { Db } from './client.js';
 import {
@@ -6,6 +7,9 @@ import {
   jobVariations,
   jobs,
   oauthTokens,
+  opsState,
+  pipelineRuns,
+  slots,
   stockClips,
   stockSearchCache,
   topicPairs,
@@ -18,6 +22,8 @@ import {
   type JobVariationRow,
   type OauthTokenRow,
   type PairVerdict,
+  type PipelineRunRow,
+  type SlotRow,
   type StockClipRow,
   type ThumbnailStatus,
   type TopicStatus,
@@ -53,6 +59,16 @@ export interface StageDone extends StageMeta {
 
 export type UploadPatch = Partial<Omit<UploadRow, 'jobId' | 'platform' | 'updatedAt'>>;
 export type TokenUpsert = Omit<OauthTokenRow, 'updatedAt'>;
+export type SlotPatch = Partial<Omit<SlotRow, 'slotDate' | 'slotIndex' | 'updatedAt'>>;
+export interface PipelineRunStart {
+  /** Defaults to a random 'r_<uuid>'. */
+  id?: string;
+  kind: string;
+  trigger?: string | null;
+  slotDate?: string | null;
+  slotIndex?: number | null;
+  runUrl?: string | null;
+}
 
 export function createRepo(db: Db) {
   return {
@@ -442,6 +458,109 @@ export function createRepo(db: Db) {
             target: [oauthTokens.platform, oauthTokens.accountId],
             set: { ciphertext: row.ciphertext, keyVersion: row.keyVersion, scopes: row.scopes, updatedAt: ts },
           });
+      },
+    },
+
+    /** OPS-01 / OPS-02: one row per daily publish slot. `at` overrides the updatedAt timestamp (tests). */
+    slots: {
+      async get(slotDate: string, slotIndex: number): Promise<SlotRow | null> {
+        return (await db.select().from(slots).where(and(eq(slots.slotDate, slotDate), eq(slots.slotIndex, slotIndex))).get()) ?? null;
+      },
+      /** Upsert by (slotDate, slotIndex). A new row needs goLiveAt; status defaults to 'planned'. */
+      async upsert(slotDate: string, slotIndex: number, patch: SlotPatch, at?: string): Promise<SlotRow> {
+        const ts = at ?? now();
+        const existing = await this.get(slotDate, slotIndex);
+        if (!existing && patch.goLiveAt === undefined) throw new Error(`slot ${slotDate}#${slotIndex}: goLiveAt is required for a new row`);
+        await db
+          .insert(slots)
+          .values({ status: 'planned', attempts: 0, goLiveAt: '', ...patch, slotDate, slotIndex, updatedAt: ts })
+          .onConflictDoUpdate({ target: [slots.slotDate, slots.slotIndex], set: { ...patch, updatedAt: ts } });
+        const row = await this.get(slotDate, slotIndex);
+        if (!row) throw new Error(`slot row ${slotDate}#${slotIndex} missing after write`);
+        return row;
+      },
+      /** Rows with fromDate <= slotDate <= toDate, ordered by date then index. */
+      async listBetween(fromDate: string, toDate: string): Promise<SlotRow[]> {
+        return db
+          .select()
+          .from(slots)
+          .where(and(gte(slots.slotDate, fromDate), lte(slots.slotDate, toDate)))
+          .orderBy(slots.slotDate, slots.slotIndex)
+          .all();
+      },
+    },
+
+    /** OPS-01 / OPS-04: one row per pipeline invocation (plan, publish, catch-up...). Heartbeat reads it. */
+    pipelineRuns: {
+      async start(x: PipelineRunStart, at?: string): Promise<PipelineRunRow> {
+        const row: PipelineRunRow = {
+          id: x.id ?? `r_${randomUUID()}`,
+          kind: x.kind,
+          trigger: x.trigger ?? null,
+          slotDate: x.slotDate ?? null,
+          slotIndex: x.slotIndex ?? null,
+          jobId: null,
+          outcome: null,
+          runUrl: x.runUrl ?? null,
+          startedAt: at ?? now(),
+          finishedAt: null,
+        };
+        await db.insert(pipelineRuns).values(row);
+        return row;
+      },
+      async finish(id: string, x: { outcome: string; jobId?: string | null; kind?: string }, at?: string): Promise<void> {
+        await db
+          .update(pipelineRuns)
+          .set({ outcome: x.outcome, finishedAt: at ?? now(), ...(x.jobId !== undefined ? { jobId: x.jobId } : {}), ...(x.kind ? { kind: x.kind } : {}) })
+          .where(eq(pipelineRuns.id, id));
+      },
+      /** The most recently started run of any of `kinds`, or null. */
+      async latest(kinds: string[]): Promise<PipelineRunRow | null> {
+        if (kinds.length === 0) return null;
+        return (
+          (await db
+            .select()
+            .from(pipelineRuns)
+            .where(inArray(pipelineRuns.kind, kinds))
+            .orderBy(desc(pipelineRuns.startedAt), desc(sql`rowid`))
+            .get()) ?? null
+        );
+      },
+    },
+
+    /** OPS-02 / OPS-04 / WR-02: small JSON key/value state (ramp, heartbeat throttle, pipeline lock). */
+    opsState: {
+      /** Parsed JSON value, or null when absent or unparsable. */
+      async get<T>(key: string): Promise<T | null> {
+        const row = await db.select({ value: opsState.value }).from(opsState).where(eq(opsState.key, key)).get();
+        return (parseJsonOrNull(row?.value) as T | null) ?? null;
+      },
+      async set(key: string, value: unknown, at?: string): Promise<void> {
+        const ts = at ?? now();
+        const text = JSON.stringify(value);
+        await db
+          .insert(opsState)
+          .values({ key, value: text, updatedAt: ts })
+          .onConflictDoUpdate({ target: opsState.key, set: { value: text, updatedAt: ts } });
+      },
+      /**
+       * WR-02 lease: ONE compare-and-set statement (no read-then-write race between two processes on the
+       * same Turso DB). Takes the lease when it is free, expired (until < now) or already ours, then reads
+       * it back. All values are bound parameters.
+       */
+      async tryLease(key: string, holder: string, untilIso: string, nowIso: string): Promise<boolean> {
+        await db.run(sql`
+          INSERT INTO ops_state (key, value, updatedAt)
+          VALUES (${key}, json_object('holder', ${holder}, 'until', ${untilIso}), ${nowIso})
+          ON CONFLICT(key) DO UPDATE SET value = excluded.value, updatedAt = excluded.updatedAt
+          WHERE json_extract(ops_state.value, '$.until') < ${nowIso}
+             OR json_extract(ops_state.value, '$.holder') = ${holder}`);
+        const lease = await this.get<{ holder?: unknown }>(key);
+        return lease?.holder === holder;
+      },
+      /** Delete the lease only when `holder` holds it. */
+      async releaseLease(key: string, holder: string): Promise<void> {
+        await db.run(sql`DELETE FROM ops_state WHERE key = ${key} AND json_extract(value, '$.holder') = ${holder}`);
       },
     },
   };
