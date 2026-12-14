@@ -31,6 +31,9 @@ import { planRun, runSlot } from './ops/publish-run.js';
 import { parseLogLast, runLogCommand } from './ops/video-log.js';
 import { acquireLock, releaseLock } from './ops/lock.js';
 import { UploadRetryRefusedError, collectPendingUploads, publishUpload } from './stages/publish-upload.js';
+import { runHeartbeat } from './ops/heartbeat.js';
+import { writeDump } from './ops/dump.js';
+import { runTokenCheck } from './ops/token-health.js';
 
 const USAGE = `Usage: pnpm eli5 <command> [options]
 
@@ -104,6 +107,20 @@ Commands:
                                upload_pending, failed or needs_attention and the file's sha256 matches the
                                logged one. Takes the pipeline lease and checks YouTube first (D-01..D-05), so
                                nothing is double-posted. Prints {outcome, jobId, via, upload} as the last line.
+  heartbeat                    OPS-04 / D-15: read-only check of the state DB (no adapters, never migrates). Alerts
+                               once (Telegram) when nothing was published or scheduled for heartbeat.silenceHours
+                               (24) while publishing is on, or when no plan/publish/catch-up run happened for
+                               heartbeat.maxRunGapHours (14); repeats at most every throttleHours (6). Records a
+                               'heartbeat' run and prints {alert, reasons, suppressed, ...}. Exit 1 only when
+                               the DB cannot be read.
+  token check                  OPS-07 / D-17: force-refresh the stored YouTube grant and call channels.list(mine)
+                               (1 quota unit). A rotated token is saved encrypted. On any failure (revoked grant,
+                               missing token, wrong or missing TOKEN_ENC_KEY) sends one Telegram alert with the
+                               re-auth command and exits 1; success only logs. Skipped (exit 0) when
+                               publisher.youtube.provider is fake. Prints {ok, accountId, channelId, refreshed}.
+  db dump --out <file.sql.gz>  OPS-08 / D-18: gzip SQL dump of the whole state DB (schema and rows, including
+                               __drizzle_migrations), file mode 0600. Never migrates; prints {tables, rows,
+                               bytes, out} without the DB URL. Restore steps: docs/SETUP.md "Backups and restore".
   log [--last N] [--json]  D-19: per-video metadata log (topic, hook, template, voice, theme, duration, fact-check, cost, post ids).
                                Read-only; newest first, N from 1 to 200 (default 10). --json prints the rows
                                with their uploads (post id, URL, visibility, publishAt).
@@ -160,6 +177,9 @@ async function main(argv: string[]): Promise<number> {
   const isLog = command === 'log' && sub === undefined;
   const isUploadPending = command === 'upload' && sub === 'pending';
   const isUploadRetry = command === 'upload' && sub === 'retry';
+  const isHeartbeat = command === 'heartbeat' && sub === undefined;
+  const isDbDump = command === 'db' && sub === 'dump';
+  const isTokenCheck = command === 'token' && sub === 'check';
   if (
     values.help ||
     (!isRun &&
@@ -179,7 +199,10 @@ async function main(argv: string[]): Promise<number> {
       !isPublish &&
       !isLog &&
       !isUploadPending &&
-      !isUploadRetry)
+      !isUploadRetry &&
+      !isHeartbeat &&
+      !isDbDump &&
+      !isTokenCheck)
   ) {
     process.stderr.write(USAGE);
     return values.help ? 0 : 64;
@@ -220,6 +243,11 @@ async function main(argv: string[]): Promise<number> {
       process.stderr.write('upload retry needs --video <path> of an existing file\n');
       return 64;
     }
+  }
+
+  if (isDbDump && (values.out === undefined || values.out.trim() === '')) {
+    process.stderr.write('db dump needs --out <file.sql.gz>\n');
+    return 64;
   }
 
   // T-04-05-04: --slot is 'auto' or a small integer (range checked against schedule.slotsUtc after config
@@ -277,6 +305,39 @@ async function main(argv: string[]): Promise<number> {
     } finally {
       close();
     }
+  }
+
+  if (isHeartbeat) {
+    // OPS-04 / D-15: raw libSQL, no container or adapters; a DB error propagates (exit 1).
+    const notifier = createCompositeNotifier(createConsoleNotifier(logger), telegramFromEnv(process.env, logger));
+    const report = await runHeartbeat({ db: config.db, config, env: process.env, notifier, now: new Date() });
+    process.stdout.write(JSON.stringify(report) + '\n');
+    return 0;
+  }
+
+  if (isTokenCheck) {
+    // OPS-07 / D-17: no container (no content adapters); every failure, including an unreachable DB, alerts
+    // and exits 1. The report is the LAST stdout line and carries ids only (T-04-09-02).
+    const notifier = createCompositeNotifier(createConsoleNotifier(logger), telegramFromEnv(process.env, logger));
+    const result = await runTokenCheck({
+      config,
+      env: process.env,
+      logger,
+      notifier,
+      makeStore: async (key) => {
+        const { db, close } = await openDb(config.db);
+        return { store: createTokenStore({ repo: createRepo(db), key, logger }), close };
+      },
+    });
+    process.stdout.write(JSON.stringify(result.report) + '\n');
+    return result.exitCode;
+  }
+
+  if (isDbDump) {
+    // OPS-08 / D-18: raw libSQL, never migrates; prints counts and the output path only (T-04-09-01).
+    const r = await writeDump(config.db, values.out as string);
+    process.stdout.write(JSON.stringify(r) + '\n');
+    return 0;
   }
 
   if (isLog) {

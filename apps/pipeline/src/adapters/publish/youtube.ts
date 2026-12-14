@@ -74,7 +74,9 @@ export interface YoutubeClients {
     };
     channels: {
       list(params: { part: string[]; mine: boolean }): Promise<{
-        data: { items?: Array<{ contentDetails?: { relatedPlaylists?: { uploads?: string | null } | null } | null }> | null };
+        data: {
+          items?: Array<{ id?: string | null; contentDetails?: { relatedPlaylists?: { uploads?: string | null } | null } | null }> | null;
+        };
       }>;
     };
     playlistItems: {
@@ -118,6 +120,25 @@ export interface YoutubePublisher extends Publisher {
   findExisting(jobId: string): Promise<FoundUpload | null>;
   /** Newest first, at most `limit` (default 100) of the channel's uploads. Throws when the listing fails. */
   listRecentUploads(limit?: number): Promise<RecentUpload[]>;
+  /**
+   * OPS-07 / D-17: force a token refresh, then channels.list(mine). A rotated token is saved (encrypted)
+   * before it resolves. Throws ReauthRequiredError for a missing/revoked grant, else a sanitized error.
+   */
+  checkHealth(): Promise<TokenHealth>;
+}
+
+export interface TokenHealth {
+  ok: true;
+  channelId: string | null;
+  /** Whether Google issued fresh tokens during the check (a 'tokens' event fired). */
+  refreshed: boolean;
+}
+
+interface WithClientsOptions {
+  /** Drop the access token and expire it, so google-auth-library refreshes before the first call. */
+  forceRefresh?: boolean;
+  /** Called on every 'tokens' event (after the merge is queued for saving). */
+  onTokens?: () => void;
 }
 
 /** playlistItems.list / videos.list page and id-batch size. */
@@ -226,12 +247,22 @@ export function createYoutubePublisher({
   const log = logger.child({ component: 'publisher.youtube' });
 
   /** Authorised clients for one call; refreshed tokens are merged, saved and awaited before it settles. */
-  async function withClients<T>(ctx: Record<string, unknown>, fn: (yt: YoutubeClients['youtube']) => Promise<T>): Promise<T> {
+  async function withClients<T>(
+    ctx: Record<string, unknown>,
+    fn: (yt: YoutubeClients['youtube']) => Promise<T>,
+    opts: WithClientsOptions = {},
+  ): Promise<T> {
     const stored = await tokenStore.get('youtube', config.accountId);
     if (!stored) throw new ReauthRequiredError('youtube', 'no stored OAuth token');
     const { oauth, youtube: yt } = makeClients();
     let current: Record<string, unknown> = { ...stored.tokens };
-    oauth.setCredentials(stored.tokens as Credentials);
+    if (opts.forceRefresh) {
+      // OPS-07 / research Pattern 12: no access token and expiry 0 -> the refresh token is used right away.
+      const { access_token: _dropped, ...rest } = stored.tokens as Credentials;
+      oauth.setCredentials({ ...rest, expiry_date: 0 });
+    } else {
+      oauth.setCredentials(stored.tokens as Credentials);
+    }
     const pendingSaves: Array<Promise<void>> = [];
     oauth.on('tokens', (fresh) => {
       current = { ...current, ...(fresh as Record<string, unknown>) };
@@ -240,6 +271,7 @@ export function createYoutubePublisher({
           log.warn({ ...ctx, err: (e as Error).name }, 'failed to persist refreshed youtube token');
         }),
       );
+      opts.onTokens?.();
     });
     try {
       return await fn(yt);
@@ -391,6 +423,20 @@ export function createYoutubePublisher({
     },
 
     platform: 'youtube',
+
+    async checkHealth(): Promise<TokenHealth> {
+      let refreshed = false;
+      // listWithRetry sanitizes every Google error (T-04-09-02), turns invalid_grant into ReauthRequiredError
+      // and retries only transient failures, so a single 5xx does not page the owner.
+      const res = await withClients(
+        { op: 'health' },
+        (yt) => listWithRetry(() => yt.channels.list({ part: ['id'], mine: true })),
+        { forceRefresh: true, onTokens: () => (refreshed = true) },
+      );
+      const channelId = res.data.items?.[0]?.id ?? null;
+      log.info({ accountId: config.accountId, channelId, refreshed }, 'youtube token health ok');
+      return { ok: true, channelId, refreshed };
+    },
 
     async listRecentUploads(limit = 100): Promise<RecentUpload[]> {
       const rows = await scanUploads(limit);

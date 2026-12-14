@@ -1,0 +1,54 @@
+# OPS-08 / D-18: nightly backup of the state DB. At 03:37 UTC (off the hour, outside every slot window)
+# `pnpm eli5 db dump` writes a gzip SQL dump of every table (schema, rows and __drizzle_migrations), kept
+# 30 days as a private artifact. OAuth tokens are in it only as AES-GCM ciphertext (TOKEN_ENC_KEY is not
+# passed here). Restore steps: docs/SETUP.md "Backups and restore (D-18)".
+#
+# Own concurrency group (never `pipeline`); no Docker; DB secrets passed by name to the dump step only.
+name: backup
+
+on:
+  schedule:
+    - cron: '37 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup
+  cancel-in-progress: false
+
+env:
+  ELI5_CONFIG_FILE: config/actions.yaml
+  ELI5_KILL_SWITCH: ${{ vars.ELI5_KILL_SWITCH || '0' }}
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Install pnpm and dependencies
+        run: |
+          npm i -g pnpm@12.16.1
+          pnpm install --frozen-lockfile
+
+      - name: Dump the state DB
+        env:
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+        run: pnpm eli5 db dump --out "backup/state-$(date -u +%Y-%m-%d).sql.gz"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: db-backup-${{ github.run_id }}
+          path: backup/
+          retention-days: 30
+          if-no-files-found: error

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { AudioConfigSchema } from './audio.js';
 import { LlmConfigSchema } from './llm.js';
-import { ReconcileConfigSchema, ScheduleConfigSchema } from './ops.js';
+import { HeartbeatConfigSchema, ReconcileConfigSchema, ScheduleConfigSchema } from './ops.js';
 import { PublisherConfigSchema } from './publisher.js';
 import { StockConfigSchema } from './stock.js';
 import { TopicsConfigSchema } from './topics.js';
@@ -192,5 +192,7 @@ export const AppConfigSchema = z.object({
   reconcile: ReconcileConfigSchema.prefault({}),
   /** OPS-01 / OPS-02 (D-07..D-11, WR-02): publish slots, catch-up windows, ramp and the pipeline lease. */
   schedule: ScheduleConfigSchema.prefault({}),
+  /** OPS-04 / D-15: the heartbeat cron's silence, throttle and stale-run thresholds. */
+  heartbeat: HeartbeatConfigSchema.prefault({}),
 });
 export type AppConfig = z.infer<typeof AppConfigSchema>;

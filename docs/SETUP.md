@@ -476,6 +476,70 @@ on YouTube, but a needed re-upload ends `needs_attention` ("artifact missing") i
 jobs come to roughly 50 min/day, about **1,500 of 2,000 minutes/month**. Check
 `gh api /users/<you>/settings/billing/actions` (or Settings, Billing) after the first week.
 
+### Heartbeat (D-15, OPS-04)
+
+`heartbeat.yml` runs `pnpm eli5 heartbeat` every 6 hours at :47 UTC, with only the Turso and Telegram
+secrets. It sends one of two Telegram warnings (both in one message when both hold):
+
+- **"Nothing published or scheduled for N h"**: no upload reached `posted` (a scheduled video counts) in
+  the last `heartbeat.silenceHours` (24) while publishing is on (ramp level 1 or more and the kill switch
+  off). Check the latest publish run and `pnpm eli5 log`.
+- **"No pipeline run since ..."**: no plan, publish or catch-up run was recorded for
+  `heartbeat.maxRunGapHours` (14). The schedule stopped firing. GitHub disables scheduled workflows after
+  60 days without repository activity, so check that `publish.yml` is still enabled (Actions tab, or
+  `gh workflow enable publish.yml`).
+
+A repeat warning is sent at most once every `heartbeat.throttleHours` (6). If the state DB lacks the
+Phase 4 tables, the heartbeat says so (run `pnpm eli5 db migrate`). **Accepted limit:** if GitHub Actions
+itself is down, the heartbeat cannot run either, so a total Actions outage is not detected (D-15; no
+external dead-man switch by choice).
+
+### Daily token check (D-17, OPS-07)
+
+`token-health.yml` runs `pnpm eli5 token check` every day at 10:23 UTC, about two hours before the first
+slot run. It forces a refresh of the stored YouTube grant and calls `channels.list` (1 quota unit). A
+rotated token is saved encrypted as usual. Success is silent. Any failure (grant revoked or lapsed, no
+stored token, missing or different `TOKEN_ENC_KEY`) sends a Telegram error that includes the fix, and the
+run shows red: re-run `pnpm eli5 oauth youtube` on the host before the slot run. Run it by hand with
+`gh workflow run token-health.yml`.
+
+### Backups and restore (D-18, OPS-08)
+
+`backup.yml` runs every night at 03:37 UTC. `pnpm eli5 db dump` writes a gzip SQL dump of the whole state
+DB (every table's schema and rows, including `__drizzle_migrations`) and keeps it as the private artifact
+`db-backup-<run id>` for **30 days**. The dump holds OAuth tokens only as AES-GCM ciphertext, which is
+useless without `TOKEN_ENC_KEY` (that secret is not given to the backup job). The artifact is visible
+only to people with access to this private repo.
+
+Find and download a backup:
+
+```bash
+gh run list -w backup.yml                        # pick a successful run id
+gh run download <id> -n db-backup-<id>           # writes state-<date>.sql.gz
+gunzip state-<date>.sql.gz                       # -> state-<date>.sql
+```
+
+Restore into a new Turso database, then point the secrets at it:
+
+```bash
+turso db create eli5-restore --from-dump state-<date>.sql
+turso db show eli5-restore --url                 # new TURSO_DATABASE_URL
+turso db tokens create eli5-restore              # new TURSO_AUTH_TOKEN
+gh secret set TURSO_DATABASE_URL                 # paste the new values (and update .env on the host)
+gh secret set TURSO_AUTH_TOKEN
+```
+
+Or inspect it locally with sqlite3 (no Turso needed):
+
+```bash
+sqlite3 restore.db < state-<date>.sql
+DATABASE_URL=file:restore.db pnpm eli5 db status   # pending: [] means the schema is current
+```
+
+Pause publishing (`gh variable set ELI5_KILL_SWITCH --body 1`) before switching databases, and turn it
+back on once `pnpm eli5 db status` and `pnpm eli5 log` look right against the restored DB. To take a
+backup by hand: `gh workflow run backup.yml`, or locally `pnpm eli5 db dump --out backup/state.sql.gz`.
+
 ---
 
 ## Troubleshooting

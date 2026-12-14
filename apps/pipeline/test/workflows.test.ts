@@ -245,3 +245,105 @@ describe('retry-upload.yml (OPS-05, D-16)', () => {
     }
   });
 });
+
+/** Shared checks for the small cron workflows (heartbeat, backup, token-health): no Docker, own group. */
+function cronWorkflowChecks(file: string, group: string, secrets: string[]): void {
+  const wf = readWorkflow(file);
+  const crons = ((wf.on.schedule as { cron: string }[] | undefined) ?? []).map((s) => s.cron);
+
+  it('runs on an off-the-hour cron and by hand', () => {
+    expect(crons.length).toBeGreaterThan(0);
+    for (const c of crons) expect(c.split(' ')[0]).not.toMatch(/^0+$/);
+    expect(wf.on).toHaveProperty('workflow_dispatch');
+  });
+
+  it(`has its own concurrency group (${group}), never 'pipeline' (research anti-pattern)`, () => {
+    expect(wf.concurrency).toEqual({ group, 'cancel-in-progress': false });
+    expect(wf.concurrency?.group).not.toBe('pipeline');
+  });
+
+  it('asks only for contents: read', () => {
+    expect(wf.permissions).toEqual({ contents: 'read' });
+  });
+
+  it('sets the CI config overlay and the kill switch from Actions variables', () => {
+    expect(wf.env?.ELI5_CONFIG_FILE).toBe('config/actions.yaml');
+    expect(wf.env?.ELI5_KILL_SWITCH).toBe("${{ vars.ELI5_KILL_SWITCH || '0' }}");
+  });
+
+  it('runs without Docker, with short timeouts, and passes secrets by name to the pnpm eli5 step only', () => {
+    for (const job of Object.values(wf.jobs)) {
+      expect(job['timeout-minutes']).toBeLessThanOrEqual(20);
+      for (const step of job.steps) {
+        expect(step.uses ?? '').not.toMatch(/^docker\//);
+        expect(step.run ?? '').not.toMatch(/\bdocker\b|run-eli5\.sh|--env-file/);
+        expect(step.run ?? '').not.toContain('${{');
+      }
+    }
+    const steps = allSteps(wf);
+    const withSecrets = steps.filter((s) => Object.values(s.env ?? {}).some((v) => v.includes('secrets.')));
+    expect(withSecrets).toHaveLength(1);
+    expect(withSecrets[0]!.run).toMatch(/^pnpm eli5 /);
+    const env = withSecrets[0]!.env ?? {};
+    expect(Object.keys(env).sort()).toEqual([...secrets].sort());
+    for (const name of secrets) expect(env[name]).toBe(`\${{ secrets.${name} }}`);
+    expect(steps.some((s) => s.run?.includes('pnpm install --frozen-lockfile'))).toBe(true);
+  });
+}
+
+describe('heartbeat.yml (OPS-04 / D-15)', () => {
+  cronWorkflowChecks('heartbeat.yml', 'heartbeat', ['TURSO_DATABASE_URL', 'TURSO_AUTH_TOKEN', 'TELEGRAM_BOT_TOKEN', 'TELEGRAM_CHAT_ID']);
+
+  it('runs every 6 h at :47 and calls pnpm eli5 heartbeat', () => {
+    const wf = readWorkflow('heartbeat.yml');
+    expect(wf.on.schedule).toEqual([{ cron: '47 */6 * * *' }]);
+    expect(allSteps(wf).some((s) => s.run === 'pnpm eli5 heartbeat')).toBe(true);
+  });
+});
+
+describe('backup.yml (OPS-08 / D-18)', () => {
+  cronWorkflowChecks('backup.yml', 'backup', ['TURSO_DATABASE_URL', 'TURSO_AUTH_TOKEN']);
+
+  it('dumps nightly at 03:37 UTC and keeps the gzip 30 days as a private artifact', () => {
+    const wf = readWorkflow('backup.yml');
+    expect(wf.on.schedule).toEqual([{ cron: '37 3 * * *' }]);
+    const steps = allSteps(wf);
+    const dump = steps.find((s) => s.run?.includes('pnpm eli5 db dump --out'))!;
+    expect(dump.run).toContain('backup/state-');
+    const upload = steps.find((s) => s.uses?.startsWith('actions/upload-artifact@'))!;
+    expect(steps.indexOf(upload)).toBeGreaterThan(steps.indexOf(dump));
+    expect(upload.with).toMatchObject({ path: 'backup/', 'retention-days': 30, 'if-no-files-found': 'error' });
+    expect(String(upload.with?.name)).toBe('db-backup-${{ github.run_id }}');
+  });
+
+  it('never receives the token encryption key (the dump holds ciphertext only, T-04-09-01)', () => {
+    expect(readFileSync(path.join(workflowsDir, 'backup.yml'), 'utf8')).not.toContain('secrets.TOKEN_ENC_KEY');
+  });
+});
+
+describe('token-health.yml (OPS-07 / D-17)', () => {
+  cronWorkflowChecks('token-health.yml', 'token-health', [
+    'GOOGLE_OAUTH_CLIENT_ID',
+    'GOOGLE_OAUTH_CLIENT_SECRET',
+    'TOKEN_ENC_KEY',
+    'TURSO_DATABASE_URL',
+    'TURSO_AUTH_TOKEN',
+    'TELEGRAM_BOT_TOKEN',
+    'TELEGRAM_CHAT_ID',
+  ]);
+
+  it('runs daily at 10:23 UTC, before the first publish cron of the day, and calls pnpm eli5 token check', () => {
+    const wf = readWorkflow('token-health.yml');
+    expect(wf.on.schedule).toEqual([{ cron: '23 10 * * *' }]);
+    const minutes = (cron: string) => {
+      const [m, h] = cron.split(' ');
+      return Number(h) * 60 + Number(m);
+    };
+    const publishCrons = ((readWorkflow('publish.yml').on.schedule as { cron: string }[]) ?? []).map((s) => minutes(s.cron));
+    const firstSlotRun = Math.min(...publishCrons);
+    expect(minutes('23 10 * * *')).toBeLessThan(firstSlotRun);
+    // Early enough for the owner to re-auth (at least 90 min of warning).
+    expect(firstSlotRun - minutes('23 10 * * *')).toBeGreaterThanOrEqual(90);
+    expect(allSteps(wf).some((s) => s.run === 'pnpm eli5 token check')).toBe(true);
+  });
+});

@@ -1,0 +1,50 @@
+# OPS-04 / D-15: the heartbeat. Every 6 h at :47 (off the hour, Pitfall 6) `pnpm eli5 heartbeat` reads the
+# state DB and alerts on Telegram when nothing was published or scheduled for 24 h while publishing is on,
+# or when no plan/publish/catch-up run happened for 14 h (the schedule stopped). One alert per 6 h at most.
+# Accepted limit (D-15): a total GitHub Actions outage stops this workflow too.
+#
+# Own concurrency group: never `pipeline`, so it neither queues behind a render nor displaces a pending
+# publish run. No Docker; the DB and Telegram secrets are passed by name to this one step.
+name: heartbeat
+
+on:
+  schedule:
+    - cron: '47 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: heartbeat
+  cancel-in-progress: false
+
+env:
+  ELI5_CONFIG_FILE: config/actions.yaml
+  ELI5_KILL_SWITCH: ${{ vars.ELI5_KILL_SWITCH || '0' }}
+
+jobs:
+  heartbeat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Install pnpm and dependencies
+        run: |
+          npm i -g pnpm@12.16.1
+          pnpm install --frozen-lockfile
+
+      - name: Heartbeat
+        env:
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: pnpm eli5 heartbeat
