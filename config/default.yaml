@@ -157,3 +157,13 @@ publishing:
   # FND-06 kill switch (config form). ELI5_KILL_SWITCH=1 blocks every publisher call; any value other
   # than unset, '', '0' or 'false' is treated as ON (fail closed).
   enabled: true
+
+# PUB-05 / D-01 / D-04 / D-05: interrupted-upload reconcile (defaults live in the schema; uncomment to override).
+# autoReupload stays false until plan 04-11 confirms a private upload is visible to the platform lookup;
+# the owner flips it with the ELI5_RECONCILE_AUTO_REUPLOAD Actions variable.
+# reconcile:
+#   firstCheckAfterMin: 30
+#   recheckAfterMin: 10
+#   maxAutoReuploads: 1
+#   autoReupload: false
+#   lookbackHours: 48

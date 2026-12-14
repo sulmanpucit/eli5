@@ -11,6 +11,8 @@ export const RunOutcomeSchema = z.enum([
   'qa_failed',
   /** CR-02 (03-14): the publish outcome is unknown; nothing was re-posted; the owner must check the channel. */
   'needs_attention',
+  /** D-01 (04-01): rendered, publish outcome unknown; the next run (or `upload retry`) reconciles with the platform first. */
+  'upload_pending',
 ]);
 export type RunOutcome = z.infer<typeof RunOutcomeSchema>;
 

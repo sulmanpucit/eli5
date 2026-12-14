@@ -3,7 +3,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EXIT_CODES } from '../src/exit-codes.js';
 import { runPipeline } from '../src/orchestrator/run.js';
-import { AppConfigSchema, YoutubePublisherConfigSchema, type AppConfig } from '@eli5/core';
+import { AppConfigSchema, PublishError, YoutubePublisherConfigSchema, type AppConfig } from '@eli5/core';
 import { ConfigError } from '../src/config.js';
 import { assertNoFakeContentForPublish, fakeContentProviders, isDryRun, isKillSwitchOn } from '../src/orchestrator/switches.js';
 import { buildMetadata } from '../src/stages/metadata.js';
@@ -210,10 +210,10 @@ describe('publish gate (FND-06)', () => {
     expect((await deps.repo.uploads.get(first.jobId, 'youtube'))?.attempts).toBe(1);
   });
 
-  it('7: a publish error marks the upload failed (message only) and the job failed, exit 1', async () => {
+  it('7: a definitive publish refusal (PublishError rejected) marks the upload failed (message only) and the job failed, exit 1', async () => {
     t = await makeTestDeps();
     const { deps } = t;
-    const err = Object.assign(new Error('quota exceeded'), { request: { headers: { authorization: 'Bearer x' } } });
+    const err = Object.assign(new PublishError('rejected', 'quota exceeded'), { request: { headers: { authorization: 'Bearer x' } } });
     vi.spyOn(deps.publishers.youtube, 'publish').mockRejectedValue(err);
     const alert = vi.spyOn(deps.notifier, 'alert');
 
@@ -227,6 +227,25 @@ describe('publish gate (FND-06)', () => {
     const topicId = (await deps.repo.jobs.get(summary.jobId))?.topicId;
     expect((await deps.repo.topics.get(topicId!))?.status).toBe('used');
     expect(alert).toHaveBeenCalledWith(expect.objectContaining({ level: 'error', stage: 'upload' }));
+  });
+
+  it('7b: an ambiguous publish error (D-03 / WR-14) leaves the upload interrupted and the job upload_pending, exit 5', async () => {
+    t = await makeTestDeps();
+    const { deps } = t;
+    const err = Object.assign(new Error('socket hang up'), { request: { headers: { authorization: 'Bearer x' } } });
+    vi.spyOn(deps.publishers.youtube, 'publish').mockRejectedValue(err);
+
+    const summary = await runPipeline(deps, {});
+    expect(summary.outcome).toBe('upload_pending');
+    expect(EXIT_CODES[summary.outcome]).toBe(5);
+    const row = await deps.repo.uploads.get(summary.jobId, 'youtube');
+    expect(row).toMatchObject({ status: 'interrupted', attempts: 1 });
+    expect(row?.lastError).toContain('socket hang up');
+    expect(row?.lastError).not.toContain('Bearer');
+    expect(row?.attemptStartedAt).not.toBeNull();
+    expect((await deps.repo.jobs.get(summary.jobId))?.status).toBe('upload_pending');
+    const topicId = (await deps.repo.jobs.get(summary.jobId))?.topicId;
+    expect((await deps.repo.topics.get(topicId!))?.status).toBe('used');
   });
 });
 

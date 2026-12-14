@@ -133,6 +133,26 @@ describe('WR-13 job abandon (03-17)', () => {
     expect((await topicRow(url, 't3'))?.status).toBe('used');
   });
 
+  it('abandons an upload_pending job (interrupted upload) and keeps its used topic used (04-01)', async () => {
+    const url = await currentDb();
+    await seed(url, {
+      job: { id: 'j3p', status: 'upload_pending', topicId: 't3p' },
+      topic: { id: 't3p', status: 'used', jobId: 'j3p' },
+      upload: 'interrupted',
+    });
+    const r = await abandonJob({ url }, 'j3p');
+    expect(r).toMatchObject({ previousStatus: 'upload_pending', topicHandedBack: false });
+    expect(await jobRow(url, 'j3p')).toMatchObject({ status: 'failed', error: 'abandoned (by owner)' });
+    expect((await topicRow(url, 't3p'))?.status).toBe('used');
+  });
+
+  it.each(['uploading', 'posted'])('refuses an upload_pending job whose upload is %s', async (upload) => {
+    const url = await currentDb();
+    await seed(url, { job: { id: 'j3q', status: 'upload_pending' }, upload });
+    await refusal(url, 'j3q');
+    expect((await jobRow(url, 'j3q'))?.status).toBe('upload_pending');
+  });
+
   it("refuses while the YouTube upload is 'uploading' (outcome unknown)", async () => {
     const url = await currentDb();
     await seed(url, {

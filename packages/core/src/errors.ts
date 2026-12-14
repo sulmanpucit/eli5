@@ -31,6 +31,20 @@ export class TtsError extends Error {
   }
 }
 
+/**
+ * PUB-05 / D-03: a publisher call failed. 'rejected' = definitive refusal before the body was accepted
+ * (nothing was posted); 'unknown' = the outcome may be live; when in doubt adapters use 'unknown'.
+ */
+export class PublishError extends Error {
+  override name = 'PublishError';
+  constructor(
+    readonly kind: 'rejected' | 'unknown',
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
 /** CONT-02: a topic failed the safety gate (prefilter or classifier). */
 export class TopicRejectedError extends Error {
   override name = 'TopicRejectedError';

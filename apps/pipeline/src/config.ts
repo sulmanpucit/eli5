@@ -33,10 +33,12 @@ export const ENV_OVERRIDES: Record<string, string> = {
   ELI5_RENDER_CONCURRENCY: 'render.concurrency',
   ELI5_X264_PRESET: 'render.x264Preset',
   ELI5_RENDER_GL: 'render.gl',
+  // D-01/D-05: owner-gated automatic re-upload of a clearly-missing interrupted upload (plan 04-11).
+  ELI5_RECONCILE_AUTO_REUPLOAD: 'reconcile.autoReupload',
 };
 
 /** Config paths whose env value is a boolean: '1'/'true' → true, '0'/'false' → false (else zod rejects it). */
-const BOOLEAN_PATHS = new Set(['pipeline.dryRun', 'pipeline.allowFakeContent']);
+const BOOLEAN_PATHS = new Set(['pipeline.dryRun', 'pipeline.allowFakeContent', 'reconcile.autoReupload']);
 
 function coerceEnv(dotted: string, value: string): unknown {
   if (!BOOLEAN_PATHS.has(dotted)) return value;

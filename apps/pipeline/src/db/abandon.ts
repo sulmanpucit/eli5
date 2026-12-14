@@ -1,7 +1,8 @@
 import { isNoSuchTable, withClient, type PreflightTarget } from './preflight.js';
 
 /**
- * WR-13 (03-17): the owner's way out for a stranded job (running/rendered) or a needs_attention job.
+ * WR-13 (03-17): the owner's way out for a stranded job (running/rendered), a needs_attention job or an
+ * upload_pending job (04-01) whose video the owner confirmed is not on the channel.
  *
  * Uses a raw libSQL connection and only columns that exist since before migration 0004, so it works on a
  * DB whose migrations are still pending (it never opens the drizzle migrator). That is what unblocks the
@@ -23,7 +24,7 @@ export interface AbandonResult {
   topicHandedBack: boolean;
 }
 
-const ABANDONABLE = ['running', 'rendered', 'needs_attention'] as const;
+const ABANDONABLE = ['running', 'rendered', 'needs_attention', 'upload_pending'] as const;
 export const ABANDONED_ERROR = 'abandoned (by owner)';
 
 export async function abandonJob(target: PreflightTarget, jobId: string): Promise<AbandonResult> {
@@ -52,7 +53,7 @@ export async function abandonJob(target: PreflightTarget, jobId: string): Promis
     if (uploadStatus === 'uploading') {
       throw new AbandonRefusedError(
         `job ${jobId} has a YouTube upload in state 'uploading' (publish outcome unknown). Check the channel first. ` +
-          'The next scheduled run marks it needs_attention without re-posting; abandon it after that. ' +
+          'The next run reconciles it with YouTube first (job upload_pending, never re-posted blind); abandon it after that. ' +
           'If a migration is pending and blocks that run, `pnpm eli5 db migrate --force` is safe here: ' +
           'the next publishing run retires this job without re-posting.',
       );
@@ -67,7 +68,7 @@ export async function abandonJob(target: PreflightTarget, jobId: string): Promis
         // Compare-and-set on the job status AND on no in-flight/published YouTube upload having appeared
         // since the checks above (a pipeline run racing this command).
         sql:
-          "UPDATE jobs SET status = 'failed', error = ?, updatedAt = ? WHERE id = ? AND status IN ('running', 'rendered', 'needs_attention') " +
+          "UPDATE jobs SET status = 'failed', error = ?, updatedAt = ? WHERE id = ? AND status IN ('running', 'rendered', 'needs_attention', 'upload_pending') " +
           "AND NOT EXISTS (SELECT 1 FROM uploads WHERE jobId = ? AND platform = 'youtube' AND status IN ('uploading', 'posted'))",
         args: [ABANDONED_ERROR, now, jobId, jobId],
       },

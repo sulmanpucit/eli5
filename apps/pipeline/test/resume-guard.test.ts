@@ -160,7 +160,7 @@ describe('CR-03 resume cap (03-16)', () => {
     expect(resumeAlerts[0]!.message).toMatch(/fresh job/);
   });
 
-  it('a capped job whose upload row is "uploading" ends needs_attention, row interrupted, topic used, never published', async () => {
+  it('a capped job whose upload row is "uploading" ends upload_pending (D-01), row interrupted, topic used, never published', async () => {
     t = await makeTestDeps();
     const { deps } = t;
     const { jobId, topicId } = await jobAtResumeCap(deps);
@@ -171,11 +171,11 @@ describe('CR-03 resume cap (03-16)', () => {
     const summary = await runPipeline(deps, {});
     expect(summary.jobId).not.toBe(jobId);
     expect(publish.mock.calls.every((c) => c[0].jobId !== jobId)).toBe(true);
-    expect((await deps.repo.jobs.get(jobId))?.status).toBe('needs_attention');
+    expect((await deps.repo.jobs.get(jobId))?.status).toBe('upload_pending');
     expect((await deps.repo.uploads.get(jobId, 'youtube'))?.status).toBe('interrupted');
     expect((await deps.repo.topics.get(topicId))?.status).toBe('used');
     const resumeAlert = alert.mock.calls.map((c) => c[0]).find((x) => x.stage === 'resume');
-    expect(resumeAlert?.message).toMatch(/job abandon/);
+    expect(resumeAlert?.message).toMatch(/reconciles it with YouTube first/);
   });
 
   it('retirement hands the topic back under the park cap', async () => {
@@ -339,7 +339,7 @@ describe('CR-03 post-render errors are terminal (03-16)', () => {
     expect(topic?.status).toBe('rejected');
   });
 
-  it('an error thrown during the publish (row "uploading") ends needs_attention, row interrupted, topic used, one publish only', async () => {
+  it('the posted write failing after a publish (WR-14) ends upload_pending, row interrupted with the remote id, topic used, one publish only', async () => {
     t = await makeTestDeps();
     const { deps } = t;
     const uploads = deps.repo.uploads;
@@ -352,14 +352,16 @@ describe('CR-03 post-render errors are terminal (03-16)', () => {
     const alert = vi.spyOn(deps.notifier, 'alert');
 
     const summary = await runPipeline(deps, {});
-    expect(summary.outcome).toBe('needs_attention');
+    expect(summary.outcome).toBe('upload_pending');
     expect(publish).toHaveBeenCalledTimes(1);
-    expect((await deps.repo.uploads.get(summary.jobId, 'youtube'))?.status).toBe('interrupted');
+    const row = await deps.repo.uploads.get(summary.jobId, 'youtube');
+    expect(row?.status).toBe('interrupted');
+    expect(row?.remoteId).toBe('fake_' + summary.jobId);
     const job = (await deps.repo.jobs.get(summary.jobId))!;
-    expect(job.status).toBe('needs_attention');
+    expect(job.status).toBe('upload_pending');
     expect((await deps.repo.topics.get(job.topicId!))?.status).toBe('used');
-    const uploadAlert = alert.mock.calls.map((c) => c[0]).find((a) => a.level === 'error' && a.stage === 'upload');
-    expect(uploadAlert?.message).toMatch(/job abandon/);
+    const uploadAlert = alert.mock.calls.map((c) => c[0]).find((a) => a.level === 'warn' && a.stage === 'upload');
+    expect(uploadAlert?.message).toMatch(/reconciles with YouTube first/);
 
     setSpy.mockRestore();
     const next = await runPipeline(deps, {});
