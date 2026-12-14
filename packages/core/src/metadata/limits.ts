@@ -44,6 +44,51 @@ const MAX_CREDITS_BYTES = 1500;
 
 const utf8Bytes = (s: string): number => new TextEncoder().encode(s).length;
 
+/** D-02: prefix of the hidden per-job tag and description marker that make an upload findable by job id. */
+export const JOB_TAG_PREFIX = 'eli5job-';
+/**
+ * D-02 / Pitfall 4: bytes kept free in the description for the job marker line
+ * ('\n\nref: eli5job-' + a 23-char job id = 38 bytes; 48 leaves headroom).
+ */
+export const JOB_MARKER_RESERVE_BYTES = 48;
+
+/** D-02: the hidden tag that identifies a job's upload, e.g. 'eli5job-j_20261215120000_abc123'. */
+export const jobTag = (jobId: string): string => `${JOB_TAG_PREFIX}${jobId}`;
+
+/** YouTube counts a comma between tags and wraps a tag containing a space in quotes. */
+const tagCost = (t: string): number => t.length + (t.includes(' ') ? 2 : 0);
+
+/**
+ * D-02 / Pitfall 4: the job tag goes FIRST (so the 500-char cap never drops it), any duplicate of it is
+ * removed, and trailing tags are dropped until the total fits LIMITS.youtube.tagsChars.
+ */
+export function withJobTag(tags: readonly string[], jobId: string): string[] {
+  const first = jobTag(jobId);
+  const out = [first];
+  let chars = tagCost(first);
+  for (const t of tags) {
+    if (t === first || out.includes(t)) continue;
+    const cost = 1 + tagCost(t);
+    if (chars + cost > LIMITS.youtube.tagsChars) break;
+    out.push(t);
+    chars += cost;
+  }
+  return out;
+}
+
+/**
+ * D-02: append the marker line 'ref: eli5job-<jobId>' after a blank line (the second lookup key).
+ * Idempotent; if the description would exceed the 5000-byte cap, the description is cut first so the
+ * marker always survives.
+ */
+export function withJobMarker(description: string, jobId: string): string {
+  const marker = `ref: ${jobTag(jobId)}`;
+  if (description.split('\n').includes(marker)) return description;
+  const suffix = `\n\n${marker}`;
+  const body = truncateBytes(description, Math.max(0, LIMITS.youtube.descriptionBytes - utf8Bytes(suffix)));
+  return `${body}${suffix}`;
+}
+
 /** Cut `s` so it fits `maxBytes` UTF-8 bytes without splitting a code point. */
 function truncateBytes(s: string, maxBytes: number): string {
   if (utf8Bytes(s) <= maxBytes) return s;
@@ -79,7 +124,8 @@ export function buildYouTubeMetadata({ question, category, summary, creditLines 
     creditBytes += utf8Bytes(line) + 1;
   }
   const tail = [...credits, AI_VOICE_LINE].join('\n') + '\n\n' + hashtags;
-  const budget = LIMITS.youtube.descriptionBytes - utf8Bytes('\n\n' + tail);
+  // D-02: keep room for the adapter's job marker line so it never pushes the description over the cap.
+  const budget = LIMITS.youtube.descriptionBytes - JOB_MARKER_RESERVE_BYTES - utf8Bytes('\n\n' + tail);
   const body = truncateBytes(clean(summary), Math.max(0, budget));
   const description = `${body}\n\n${tail}`;
 

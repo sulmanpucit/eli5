@@ -6,9 +6,11 @@ import os from 'node:os';
 import pino from 'pino';
 import path from 'node:path';
 import { ReadStream } from 'node:fs';
-import { PublisherYoutubeConfigSchema, type TokenStore } from '@eli5/core';
+import { PublishError, PublisherYoutubeConfigSchema, type TokenStore } from '@eli5/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createYoutubePublisher, type YoutubeClients, type YoutubePublisherConfig } from '../src/adapters/publish/youtube.js';
+import { youtubeFind, youtubeRecent } from '../src/youtube-find.js';
+import { createFakePublisher } from '../src/adapters/publish/fake.js';
 import { ReauthRequiredError } from '../src/security/errors.js';
 import { createTokenStore } from '../src/security/token-store.js';
 import { uploadStage } from '../src/stages/upload.js';
@@ -39,6 +41,8 @@ interface Stub {
   insert: ReturnType<typeof vi.fn>;
   list: ReturnType<typeof vi.fn>;
   thumbSet: ReturnType<typeof vi.fn>;
+  channelsList: ReturnType<typeof vi.fn>;
+  playlistList: ReturnType<typeof vi.fn>;
 }
 
 function stub(): Stub {
@@ -54,12 +58,19 @@ function stub(): Stub {
     params.media.body.destroy?.();
     return { data: {} };
   });
+  const channelsList = vi.fn(async () => ({ data: { items: [{ contentDetails: { relatedPlaylists: { uploads: 'UU_fixture' } } }] } }));
+  const playlistList = vi.fn(async () => ({ data: { items: [], nextPageToken: null } }));
   return {
     oauth,
     insert,
     list,
     thumbSet,
-    clients: { oauth, youtube: { videos: { insert, list }, thumbnails: { set: thumbSet } } } as unknown as YoutubeClients,
+    channelsList,
+    playlistList,
+    clients: {
+      oauth,
+      youtube: { videos: { insert, list }, thumbnails: { set: thumbSet }, channels: { list: channelsList }, playlistItems: { list: playlistList } },
+    } as unknown as YoutubeClients,
   };
 }
 
@@ -103,8 +114,9 @@ describe('YouTube publisher (PUB-01, D-15, D-19)', () => {
     });
     expect(params.requestBody.snippet.categoryId).toBe('27');
     expect(params.requestBody.snippet.title).toBe('Why is the sky blue? #Shorts');
-    expect(params.requestBody.snippet.description).toBe(METADATA.description);
-    expect(params.requestBody.snippet.tags).toEqual(METADATA.tags);
+    // D-02: job tag first, description ends with the job marker.
+    expect(params.requestBody.snippet.description).toBe(`${METADATA.description}\n\nref: eli5job-j1`);
+    expect(params.requestBody.snippet.tags).toEqual(['eli5job-j1', ...METADATA.tags]);
     expect(params.media.mimeType).toBe('video/mp4');
     expect(params.media.body).toBeInstanceOf(ReadStream);
     expect((params.media.body as ReadStream).path).toBe(videoPath);
@@ -125,7 +137,11 @@ describe('YouTube publisher (PUB-01, D-15, D-19)', () => {
     const broken = { ...ytConfig(), privacy: undefined } as unknown as YoutubePublisherConfig;
     const s2 = stub();
     const pub2 = createYoutubePublisher({ config: broken, tokenStore: store(), logger: silent, env: {}, clientFactory: () => s2.clients });
-    await expect(pub2.publish({ jobId: 'j1', videoPath, metadata: METADATA })).rejects.toThrow(/privacyStatus/);
+    const refused = await pub2.publish({ jobId: 'j1', videoPath, metadata: METADATA }).catch((e: unknown) => e);
+    expect(refused).toBeInstanceOf(PublishError);
+    expect((refused as PublishError).kind).toBe('rejected');
+    expect((refused as PublishError).message.startsWith('refusing to upload')).toBe(true);
+    expect((refused as PublishError).message).toMatch(/privacyStatus/);
     expect(s2.insert).not.toHaveBeenCalled();
   });
 
@@ -231,6 +247,81 @@ describe('YouTube publisher (PUB-01, D-15, D-19)', () => {
     const dump = JSON.stringify({ message: err.message, ...Object.fromEntries(Object.entries(err)) }) + String(err.stack);
     expect(dump).not.toContain('Bearer');
     expect(dump).not.toContain('ya29');
+  });
+
+  it('D-02: a real job id is tagged first and marked in the description, even with a full tag budget', async () => {
+    const { s, pub, videoPath } = await setup();
+    const jobId = 'j_20261215120000_abc123';
+    const tags = Array.from({ length: 40 }, (_, i) => `longtag-number-${i}`);
+    await pub.publish({ jobId, videoPath, metadata: { ...METADATA, tags: ['eli5job-' + jobId, ...tags] } });
+    const body = s.insert.mock.calls[0]![0].requestBody;
+    expect(body.snippet.tags[0]).toBe(`eli5job-${jobId}`);
+    expect(body.snippet.tags.filter((t: string) => t === `eli5job-${jobId}`)).toHaveLength(1);
+    expect((body.snippet.tags as string[]).join(',').length).toBeLessThanOrEqual(500);
+    expect(body.snippet.description.endsWith(`\n\nref: eli5job-${jobId}`)).toBe(true);
+  });
+
+  it('D-08: public + publishAt is sent as private with status.publishAt; no privacy warning on a private read-back', async () => {
+    t = await makeTestDeps();
+    const s = stub();
+    const cap = captureLogger();
+    const pub = createYoutubePublisher({ config: ytConfig({ privacy: 'public' }), tokenStore: store(), logger: cap.logger, env: {}, clientFactory: () => s.clients });
+    const videoPath = await videoFile(t.tmp);
+    const publishAt = '2026-12-15T14:00:00Z';
+    const res = await pub.publish({ jobId: 'j1', videoPath, metadata: METADATA, publishAt });
+    const status = s.insert.mock.calls[0]![0].requestBody.status;
+    expect(status).toEqual({ privacyStatus: 'private', publishAt, selfDeclaredMadeForKids: false, containsSyntheticMedia: true });
+    expect(res.publishAt).toBe(publishAt);
+    expect(res.privacyRequested).toBe('public');
+    expect(res.privacyReported).toBe('private');
+    expect(res.sent).toMatchObject({ privacyStatus: 'private', publishAt, tagsCount: 3 });
+    expect(cap.lines.some((l) => l.msg === 'youtube applied a different privacy')).toBe(false);
+  });
+
+  it('D-08: public without publishAt goes public; private/unlisted ignore publishAt', async () => {
+    for (const privacy of ['private', 'unlisted'] as const) {
+      const { s, pub, videoPath } = await setup(ytConfig({ privacy }));
+      const res = await pub.publish({ jobId: 'j1', videoPath, metadata: METADATA, publishAt: '2026-12-15T14:00:00Z' });
+      const status = s.insert.mock.calls[0]![0].requestBody.status;
+      expect(status.privacyStatus).toBe(privacy);
+      expect(status).not.toHaveProperty('publishAt');
+      expect(res.publishAt).toBeNull();
+      expect(res.sent).toMatchObject({ privacyStatus: privacy, publishAt: null });
+      await t?.cleanup();
+      t = undefined;
+    }
+    const { s, pub, videoPath } = await setup(ytConfig({ privacy: 'public' }));
+    await pub.publish({ jobId: 'j1', videoPath, metadata: METADATA, publishAt: null });
+    expect(s.insert.mock.calls[0]![0].requestBody.status).toEqual({ privacyStatus: 'public', selfDeclaredMadeForKids: false, containsSyntheticMedia: true });
+  });
+
+  it('D-03: insert failures become classified PublishErrors and insert is called exactly once (never retried)', async () => {
+    const cases: Array<[string, (s: Stub) => void, 'rejected' | 'unknown']> = [
+      ['ECONNRESET', (s) => s.insert.mockRejectedValueOnce(Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' })), 'unknown'],
+      ['400 invalidTitle', (s) => s.insert.mockRejectedValueOnce(googleError(400, 'invalidTitle')), 'rejected'],
+      ['503 backendError', (s) => s.insert.mockRejectedValueOnce(googleError(503, 'backendError')), 'unknown'],
+      [
+        'no id',
+        (s) =>
+          s.insert.mockImplementationOnce(async (params: { media: { body: { destroy?: () => void } } }) => {
+            params.media.body.destroy?.();
+            return { data: {} };
+          }),
+        'unknown',
+      ],
+    ];
+    for (const [name, arrange, kind] of cases) {
+      const { s, pub, videoPath } = await setup();
+      arrange(s);
+      const err = await pub.publish({ jobId: 'j1', videoPath, metadata: METADATA }).catch((e: unknown) => e);
+      expect(err, name).toBeInstanceOf(PublishError);
+      expect((err as PublishError).kind, name).toBe(kind);
+      expect((err as PublishError).message, name).not.toContain('ya29');
+      expect(s.insert, name).toHaveBeenCalledTimes(1);
+      expect(s.list, name).not.toHaveBeenCalled();
+      await t?.cleanup();
+      t = undefined;
+    }
   });
 
   it('integration: through uploadStage the uploads row is posted with privacyReported', async () => {
@@ -431,5 +522,144 @@ describe('uploadStage thumbnail hook (VID-05, T-03-25)', () => {
     // Once a status is recorded, a further resume does not call it again.
     await uploadStage(deps, { id: 'job-r' }, { videoPath }, METADATA, { logger: silent, coverPath });
     expect(thumb).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('YouTube findExisting / listRecentUploads (D-01, D-02, research Pattern 2)', () => {
+  const JOB = 'j_20261215120000_abc123';
+
+  interface V {
+    id: string;
+    tags?: string[];
+    description?: string;
+    privacyStatus?: string;
+    publishAt?: string | null;
+    publishedAt?: string;
+    title?: string;
+  }
+
+  /** A stub channel with `videos` (newest first) in its uploads playlist, paged 50 at a time. */
+  function channel(videos: V[]) {
+    const s = stub();
+    s.playlistList.mockImplementation(async (params: { pageToken?: string; maxResults: number }) => {
+      const start = params.pageToken ? Number(params.pageToken) : 0;
+      const page = videos.slice(start, start + params.maxResults);
+      const next = start + params.maxResults < videos.length ? String(start + params.maxResults) : null;
+      return { data: { items: page.map((v) => ({ contentDetails: { videoId: v.id } })), nextPageToken: next } };
+    });
+    s.list.mockImplementation(async (params: { id: string[] }) => ({
+      data: {
+        items: videos
+          .filter((v) => params.id.includes(v.id))
+          .map((v) => ({
+            id: v.id,
+            snippet: { title: v.title ?? 'A title', tags: v.tags ?? ['eli5'], description: v.description ?? 'Body.', publishedAt: v.publishedAt ?? '2026-12-14T10:00:00Z' },
+            status: { privacyStatus: v.privacyStatus ?? 'private', publishAt: v.publishAt ?? null },
+          })),
+      },
+    }));
+    const cap = captureLogger();
+    const pub = createYoutubePublisher({
+      config: ytConfig(),
+      tokenStore: store(),
+      logger: cap.logger,
+      env: {},
+      clientFactory: () => s.clients,
+      retryMinTimeoutMs: 1,
+    });
+    return { s, pub, lines: cap.lines };
+  }
+
+  const many = (n: number): V[] => Array.from({ length: n }, (_, i) => ({ id: `v${String(i).padStart(3, '0')}` }));
+
+  it('lists channels -> uploads playlist (50 per page) -> videos.list in batches of at most 50, newest first', async () => {
+    const vids = many(120);
+    vids[3] = { id: 'v003', tags: [`eli5job-${JOB}`, 'eli5'], publishAt: '2026-12-15T14:00:00Z' };
+    const { s, pub } = channel(vids);
+    const items = await pub.listRecentUploads(100);
+    expect(s.channelsList).toHaveBeenCalledTimes(1);
+    expect(s.channelsList).toHaveBeenCalledWith({ part: ['contentDetails'], mine: true });
+    expect(s.playlistList).toHaveBeenCalledTimes(2);
+    for (const [params] of s.playlistList.mock.calls as unknown as Array<[{ maxResults: number; playlistId: string }]>) {
+      expect(params.maxResults).toBe(50);
+      expect(params.playlistId).toBe('UU_fixture');
+    }
+    expect(s.list).toHaveBeenCalledTimes(2);
+    for (const [params] of s.list.mock.calls as unknown as Array<[{ part: string[]; id: string[] }]>) {
+      expect(params.id.length).toBeLessThanOrEqual(50);
+      expect(params.part).toEqual(['snippet', 'status']);
+    }
+    expect(items).toHaveLength(100);
+    expect(items[0]!.remoteId).toBe('v000');
+    expect(items[3]).toEqual({ remoteId: 'v003', privacyStatus: 'private', publishAt: '2026-12-15T14:00:00Z', publishedAt: '2026-12-14T10:00:00Z', jobTag: `eli5job-${JOB}` });
+    expect(items[0]!.jobTag).toBeNull();
+  });
+
+  it('a short limit reads one page only', async () => {
+    const { s, pub } = channel(many(120));
+    const items = await pub.listRecentUploads(20);
+    expect(items).toHaveLength(20);
+    expect(s.playlistList).toHaveBeenCalledTimes(1);
+    expect(s.list).toHaveBeenCalledTimes(1);
+  });
+
+  it('findExisting matches the job tag', async () => {
+    const { pub, lines } = channel([{ id: 'other' }, { id: 'mine', tags: ['eli5', `eli5job-${JOB}`], privacyStatus: 'private', publishAt: '2026-12-15T14:00:00Z' }]);
+    expect(await pub.findExisting(JOB)).toEqual({ remoteId: 'mine', url: 'https://youtu.be/mine', privacyReported: 'private', publishAt: '2026-12-15T14:00:00Z' });
+    const log = lines.find((l) => l.msg === 'youtube reconcile lookup');
+    expect(log).toMatchObject({ jobId: JOB, scanned: 2, found: true });
+  });
+
+  it('findExisting matches the description marker when tags were dropped', async () => {
+    const { pub } = channel([{ id: 'mine', tags: [], description: `Body.\n\n#Shorts\n\nref: eli5job-${JOB}` }]);
+    expect((await pub.findExisting(JOB))?.remoteId).toBe('mine');
+    const items = await pub.listRecentUploads(10);
+    expect(items[0]!.jobTag).toBe(`eli5job-${JOB}`);
+  });
+
+  it('findExisting returns null when absent, and never matches by title', async () => {
+    const { pub } = channel([{ id: 'a', title: JOB }, { id: 'b', title: `eli5job-${JOB}`, tags: ['eli5job-j_20261215120000_ffffff'] }]);
+    expect(await pub.findExisting(JOB)).toBeNull();
+  });
+
+  it('a playlistItems.list 500 is retried and succeeds on the second call', async () => {
+    const { s, pub } = channel([{ id: 'mine', tags: [`eli5job-${JOB}`] }]);
+    s.playlistList.mockRejectedValueOnce(googleError(500, 'backendError'));
+    expect((await pub.findExisting(JOB))?.remoteId).toBe('mine');
+    expect(s.playlistList).toHaveBeenCalledTimes(2);
+  });
+
+  it('a persistent failure throws a sanitized error; invalid_grant throws ReauthRequiredError without retrying', async () => {
+    const { s, pub } = channel([{ id: 'mine' }]);
+    s.playlistList.mockRejectedValue(googleError(503, 'backendError'));
+    const err = (await pub.findExisting(JOB).catch((e: unknown) => e)) as Error;
+    expect(err).toBeInstanceOf(Error);
+    expect(err.message).toMatch(/YouTube API error 503/);
+    expect(err.message).not.toContain('ya29');
+    expect(s.playlistList).toHaveBeenCalledTimes(3);
+
+    const c2 = channel([{ id: 'mine' }]);
+    c2.s.channelsList.mockRejectedValue(
+      Object.assign(new Error('Request failed'), { response: { status: 400, data: { error: 'invalid_grant' } } }),
+    );
+    await expect(c2.pub.findExisting(JOB)).rejects.toBeInstanceOf(ReauthRequiredError);
+    expect(c2.s.channelsList).toHaveBeenCalledTimes(1);
+  });
+
+  it('channels.list with no items throws instead of returning null', async () => {
+    const { s, pub } = channel([{ id: 'mine', tags: [`eli5job-${JOB}`] }]);
+    s.channelsList.mockResolvedValue({ data: { items: [] } });
+    await expect(pub.findExisting(JOB)).rejects.toThrow(/uploads playlist/);
+  });
+
+  it('youtube find / recent reports; the fake or a missing publisher is refused', async () => {
+    const { pub } = channel([{ id: 'mine', tags: [`eli5job-${JOB}`] }, { id: 'x' }]);
+    expect(await youtubeFind(pub, JOB)).toEqual({ jobId: JOB, found: true, remoteId: 'mine', url: 'https://youtu.be/mine', privacyReported: 'private', publishAt: null });
+    expect(await youtubeFind(pub, 'j_20261215120000_000000')).toEqual({ jobId: 'j_20261215120000_000000', found: false });
+    const recent = await youtubeRecent(pub, 20);
+    expect(recent.count).toBe(2);
+    expect(recent.items.map((i) => i.remoteId)).toEqual(['mine', 'x']);
+    await expect(youtubeRecent(createFakePublisher(), 5)).rejects.toThrow(/provider is fake/);
+    await expect(youtubeFind(undefined, JOB)).rejects.toThrow(/not enabled/);
   });
 });

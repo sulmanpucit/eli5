@@ -2,7 +2,21 @@ import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { youtube } from '@googleapis/youtube';
 import { OAuth2Client, type Credentials } from 'google-auth-library';
-import type { PublishInput, PublishResult, Publisher, ThumbnailResult, TokenStore, YoutubePublisherConfig } from '@eli5/core';
+import pRetry, { AbortError } from 'p-retry';
+import {
+  JOB_TAG_PREFIX,
+  PublishError,
+  jobTag,
+  withJobMarker,
+  withJobTag,
+  type FoundUpload,
+  type PublishInput,
+  type PublishResult,
+  type Publisher,
+  type ThumbnailResult,
+  type TokenStore,
+  type YoutubePublisherConfig,
+} from '@eli5/core';
 import type { Logger } from '../../logger.js';
 import { requireGoogleOAuthClient } from '../../oauth/youtube-helper.js';
 import { ReauthRequiredError } from '../../security/errors.js';
@@ -24,8 +38,15 @@ interface ProcessingDetails {
 
 interface VideoStatus {
   privacyStatus?: string | null;
+  publishAt?: string | null;
   madeForKids?: boolean | null;
   selfDeclaredMadeForKids?: boolean | null;
+}
+
+interface VideoSnippet {
+  tags?: string[] | null;
+  description?: string | null;
+  publishedAt?: string | null;
 }
 
 /** The slice of google-auth-library + @googleapis/youtube this adapter uses (injectable for tests). */
@@ -40,10 +61,26 @@ export interface YoutubeClients {
         params: Record<string, unknown>,
         options?: { onUploadProgress?: (e: { bytesRead?: number }) => void },
       ): Promise<{ data: { id?: string | null } }>;
-      list(params: {
-        part: string[];
-        id: string[];
-      }): Promise<{ data: { items?: Array<{ status?: VideoStatus | null; processingDetails?: ProcessingDetails | null }> | null } }>;
+      list(params: { part: string[]; id: string[] }): Promise<{
+        data: {
+          items?: Array<{
+            id?: string | null;
+            snippet?: VideoSnippet | null;
+            status?: VideoStatus | null;
+            processingDetails?: ProcessingDetails | null;
+          }> | null;
+        };
+      }>;
+    };
+    channels: {
+      list(params: { part: string[]; mine: boolean }): Promise<{
+        data: { items?: Array<{ contentDetails?: { relatedPlaylists?: { uploads?: string | null } | null } | null }> | null };
+      }>;
+    };
+    playlistItems: {
+      list(params: { part: string[]; playlistId: string; maxResults: number; pageToken?: string }): Promise<{
+        data: { items?: Array<{ contentDetails?: { videoId?: string | null } | null }> | null; nextPageToken?: string | null };
+      }>;
     };
     thumbnails: {
       set(params: { videoId: string; media: { mimeType: string; body: NodeJS.ReadableStream } }): Promise<unknown>;
@@ -62,7 +99,30 @@ export interface YoutubePublisherDeps {
   sleep?: (ms: number) => Promise<void>;
   /** Thumbnail processing poll interval and cap (THUMBNAIL_POLL by default). */
   thumbnailPoll?: { intervalMs: number; timeoutMs: number };
+  /** p-retry minTimeout for the read-only list calls (default 1000; tests pass 1). */
+  retryMinTimeoutMs?: number;
 }
+
+/** One of the channel's recent uploads as the reconcile lookup sees it (no title: D-02 never matches titles). */
+export interface RecentUpload {
+  remoteId: string;
+  privacyStatus: string | null;
+  publishAt: string | null;
+  publishedAt: string | null;
+  /** 'eli5job-<jobId>' from the tags, else from the description marker, else null. */
+  jobTag: string | null;
+}
+
+/** The real YouTube publisher: the Publisher port plus the read-only channel listing used by reconcile. */
+export interface YoutubePublisher extends Publisher {
+  findExisting(jobId: string): Promise<FoundUpload | null>;
+  /** Newest first, at most `limit` (default 100) of the channel's uploads. Throws when the listing fails. */
+  listRecentUploads(limit?: number): Promise<RecentUpload[]>;
+}
+
+/** playlistItems.list / videos.list page and id-batch size. */
+const LIST_PAGE = 50;
+const MARKER_RE = new RegExp(`^ref: (${JOB_TAG_PREFIX}\\S+)$`, 'm');
 
 function defaultClientFactory(env: YoutubePublisherDeps['env']): () => YoutubeClients {
   return () => {
@@ -116,7 +176,7 @@ export function sanitizeGoogleError(err: unknown): Error {
 }
 
 /** HTTP status and first error reason of a googleapis/gaxios error (no request config is read). */
-function googleStatusReason(err: unknown): { status: number | null; reason: string | null } {
+export function googleStatusReason(err: unknown): { status: number | null; reason: string | null } {
   const e = (typeof err === 'object' && err !== null ? err : {}) as GoogleishError;
   const raw = e.response?.status ?? e.status ?? e.code;
   const status = typeof raw === 'number' ? raw : typeof raw === 'string' && /^\d+$/.test(raw) ? Number(raw) : null;
@@ -133,6 +193,22 @@ export function classifyThumbnailError(err: unknown): ThumbnailResult {
   return 'failed';
 }
 
+/**
+ * D-03 / research Pattern 1: classify a RAW videos.insert error (before sanitizing drops the status).
+ * 'rejected' (definitive, nothing can be live): ReauthRequiredError / invalid_grant, or an HTTP 4xx other
+ * than 408/429 that carries a structured reason. Everything else (no status, timeouts, ECONNRESET, 5xx,
+ * 408, 429, a 4xx without a reason) is 'unknown'. When in doubt 'unknown': a wrong 'unknown' costs one
+ * reconcile check, a wrong 'rejected' could cost a duplicate post.
+ */
+export function classifyPublishError(err: unknown): 'rejected' | 'unknown' {
+  if (err instanceof ReauthRequiredError) return 'rejected';
+  if (err instanceof PublishError) return err.kind;
+  if (sanitizeGoogleError(err) instanceof ReauthRequiredError) return 'rejected';
+  const { status, reason } = googleStatusReason(err);
+  if (status !== null && status >= 400 && status < 500 && status !== 408 && status !== 429 && reason !== null) return 'rejected';
+  return 'unknown';
+}
+
 const realSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /** PUB-01: private-by-default Short, made-for-kids false, synthetic-media flag, status read-back (D-15). */
@@ -144,7 +220,8 @@ export function createYoutubePublisher({
   clientFactory,
   sleep = realSleep,
   thumbnailPoll = THUMBNAIL_POLL,
-}: YoutubePublisherDeps): Publisher {
+  retryMinTimeoutMs = 1000,
+}: YoutubePublisherDeps): YoutubePublisher {
   const makeClients = clientFactory ?? defaultClientFactory(env);
   const log = logger.child({ component: 'publisher.youtube' });
 
@@ -169,6 +246,87 @@ export function createYoutubePublisher({
     } finally {
       await Promise.all(pendingSaves);
     }
+  }
+
+  /**
+   * A read-only list call with p-retry (never used for videos.insert). Errors are sanitized (T-04-03-04);
+   * invalid_grant and definitive 4xx (not 408/429) abort the retry.
+   */
+  function listWithRetry<T>(fn: () => Promise<T>): Promise<T> {
+    return pRetry(
+      async () => {
+        try {
+          return await fn();
+        } catch (e) {
+          const clean = sanitizeGoogleError(e);
+          if (clean instanceof ReauthRequiredError) throw new AbortError(clean);
+          const { status } = googleStatusReason(e);
+          if (status !== null && status >= 400 && status < 500 && status !== 408 && status !== 429) throw new AbortError(clean);
+          throw clean;
+        }
+      },
+      { retries: 2, minTimeout: retryMinTimeoutMs, maxTimeout: Math.max(retryMinTimeoutMs, 10_000) },
+    );
+  }
+
+  interface ScannedUpload extends RecentUpload {
+    tags: string[];
+    description: string;
+  }
+
+  /**
+   * D-01/D-02 / research Pattern 2: channels.list(mine) -> uploads playlist -> playlistItems.list (50 per
+   * page, a further page only while short of `limit`) -> videos.list(snippet,status) in batches of 50.
+   * ~3 quota units for 100 uploads. Playlist order (newest first) is kept.
+   */
+  async function scanUploads(limit: number): Promise<ScannedUpload[]> {
+    const want = Math.max(1, Math.floor(limit));
+    return withClients({ op: 'listRecentUploads' }, async (yt) => {
+      const ch = await listWithRetry(() => yt.channels.list({ part: ['contentDetails'], mine: true }));
+      const playlistId = ch.data.items?.[0]?.contentDetails?.relatedPlaylists?.uploads ?? null;
+      if (!playlistId) throw new Error('YouTube API error: the authorised channel has no uploads playlist (channels.list mine returned no items)');
+
+      const ids: string[] = [];
+      let pageToken: string | undefined;
+      do {
+        const token = pageToken;
+        const page = await listWithRetry(() =>
+          yt.playlistItems.list({ part: ['contentDetails'], playlistId, maxResults: LIST_PAGE, ...(token ? { pageToken: token } : {}) }),
+        );
+        for (const item of page.data.items ?? []) {
+          const id = item.contentDetails?.videoId;
+          if (id && !ids.includes(id)) ids.push(id);
+        }
+        pageToken = page.data.nextPageToken ?? undefined;
+      } while (pageToken && ids.length < want);
+
+      const wanted = ids.slice(0, want);
+      const byId = new Map<string, ScannedUpload>();
+      for (let i = 0; i < wanted.length; i += LIST_PAGE) {
+        const batch = wanted.slice(i, i + LIST_PAGE);
+        const res = await listWithRetry(() => yt.videos.list({ part: ['snippet', 'status'], id: batch }));
+        for (const v of res.data.items ?? []) {
+          if (!v.id) continue;
+          const tags = (v.snippet?.tags ?? []).filter((t): t is string => typeof t === 'string');
+          const description = v.snippet?.description ?? '';
+          const tagged = tags.find((t) => t.startsWith(JOB_TAG_PREFIX)) ?? MARKER_RE.exec(description)?.[1] ?? null;
+          byId.set(v.id, {
+            remoteId: v.id,
+            privacyStatus: v.status?.privacyStatus ?? null,
+            publishAt: v.status?.publishAt ?? null,
+            publishedAt: v.snippet?.publishedAt ?? null,
+            jobTag: tagged,
+            tags,
+            description,
+          });
+        }
+      }
+      // Deleted or otherwise invisible videos are absent from videos.list and are skipped.
+      return wanted.flatMap((id) => {
+        const row = byId.get(id);
+        return row ? [row] : [];
+      });
+    });
   }
 
   return {
@@ -233,70 +391,88 @@ export function createYoutubePublisher({
     },
 
     platform: 'youtube',
-    async publish({ jobId, videoPath, metadata }: PublishInput): Promise<PublishResult> {
-      const privacyStatus = config.privacy;
+
+    async listRecentUploads(limit = 100): Promise<RecentUpload[]> {
+      const rows = await scanUploads(limit);
+      return rows.map(({ remoteId, privacyStatus, publishAt, publishedAt, jobTag: tag }) => ({ remoteId, privacyStatus, publishAt, publishedAt, jobTag: tag }));
+    },
+
+    /**
+     * D-01/D-02: find this job's video among the channel's recent uploads by its job tag or description
+     * marker (never the title). null when absent; THROWS (sanitized) when the lookup itself fails.
+     */
+    async findExisting(jobId: string): Promise<FoundUpload | null> {
+      const tag = jobTag(jobId);
+      const marker = `ref: ${tag}`;
+      const rows = await scanUploads(100);
+      const hit = rows.find((r) => r.tags.includes(tag) || r.description.split('\n').some((l) => l.trim() === marker));
+      log.info({ jobId, scanned: rows.length, found: hit !== undefined }, 'youtube reconcile lookup');
+      if (!hit) return null;
+      return { remoteId: hit.remoteId, url: `https://youtu.be/${hit.remoteId}`, privacyReported: hit.privacyStatus, publishAt: hit.publishAt };
+    },
+
+    async publish({ jobId, videoPath, metadata, publishAt }: PublishInput): Promise<PublishResult> {
+      const privacyRequested = config.privacy;
       // Pitfall 4: an omitted privacyStatus would make the API publish publicly.
-      if (privacyStatus === undefined || privacyStatus === null) {
-        throw new Error('refusing to upload: publisher.youtube privacyStatus is undefined');
+      if (privacyRequested === undefined || privacyRequested === null) {
+        throw new PublishError('rejected', 'refusing to upload: publisher.youtube privacyStatus is undefined');
       }
-
-      const stored = await tokenStore.get('youtube', config.accountId);
-      if (!stored) throw new ReauthRequiredError('youtube', 'no stored OAuth token');
-
-      const accountId = stored.accountId;
-      const { oauth, youtube: yt } = makeClients();
-      let current: Record<string, unknown> = { ...stored.tokens };
-      oauth.setCredentials(stored.tokens as Credentials);
-      // IN-04: refreshed-token saves are tracked and awaited before publish() settles, so the caller
-      // cannot close the DB under a save that is still in flight.
-      const pendingSaves: Array<Promise<void>> = [];
-      oauth.on('tokens', (fresh) => {
-        // Google usually returns only a new access_token: merge so refresh_token survives (FND-05).
-        current = { ...current, ...(fresh as Record<string, unknown>) };
-        pendingSaves.push(
-          tokenStore.save('youtube', accountId, current, stored.scopes).catch((e: unknown) => {
-            log.warn({ jobId, err: (e as Error).name }, 'failed to persist refreshed youtube token');
-          }),
-        );
-      });
-
-      try {
-        return await uploadAndReadBack();
-      } finally {
-        await Promise.all(pendingSaves);
+      // D-08 / Pattern 4: a scheduled go-live is only possible from 'private' + status.publishAt, so a public
+      // config with a publishAt is SENT as private; private/unlisted configs ignore publishAt.
+      const scheduled = privacyRequested === 'public' && typeof publishAt === 'string';
+      if (scheduled && Number.isNaN(Date.parse(publishAt))) {
+        throw new PublishError('rejected', `refusing to upload: publishAt is not a valid timestamp (${publishAt.slice(0, 40)})`);
       }
+      const sentPrivacy = scheduled ? 'private' : privacyRequested;
+      const sentPublishAt = scheduled ? publishAt : null;
 
-      async function uploadAndReadBack(): Promise<PublishResult> {
+      return withClients({ jobId }, async (yt) => {
         const title = shortsTitle(metadata.title);
-        const status = { privacyStatus, selfDeclaredMadeForKids: false, containsSyntheticMedia: config.containsSyntheticMedia };
+        // D-02: the job tag goes first and the description ends with the job marker (reconcile keys).
+        const tags = withJobTag(metadata.tags, jobId);
+        const description = withJobMarker(metadata.description, jobId);
+        const status: Record<string, unknown> = {
+          privacyStatus: sentPrivacy,
+          selfDeclaredMadeForKids: false,
+          containsSyntheticMedia: config.containsSyntheticMedia,
+        };
+        if (sentPublishAt !== null) status.publishAt = sentPublishAt;
         const sent = {
-          privacyStatus,
+          privacyStatus: sentPrivacy,
+          publishAt: sentPublishAt,
           containsSyntheticMedia: config.containsSyntheticMedia,
           selfDeclaredMadeForKids: false,
           title,
           categoryId: config.categoryId,
+          tagsCount: tags.length,
         };
-        log.info({ jobId, ...sent, accountId }, 'youtube upload starting');
+        log.info({ jobId, ...sent, privacyRequested, accountId: config.accountId }, 'youtube upload starting');
 
-        let id: string;
+        // D-03: videos.insert is NEVER retried here (a retry after an ambiguous failure could double-post);
+        // errors are classified on the raw error, then sanitized (T-01-22).
+        let insertedId: string | null | undefined;
         try {
           const res = await yt.videos.insert(
             {
               part: ['snippet', 'status'],
               notifySubscribers: config.notifySubscribers,
               requestBody: {
-                snippet: { title, description: metadata.description, tags: metadata.tags, categoryId: config.categoryId },
+                snippet: { title, description, tags, categoryId: config.categoryId },
                 status,
               },
               media: { mimeType: 'video/mp4', body: createReadStream(videoPath) },
             },
             { onUploadProgress: (e) => log.debug({ jobId, bytes: e.bytesRead }, 'youtube upload progress') },
           );
-          if (!res.data.id) throw new Error('YouTube API error: insert response carried no video id');
-          id = res.data.id;
+          insertedId = res.data.id;
         } catch (e) {
-          throw sanitizeGoogleError(e);
+          if (e instanceof ReauthRequiredError) throw e;
+          const clean = sanitizeGoogleError(e);
+          if (clean instanceof ReauthRequiredError) throw clean;
+          throw new PublishError(classifyPublishError(e), clean.message);
         }
+        if (!insertedId) throw new PublishError('unknown', 'YouTube API error: insert response carried no video id');
+        const id = insertedId;
 
         // D-15: read back what YouTube actually applied. Non-fatal: the insert already succeeded.
         let privacyReported: string | null = null;
@@ -307,11 +483,19 @@ export function createYoutubePublisher({
           privacyReported = s?.privacyStatus ?? null;
           madeForKidsReported = s?.madeForKids ?? null;
           log.info(
-            { jobId, remoteId: id, privacyStatus: privacyReported, madeForKids: madeForKidsReported, selfDeclaredMadeForKids: s?.selfDeclaredMadeForKids ?? null },
+            {
+              jobId,
+              remoteId: id,
+              privacyStatus: privacyReported,
+              publishAt: s?.publishAt ?? null,
+              madeForKids: madeForKidsReported,
+              selfDeclaredMadeForKids: s?.selfDeclaredMadeForKids ?? null,
+            },
             'youtube status read-back',
           );
-          if (privacyReported !== null && privacyReported !== privacyStatus) {
-            log.warn({ jobId, remoteId: id, requested: privacyStatus, reported: privacyReported }, 'youtube applied a different privacy');
+          // Pitfall 3: compare with the privacy actually SENT (private for a scheduled upload).
+          if (privacyReported !== null && privacyReported !== sentPrivacy) {
+            log.warn({ jobId, remoteId: id, requested: sentPrivacy, reported: privacyReported }, 'youtube applied a different privacy');
           }
         } catch (e) {
           log.warn({ jobId, remoteId: id, err: sanitizeGoogleError(e).message }, 'youtube status read-back failed');
@@ -320,12 +504,13 @@ export function createYoutubePublisher({
         return {
           remoteId: id,
           url: `https://youtu.be/${id}`,
-          privacyRequested: privacyStatus,
+          privacyRequested,
           privacyReported,
           madeForKidsReported,
+          publishAt: sentPublishAt,
           sent,
         };
-      }
+      });
     },
   };
 }
