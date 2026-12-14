@@ -494,6 +494,15 @@ Phase 4 tables, the heartbeat says so (run `pnpm eli5 db migrate`). **Accepted l
 itself is down, the heartbeat cannot run either, so a total Actions outage is not detected (D-15; no
 external dead-man switch by choice).
 
+### Daily token check (D-17, OPS-07)
+
+`token-health.yml` runs `pnpm eli5 token check` every day at 10:23 UTC, about two hours before the first
+slot run. It forces a refresh of the stored YouTube grant and calls `channels.list` (1 quota unit). A
+rotated token is saved encrypted as usual. Success is silent. Any failure (grant revoked or lapsed, no
+stored token, missing or different `TOKEN_ENC_KEY`) sends a Telegram error that includes the fix, and the
+run shows red: re-run `pnpm eli5 oauth youtube` on the host before the slot run. Run it by hand with
+`gh workflow run token-health.yml`.
+
 ### Backups and restore (D-18, OPS-08)
 
 `backup.yml` runs every night at 03:37 UTC. `pnpm eli5 db dump` writes a gzip SQL dump of the whole state

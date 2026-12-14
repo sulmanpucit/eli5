@@ -1,0 +1,52 @@
+# OPS-07 / D-17: daily YouTube token check. At 10:23 UTC (off the hour, about 2 h before the first slot run
+# at 12:17) `pnpm eli5 token check` force-refreshes the stored YouTube grant and calls channels.list(mine).
+# A rotated token is saved encrypted. Any failure (revoked grant, missing token, wrong TOKEN_ENC_KEY) sends a
+# Telegram alert with the re-auth command and turns this run red; success sends nothing.
+#
+# Own concurrency group (never `pipeline`); no Docker; secrets passed by name to the check step only.
+name: token-health
+
+on:
+  schedule:
+    - cron: '23 10 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: token-health
+  cancel-in-progress: false
+
+env:
+  ELI5_CONFIG_FILE: config/actions.yaml
+  ELI5_KILL_SWITCH: ${{ vars.ELI5_KILL_SWITCH || '0' }}
+
+jobs:
+  token-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Install pnpm and dependencies
+        run: |
+          npm i -g pnpm@12.16.1
+          pnpm install --frozen-lockfile
+
+      - name: Token check
+        env:
+          GOOGLE_OAUTH_CLIENT_ID: ${{ secrets.GOOGLE_OAUTH_CLIENT_ID }}
+          GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
+          TOKEN_ENC_KEY: ${{ secrets.TOKEN_ENC_KEY }}
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: pnpm eli5 token check

@@ -320,3 +320,30 @@ describe('backup.yml (OPS-08 / D-18)', () => {
     expect(readFileSync(path.join(workflowsDir, 'backup.yml'), 'utf8')).not.toContain('secrets.TOKEN_ENC_KEY');
   });
 });
+
+describe('token-health.yml (OPS-07 / D-17)', () => {
+  cronWorkflowChecks('token-health.yml', 'token-health', [
+    'GOOGLE_OAUTH_CLIENT_ID',
+    'GOOGLE_OAUTH_CLIENT_SECRET',
+    'TOKEN_ENC_KEY',
+    'TURSO_DATABASE_URL',
+    'TURSO_AUTH_TOKEN',
+    'TELEGRAM_BOT_TOKEN',
+    'TELEGRAM_CHAT_ID',
+  ]);
+
+  it('runs daily at 10:23 UTC, before the first publish cron of the day, and calls pnpm eli5 token check', () => {
+    const wf = readWorkflow('token-health.yml');
+    expect(wf.on.schedule).toEqual([{ cron: '23 10 * * *' }]);
+    const minutes = (cron: string) => {
+      const [m, h] = cron.split(' ');
+      return Number(h) * 60 + Number(m);
+    };
+    const publishCrons = ((readWorkflow('publish.yml').on.schedule as { cron: string }[]) ?? []).map((s) => minutes(s.cron));
+    const firstSlotRun = Math.min(...publishCrons);
+    expect(minutes('23 10 * * *')).toBeLessThan(firstSlotRun);
+    // Early enough for the owner to re-auth (at least 90 min of warning).
+    expect(firstSlotRun - minutes('23 10 * * *')).toBeGreaterThanOrEqual(90);
+    expect(allSteps(wf).some((s) => s.run === 'pnpm eli5 token check')).toBe(true);
+  });
+});

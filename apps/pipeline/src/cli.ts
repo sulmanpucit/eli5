@@ -33,6 +33,7 @@ import { acquireLock, releaseLock } from './ops/lock.js';
 import { UploadRetryRefusedError, collectPendingUploads, publishUpload } from './stages/publish-upload.js';
 import { runHeartbeat } from './ops/heartbeat.js';
 import { writeDump } from './ops/dump.js';
+import { runTokenCheck } from './ops/token-health.js';
 
 const USAGE = `Usage: pnpm eli5 <command> [options]
 
@@ -112,6 +113,11 @@ Commands:
                                heartbeat.maxRunGapHours (14); repeats at most every throttleHours (6). Records a
                                'heartbeat' run and prints {alert, reasons, suppressed, ...}. Exit 1 only when
                                the DB cannot be read.
+  token check                  OPS-07 / D-17: force-refresh the stored YouTube grant and call channels.list(mine)
+                               (1 quota unit). A rotated token is saved encrypted. On any failure (revoked grant,
+                               missing token, wrong or missing TOKEN_ENC_KEY) sends one Telegram alert with the
+                               re-auth command and exits 1; success only logs. Skipped (exit 0) when
+                               publisher.youtube.provider is fake. Prints {ok, accountId, channelId, refreshed}.
   db dump --out <file.sql.gz>  OPS-08 / D-18: gzip SQL dump of the whole state DB (schema and rows, including
                                __drizzle_migrations), file mode 0600. Never migrates; prints {tables, rows,
                                bytes, out} without the DB URL. Restore steps: docs/SETUP.md "Backups and restore".
@@ -173,6 +179,7 @@ async function main(argv: string[]): Promise<number> {
   const isUploadRetry = command === 'upload' && sub === 'retry';
   const isHeartbeat = command === 'heartbeat' && sub === undefined;
   const isDbDump = command === 'db' && sub === 'dump';
+  const isTokenCheck = command === 'token' && sub === 'check';
   if (
     values.help ||
     (!isRun &&
@@ -194,7 +201,8 @@ async function main(argv: string[]): Promise<number> {
       !isUploadPending &&
       !isUploadRetry &&
       !isHeartbeat &&
-      !isDbDump)
+      !isDbDump &&
+      !isTokenCheck)
   ) {
     process.stderr.write(USAGE);
     return values.help ? 0 : 64;
@@ -305,6 +313,24 @@ async function main(argv: string[]): Promise<number> {
     const report = await runHeartbeat({ db: config.db, config, env: process.env, notifier, now: new Date() });
     process.stdout.write(JSON.stringify(report) + '\n');
     return 0;
+  }
+
+  if (isTokenCheck) {
+    // OPS-07 / D-17: no container (no content adapters); every failure, including an unreachable DB, alerts
+    // and exits 1. The report is the LAST stdout line and carries ids only (T-04-09-02).
+    const notifier = createCompositeNotifier(createConsoleNotifier(logger), telegramFromEnv(process.env, logger));
+    const result = await runTokenCheck({
+      config,
+      env: process.env,
+      logger,
+      notifier,
+      makeStore: async (key) => {
+        const { db, close } = await openDb(config.db);
+        return { store: createTokenStore({ repo: createRepo(db), key, logger }), close };
+      },
+    });
+    process.stdout.write(JSON.stringify(result.report) + '\n');
+    return result.exitCode;
   }
 
   if (isDbDump) {
