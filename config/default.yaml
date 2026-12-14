@@ -199,3 +199,12 @@ schedule:
     stepUpAfterCleanDays: 7
     stepDownBadDays: 2
     stepDownWindowDays: 7
+
+# OPS-04 / D-15: `pnpm eli5 heartbeat` (heartbeat.yml, every 6 h at :47). Alerts on Telegram when nothing was
+# published or scheduled for silenceHours while publishing is on (ramp level >= 1, kill switch off), or when
+# the newest plan/publish/catch-up run is older than maxRunGapHours (the schedule stopped firing). At most one
+# heartbeat alert per throttleHours. A total GitHub Actions outage cannot be detected (accepted, D-15).
+heartbeat:
+  silenceHours: 24
+  throttleHours: 6
+  maxRunGapHours: 14

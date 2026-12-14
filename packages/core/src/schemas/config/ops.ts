@@ -83,3 +83,17 @@ export const ScheduleConfigSchema = z
     }
   });
 export type ScheduleConfig = z.infer<typeof ScheduleConfigSchema>;
+
+/**
+ * OPS-04 / D-15: the heartbeat cron (heartbeat.yml, every 6 h off the hour).
+ * - silenceHours: alert when nothing was published or scheduled for this long while publishing is on.
+ * - throttleHours: at most one heartbeat alert per this many hours (ops_state 'heartbeat'.lastAlertAt).
+ * - maxRunGapHours: alert when the newest plan/publish/catch-up run is older than this (the schedule stopped).
+ *   Accepted limit (D-15): if GitHub Actions is wholly down, the heartbeat cannot run either.
+ */
+export const HeartbeatConfigSchema = z.object({
+  silenceHours: z.number().int().positive().default(24),
+  throttleHours: z.number().int().positive().default(6),
+  maxRunGapHours: z.number().int().positive().default(14),
+});
+export type HeartbeatConfig = z.infer<typeof HeartbeatConfigSchema>;
