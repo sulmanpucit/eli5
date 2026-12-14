@@ -176,7 +176,7 @@ Plans:
   4. A retry workflow re-uploads a failed platform post from the 14-day MP4 artifact without re-rendering.
   5. A scheduled job refreshes OAuth tokens before they expire and alerts if a refresh fails. The state DB is exported nightly as a backup artifact. Each video's metadata log shows topic, hook, template, voice, theme, duration, fact-check score, cost and post IDs.
 
-**Plans:** 4/11 plans executed
+**Plans:** 5/11 plans executed
 Plans:
 **Wave 1**
 
@@ -190,7 +190,7 @@ Plans:
 
 **Wave 3** *(blocked on Wave 2 completion)*
 
-- [ ] 04-05-PLAN.md — Slots, ramp 1->2/day and back, catch-up, DB lease (WR-02), `slot plan` / `publish --slot` (OPS-01, OPS-02)
+- [x] 04-05-PLAN.md — Slots, ramp 1->2/day and back, catch-up, DB lease (WR-02), `slot plan` / `publish --slot` (OPS-01, OPS-02)
 
 **Wave 4** *(blocked on Wave 3 completion)*
 
@@ -261,6 +261,6 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 (Phase 3 can overlap
 | 1. Walking Skeleton and Long-Lead Setup | 7/7 | Complete    | 2026-12-02 |
 | 2. Content and Voice Quality | 5/5 | Complete    | 2026-12-03 |
 | 3. Visual Differentiation and QA Gate | 18/18 | Complete    | 2026-12-14 |
-| 4. Unattended YouTube Publishing | 4/11 | In Progress|  |
+| 4. Unattended YouTube Publishing | 5/11 | In Progress|  |
 | 5. Affiliate Link Hub | 0/TBD | Not started | - |
 | 6. TikTok and Meta Publishing | 0/TBD | Not started | - |
