@@ -264,15 +264,33 @@ Standard Access. Phase 1 creates the app, connects your accounts and proves a to
    only to people with an app role until the app is switched to **Live**. Going Live needs the privacy
    policy URL (step 6a) and a data-deletion URL.
 
-## Step 8: Notifications (prep for Phase 4)
+## Step 8: Telegram alerts (D-13)
 
-Pick one (both is fine). Nothing sends notifications until Phase 4, so this just stores the values.
+The pipeline sends every alert to the console log and, when both Telegram variables are set, to your
+phone. With either one unset, alerts stay console-only and nothing fails. (Discord is deferred.)
 
-- **Telegram**: talk to `@BotFather` → `/newbot` → copy the token as `TELEGRAM_BOT_TOKEN`. Send your
-  bot a message, then open `https://api.telegram.org/bot<token>/getUpdates` and copy
-  `message.chat.id` as `TELEGRAM_CHAT_ID`.
-- **Discord**: Server settings → Integrations → Webhooks → New webhook → copy the URL as
-  `DISCORD_WEBHOOK_URL`.
+1. Talk to `@BotFather` → `/newbot` → copy the token as `TELEGRAM_BOT_TOKEN`.
+2. Send your bot any message, then open `https://api.telegram.org/bot<token>/getUpdates` and copy
+   `message.chat.id` as `TELEGRAM_CHAT_ID`.
+3. Put both in `.env` (and later in the Actions secrets, step 11), then check the bot:
+
+   ```bash
+   pnpm eli5 notify test                       # expect {"telegram":true,"ok":true} and a phone message
+   pnpm eli5 notify test --message "hello"     # same, with your own text
+   ```
+
+   `"telegram":false` means a variable is missing; `"ok":false` (exit 1) shows Telegram's `status` and
+   `description` (for example a wrong chat id, or you never messaged the bot). The token is never
+   printed or logged.
+
+What you will receive (about 2-4 messages a day):
+
+- **Published / scheduled**: the video link, and "Goes live: <time>" for a scheduled video.
+- **Failure**: the stage that failed and, inside GitHub Actions, a `Run:` link to the workflow run.
+- **Needs attention**: a job the pipeline stopped retrying and that needs you.
+- **Ramp change**: the daily video count went up or down.
+- **Token failure**: the YouTube refresh token stopped working (re-run `pnpm eli5 oauth youtube`).
+- **Heartbeat**: a daily "still alive" note.
 
 ## Step 9: Docker
 
@@ -356,7 +374,6 @@ gh secret set TURSO_DATABASE_URL
 gh secret set TURSO_AUTH_TOKEN
 gh secret set TELEGRAM_BOT_TOKEN
 gh secret set TELEGRAM_CHAT_ID
-gh secret set DISCORD_WEBHOOK_URL
 gh secret set ELI5_KILL_SWITCH     # the one-flip emergency stop; set it to 0 for now
 ```
 

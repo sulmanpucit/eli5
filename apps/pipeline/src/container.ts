@@ -2,7 +2,9 @@ import type { AppConfig, LlmClient, MusicSource, Notifier, StockSource, TokenSto
 import type { AdapterDeps } from './adapters/deps.js';
 import { createLlmClient } from './adapters/llm/index.js';
 import { createMusicSource } from './adapters/music/index.js';
+import { createCompositeNotifier } from './adapters/notify/composite.js';
 import { createConsoleNotifier } from './adapters/notify/console.js';
+import { telegramFromEnv } from './adapters/notify/telegram.js';
 import { createPublishers, type Publishers } from './adapters/publish/index.js';
 import { createStockSources } from './adapters/stock/index.js';
 import { createTopicSource } from './adapters/topics/index.js';
@@ -48,6 +50,9 @@ export async function buildContainer({ config, logger, env }: BuildContainerInpu
   const deps: AdapterDeps = { config, logger, env, repo: createRepo(db) };
   try {
     const tokenStore = env.TOKEN_ENC_KEY ? createTokenStore({ repo: deps.repo, key: loadEncryptionKey(env), logger }) : null;
+    // D-13: Telegram joins the console notifier only when both TELEGRAM_* vars are set (names only are logged).
+    const telegram = telegramFromEnv(env, logger);
+    logger.info({ notifier: telegram ? 'console+telegram' : 'console' }, 'notifier');
     return {
       ...deps,
       tokenStore,
@@ -56,7 +61,7 @@ export async function buildContainer({ config, logger, env }: BuildContainerInpu
       tts: createTtsProvider(config.tts, deps),
       music: createMusicSource(config.music, deps),
       stock: createStockSources(config.stock, deps),
-      notifier: createConsoleNotifier(logger),
+      notifier: createCompositeNotifier(createConsoleNotifier(logger), telegram),
       publishers: createPublishers(config.publisher, { ...deps, tokenStore }),
       closeDb: close,
     };

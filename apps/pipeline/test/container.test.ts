@@ -103,6 +103,21 @@ describe('buildContainer', () => {
     deps.closeDb();
   });
 
+  it('D-13: adds the Telegram notifier when TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are set', async () => {
+    const realFetch = globalThis.fetch;
+    const fetchMock = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => new Response(JSON.stringify({ ok: true, result: {} }), { status: 200 }));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    try {
+      const t = await makeTestDeps({ env: { TELEGRAM_BOT_TOKEN: '123456:container-test-token', TELEGRAM_CHAT_ID: '42' } });
+      await expect(t.deps.notifier.alert({ level: 'info', stage: 'test', message: 'hello' })).resolves.toBeUndefined();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(String(fetchMock.mock.calls[0]![0])).toContain('/sendMessage');
+      await t.cleanup();
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
   it('wires the library music source from music.provider and resolves the manifest path', async () => {
     const t = await makeTestDeps({ env: { ELI5_MUSIC_PROVIDER: 'library' } });
     expect(t.deps.config.music.provider).toBe('library');
