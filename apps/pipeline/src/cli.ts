@@ -23,6 +23,7 @@ import { makeVoiceSamples, parseEngines, parseFactors } from './voice-sample.js'
 import { parseFrame, stockSearch } from './stock-search.js';
 import { runBench, type BenchStock } from './bench.js';
 import { formatTelegram, telegramFromEnv } from './adapters/notify/telegram.js';
+import { JOB_ID_RE, youtubeFind, youtubeRecent } from './youtube-find.js';
 
 const USAGE = `Usage: pnpm eli5 <command> [options]
 
@@ -65,6 +66,12 @@ Commands:
   notify test [--message "<text>"]  D-13: send one Telegram test message using TELEGRAM_BOT_TOKEN and
                                TELEGRAM_CHAT_ID; prints {telegram, ok}. Exit 1 when Telegram is
                                configured but the send failed.
+  youtube find --job <id>      D-02: read-only; lists the channel's recent uploads (channels/playlistItems/
+                               videos.list, ~3 quota units) and reports whether the job's video (tag
+                               eli5job-<id> or the description marker) is there: {jobId, found, remoteId, ...}.
+  youtube recent [--last N]    read-only; lists the channel's recent uploads (channels/playlistItems/
+                               videos.list, ~3 quota units): id, privacy, publishAt and job tag of the
+                               newest N (1-100, default 20). Shows whether private uploads are visible.
 `;
 
 
@@ -89,6 +96,7 @@ async function main(argv: string[]): Promise<number> {
       stock: { type: 'string' },
       seed: { type: 'string' },
       message: { type: 'string' },
+      last: { type: 'string' },
       help: { type: 'boolean', short: 'h' },
     },
   });
@@ -104,12 +112,40 @@ async function main(argv: string[]): Promise<number> {
   const isBench = command === 'bench' && sub === undefined;
   const isJobAbandon = command === 'job' && sub === 'abandon';
   const isNotifyTest = command === 'notify' && sub === 'test';
+  const isYoutubeFind = command === 'youtube' && sub === 'find';
+  const isYoutubeRecent = command === 'youtube' && sub === 'recent';
   if (
     values.help ||
-    (!isRun && !isMigrate && !isDbStatus && !isOauthYoutube && !isSeedsCheck && !isVoiceSample && !isMusicScan && !isStockSearch && !isBench && !isJobAbandon && !isNotifyTest)
+    (!isRun &&
+      !isMigrate &&
+      !isDbStatus &&
+      !isOauthYoutube &&
+      !isSeedsCheck &&
+      !isVoiceSample &&
+      !isMusicScan &&
+      !isStockSearch &&
+      !isBench &&
+      !isJobAbandon &&
+      !isNotifyTest &&
+      !isYoutubeFind &&
+      !isYoutubeRecent)
   ) {
     process.stderr.write(USAGE);
     return values.help ? 0 : 64;
+  }
+
+  // T-04-03-05: validate youtube arguments before loading config or touching the API.
+  let youtubeLast = 20;
+  if (isYoutubeFind && (values.job === undefined || !JOB_ID_RE.test(values.job))) {
+    process.stderr.write('youtube find needs --job <id> matching ^j_\\d{14}_[0-9a-f]{6}$\n');
+    return 64;
+  }
+  if (isYoutubeRecent && values.last !== undefined) {
+    youtubeLast = /^\d+$/.test(values.last) ? Number.parseInt(values.last, 10) : Number.NaN;
+    if (!Number.isInteger(youtubeLast) || youtubeLast < 1 || youtubeLast > 100) {
+      process.stderr.write('youtube recent --last must be an integer from 1 to 100\n');
+      return 64;
+    }
   }
 
   if (isVoiceSample) {
@@ -212,6 +248,19 @@ async function main(argv: string[]): Promise<number> {
       });
       process.stdout.write(JSON.stringify(report, null, 2) + '\n');
       return report.candidates.length > 0 || report.errors.length === 0 ? 0 : 1;
+    } finally {
+      deps.closeDb();
+    }
+  }
+
+  if (isYoutubeFind || isYoutubeRecent) {
+    // Read-only diagnostics (research Open Question 1): never uploads; prints ids, privacy and job tags only.
+    const deps = await buildContainer({ config, logger, env: process.env });
+    try {
+      const youtube = deps.publishers.youtube;
+      const report = isYoutubeFind ? await youtubeFind(youtube, values.job as string) : await youtubeRecent(youtube, youtubeLast);
+      process.stdout.write(JSON.stringify(report, null, 2) + '\n');
+      return 0;
     } finally {
       deps.closeDb();
     }
