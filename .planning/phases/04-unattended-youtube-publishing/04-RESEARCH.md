@@ -509,16 +509,19 @@ concurrency:
 | A9 | drizzle sqlite `text({enum})` adds no CHECK constraint, so new statuses need no table rebuild | Inventory | A migration would need a table rebuild. Check the generated SQL |
 | A10 | Google refresh tokens for "In production" apps don't expire on a short clock | Pattern 12 | Daily health check detects it anyway |
 
-## Open Questions
+## Open Questions (RESOLVED)
 
 1. **Does the uploads playlist show private/scheduled videos immediately?**
    - What we know: the docs are silent. Phase 1/2 private uploads exist on the channel (e.g. `t_xFJm4DOO8`).
    - What's unclear: whether the owner sees them in `playlistItems.list`, and how long a new upload takes to appear.
    - Recommendation: Plan 1 adds a read-only `pnpm eli5 youtube find --job <id>` (or `--video <id>`) diagnostic. The end-of-phase owner checkpoint runs it against an existing private upload before the first scheduled run. Gate automatic re-upload behind config `reconcile.autoReupload` (default **false**). Until the owner confirms visibility, a "clearly missing" decision goes to `needs_attention` with a "check the channel" alert and never re-uploads.
+   - **RESOLVED:** `reconcile.autoReupload` (default false, recorded as a deliberate, owner-gated deviation from D-01/D-05 auto re-upload) and the decision logic are in plan 04-01; the `youtube find` / `youtube recent` diagnostics are in plan 04-03; the variable is set to 0 in plan 04-10; live visibility evidence and the mandatory owner enable/keep-off decision are gated at plan 04-11 (Tasks 2-3).
 2. **Does the unlisted read-back test run before Phase 4 ships?**
    - Recommendation: make it an owner checkpoint step (`ELI5_YOUTUBE_PRIVACY=unlisted pnpm eli5 run` on the host). Default visibility stays `private` (D-12). The workflow reads `ELI5_YOUTUBE_PRIVACY` from `vars`, defaulting to `private`.
+   - **RESOLVED:** `ELI5_YOUTUBE_PRIVACY` variable read by publish.yml in plan 04-06 (set to private in plan 04-10); the unlisted host read-back test is plan 04-11 Task 2 step A (live evidence gated at 04-11).
 3. **Should catch-up/inactive no-ops avoid the Docker build to save minutes?**
    - Recommendation: yes. Add a cheap `plan` job (setup-node + `pnpm install --frozen-lockfile` + `eli5 slot plan --json`, no Chrome) whose output gates the heavy Docker `publish` job.
+   - **RESOLVED:** `slot plan --json` is built in plan 04-05; the cheap `plan` job gating the Docker `publish` job is in plan 04-06 (key link `needs.plan.outputs.action == 'run'`); minutes used are measured live in plan 04-11 Task 2 step F.
 
 ## Environment Availability
 
