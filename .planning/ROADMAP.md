@@ -176,12 +176,12 @@ Plans:
   4. A retry workflow re-uploads a failed platform post from the 14-day MP4 artifact without re-rendering.
   5. A scheduled job refreshes OAuth tokens before they expire and alerts if a refresh fails. The state DB is exported nightly as a backup artifact. Each video's metadata log shows topic, hook, template, voice, theme, duration, fact-check score, cost and post IDs.
 
-**Plans:** 11 plans (the roadmap's 3 themes, split for context budget: publish state machine + reconcile = 04-01, 04-03, 04-04; schedule, ramp, notifications, heartbeat = 04-02, 04-05, 04-06, 04-09; retry, token refresh, backups, metadata log = 04-07, 04-08, 04-09; owner live gates = 04-10, 04-11)
+**Plans:** 2/11 plans executed
 Plans:
 **Wave 1**
 
-- [ ] 04-01-PLAN.md — Reconcile-first upload state machine (D-01..D-06, WR-14), upload_pending (exit 5), the single migration 0005 with all Phase 4 schema [BLOCKING local apply] (PUB-05)
-- [ ] 04-02-PLAN.md — Telegram notifier (fetch, HTML escaping, redaction, never throws) + composite with console, `notify test`, SETUP step 8 (OPS-03)
+- [x] 04-01-PLAN.md — Reconcile-first upload state machine (D-01..D-06, WR-14), upload_pending (exit 5), the single migration 0005 with all Phase 4 schema [BLOCKING local apply] (PUB-05)
+- [x] 04-02-PLAN.md — Telegram notifier (fetch, HTML escaping, redaction, never throws) + composite with console, `notify test`, SETUP step 8 (OPS-03)
 
 **Wave 2** *(blocked on Wave 1 completion)*
 
@@ -215,6 +215,7 @@ Plans:
 **Wave 9** *(blocked on Wave 8 completion)*
 
 - [ ] 04-11-PLAN.md — Owner live verification: unlisted read-back, lookup visibility, Actions publish/retry/cron runs, unattended switches (checkpoints)
+
 **Research flag**: Standard patterns. Confirm the YouTube visibility behavior found in Phase 1 before going public.
 
 ### Phase 5: Affiliate Link Hub
@@ -260,6 +261,6 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 (Phase 3 can overlap
 | 1. Walking Skeleton and Long-Lead Setup | 7/7 | Complete    | 2026-12-02 |
 | 2. Content and Voice Quality | 5/5 | Complete    | 2026-12-03 |
 | 3. Visual Differentiation and QA Gate | 18/18 | Complete    | 2026-12-14 |
-| 4. Unattended YouTube Publishing | 0/11 | Planned | - |
+| 4. Unattended YouTube Publishing | 2/11 | In Progress|  |
 | 5. Affiliate Link Hub | 0/TBD | Not started | - |
 | 6. TikTok and Meta Publishing | 0/TBD | Not started | - |
