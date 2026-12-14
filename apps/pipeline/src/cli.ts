@@ -22,6 +22,7 @@ import { scanMusic } from './music-scan.js';
 import { makeVoiceSamples, parseEngines, parseFactors } from './voice-sample.js';
 import { parseFrame, stockSearch } from './stock-search.js';
 import { runBench, type BenchStock } from './bench.js';
+import { formatTelegram, telegramFromEnv } from './adapters/notify/telegram.js';
 
 const USAGE = `Usage: pnpm eli5 <command> [options]
 
@@ -61,6 +62,9 @@ Commands:
   oauth youtube                One-time, host-only YouTube authorization (loopback + PKCE).
                                Needs GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET and
                                TOKEN_ENC_KEY. Stores the encrypted refresh token in the DB.
+  notify test [--message "<text>"]  D-13: send one Telegram test message using TELEGRAM_BOT_TOKEN and
+                               TELEGRAM_CHAT_ID; prints {telegram, ok}. Exit 1 when Telegram is
+                               configured but the send failed.
 `;
 
 
@@ -84,6 +88,7 @@ async function main(argv: string[]): Promise<number> {
       fixture: { type: 'string' },
       stock: { type: 'string' },
       seed: { type: 'string' },
+      message: { type: 'string' },
       help: { type: 'boolean', short: 'h' },
     },
   });
@@ -98,9 +103,10 @@ async function main(argv: string[]): Promise<number> {
   const isStockSearch = command === 'stock' && sub === 'search';
   const isBench = command === 'bench' && sub === undefined;
   const isJobAbandon = command === 'job' && sub === 'abandon';
+  const isNotifyTest = command === 'notify' && sub === 'test';
   if (
     values.help ||
-    (!isRun && !isMigrate && !isDbStatus && !isOauthYoutube && !isSeedsCheck && !isVoiceSample && !isMusicScan && !isStockSearch && !isBench && !isJobAbandon)
+    (!isRun && !isMigrate && !isDbStatus && !isOauthYoutube && !isSeedsCheck && !isVoiceSample && !isMusicScan && !isStockSearch && !isBench && !isJobAbandon && !isNotifyTest)
   ) {
     process.stderr.write(USAGE);
     return values.help ? 0 : 64;
@@ -124,6 +130,19 @@ async function main(argv: string[]): Promise<number> {
   const root = findRepoRoot();
   const config = loadConfig({ root });
   const logger = createLogger();
+
+  if (isNotifyTest) {
+    // D-13: no DB. Prints only {telegram, ok, status?, description?}; the token never reaches stdout.
+    const telegram = telegramFromEnv(process.env, logger);
+    if (!telegram) {
+      process.stdout.write(JSON.stringify({ telegram: false, ok: false, hint: 'set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID' }) + '\n');
+      return 0;
+    }
+    const message = values.message ?? `Test alert from eli5 (${config.channel.name})`;
+    const res = await telegram.send(formatTelegram({ level: 'info', kind: 'info', stage: 'notify test', message }, process.env));
+    process.stdout.write(JSON.stringify({ telegram: true, ...res }) + '\n');
+    return res.ok ? 0 : 1;
+  }
 
   if (isJobAbandon) {
     // WR-13: raw libSQL, never openDb or the migrator, so it works while a migration is pending.
