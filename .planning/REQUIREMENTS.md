@@ -38,9 +38,9 @@
 
 - [x] **VID-01**: Remotion renders a 1080×1920 H.264 MP4 with word-by-word animated captions synced to the voice
 - [x] **VID-02**: Scripts can call for at least 4 diagram scene types (e.g. labeled diagram, process flow, comparison, scale/zoom), rendered as Remotion motion graphics
-- [ ] **VID-03**: Relevant free stock footage (Pexels/Pixabay) is fetched for script-selected cutaway beats (0-2 per video, shown as framed "real world" cutaway cards, never full-bleed backgrounds), with attribution logged (reworded 2026-12-05 per Phase 3 D-07)
+- [x] **VID-03**: Relevant free stock footage (Pexels/Pixabay) is fetched for script-selected cutaway beats (0-2 per video, shown as framed "real world" cutaway cards, never full-bleed backgrounds), with attribution logged (reworded 2026-12-05 per Phase 3 D-07)
 - [x] **VID-04**: Caption styles, color themes and layout vary per video from a configured pool
-- [ ] **VID-05**: A cover/thumbnail frame is generated per video and attached where the platform supports it
+- [x] **VID-05**: A cover/thumbnail frame is generated per video and attached where the platform supports it
 - [x] **VID-06**: Automated QA gate checks each rendered MP4 (duration 62–88s via ffprobe, loudness, black/frozen frames, caption-audio sync, resolution) before publishing; failures block upload and alert
 
 ### Publishing (PUB)
@@ -138,9 +138,9 @@
 | AUD-05 | Phase 2 | Complete |
 | VID-01 | Phase 1 | Complete |
 | VID-02 | Phase 3 | Complete |
-| VID-03 | Phase 3 | Pending |
+| VID-03 | Phase 3 | Complete |
 | VID-04 | Phase 3 | Complete |
-| VID-05 | Phase 3 | Pending |
+| VID-05 | Phase 3 | Complete |
 | VID-06 | Phase 3 | Complete |
 | PUB-01 | Phase 1 | Complete |
 | PUB-02 | Phase 6 | Pending |
