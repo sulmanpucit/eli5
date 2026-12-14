@@ -1,4 +1,4 @@
-import { writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FakePublisher } from '../src/adapters/publish/fake.js';
@@ -7,6 +7,7 @@ import { planRun, runSlot } from '../src/ops/publish-run.js';
 import type { RampState } from '../src/ops/ramp.js';
 import { renderVideo } from '../src/stages/render.js';
 import { makeTestDeps, type TestDeps } from './helpers/deps.js';
+import { ARTIFACT_RUN_ID, seedPending } from './helpers/pending.js';
 
 // Same media stand-ins as upload-resume.test.ts: this file is about slot orchestration, not pixels.
 vi.mock('../src/stages/render.js', () => ({
@@ -255,5 +256,111 @@ describe('OPS-01 / OPS-02 / WR-02: slot runs (04-05)', () => {
     expect(rampAlerts).toHaveLength(1);
     expect(rampAlerts[0]!.level).toBe('warn');
     expect(rampAlerts[0]!.message).toContain('down');
+  });
+
+  describe('D-16: scheduled runs finish pending uploads first (04-08)', () => {
+    const NOW = `${TODAY}T12:17:00Z`;
+    const at = (iso: string, minsBefore: number): string => new Date(Date.parse(iso) - minsBefore * 60_000).toISOString();
+    /** D-04 clearly missing relative to the test clock. */
+    const clearlyMissing = () => ({ status: 'interrupted' as const, attempts: 1, attemptStartedAt: at(NOW, 45), reconcileFirstMissingAt: at(NOW, 15) });
+    const autoReupload = () => makeTestDeps({ config: (c) => void (c.reconcile.autoReupload = true) });
+
+    async function stage(t: TestDeps, jobId: string, video: string): Promise<string> {
+      const dir = path.join(t.tmp, 'pending');
+      await mkdir(path.join(dir, jobId), { recursive: true });
+      await copyFile(video, path.join(dir, jobId, 'video.mp4'));
+      return dir;
+    }
+
+    it('planRun lists pending uploads and runs for them even when the slot is skipped', async () => {
+      t = await makeTestDeps();
+      const p1 = await seedPending(t, { upload: clearlyMissing(), createdAt: at(NOW, 120) });
+      const p = await planRun(t.deps, { now: new Date(`${TODAY}T20:17:00Z`) });
+      expect(p).toMatchObject({ action: 'run', reason: 'pending_uploads' });
+      expect(p.pending).toEqual([{ jobId: p1.jobId, artifactRunId: ARTIFACT_RUN_ID, artifactName: `video-${p1.jobId}` }]);
+    });
+
+    it('planRun under the kill switch reports pending uploads but does not run for them', async () => {
+      t = await makeTestDeps({ env: { ELI5_KILL_SWITCH: '1' } });
+      await seedPending(t, { upload: clearlyMissing(), createdAt: at(NOW, 120) });
+      const p = await planRun(t.deps, { now: new Date(NOW) });
+      expect(p).toMatchObject({ action: 'skip', reason: 'kill_switch' });
+      expect(p.pending).toHaveLength(1);
+    });
+
+    it('a freshly uploaded pending video fills the runnable slot with its publishAt; nothing is rendered', async () => {
+      t = await autoReupload();
+      const spies = llmSpies(t);
+      const p1 = await seedPending(t, { upload: clearlyMissing(), createdAt: at(NOW, 900) });
+      await t.deps.repo.slots.upsert(YESTERDAY, 1, { status: 'running', jobId: p1.jobId, goLiveAt: `${YESTERDAY}T22:00:00.000Z` });
+      const pendingDir = await stage(t, p1.jobId, p1.videoPath);
+
+      const s = await runSlot(t.deps, { now: clock(NOW), privacy: 'public', pendingDir });
+      expect(s.pending).toEqual([{ jobId: p1.jobId, outcome: 'published', via: 'uploaded', filledSlot: true }]);
+      expect(s).toMatchObject({ action: 'skip', reason: 'already_filled', run: null });
+      expect(fake(t).calls.map((c) => c.jobId)).toEqual([p1.jobId]);
+      expect(fake(t).calls[0]!.publishAt).toBe(`${TODAY}T14:00:00.000Z`);
+      expect(vi.mocked(renderVideo)).not.toHaveBeenCalled();
+      expect(llmCalls(spies)).toBe(0);
+
+      const slot = await t.deps.repo.slots.get(TODAY, 0);
+      expect(slot).toMatchObject({ status: 'scheduled', jobId: p1.jobId });
+      const original = await t.deps.repo.slots.get(YESTERDAY, 1);
+      expect(original?.status).toBe('failed');
+      expect(original?.lastError).toContain(`${TODAY} #0`);
+      expect((await t.deps.repo.jobs.get(p1.jobId))?.status).toBe('published');
+    });
+
+    it('a pending video found already live updates its original slot; the current slot still renders a new video', async () => {
+      t = await makeTestDeps();
+      const p1 = await seedPending(t, { upload: clearlyMissing(), createdAt: at(NOW, 900) });
+      await t.deps.repo.slots.upsert(YESTERDAY, 0, { status: 'running', jobId: p1.jobId, goLiveAt: `${YESTERDAY}T14:00:00.000Z` });
+      fake(t).existing.set(p1.jobId, { remoteId: 'yt_live', url: 'https://youtu.be/yt_live', privacyReported: 'private', publishAt: null });
+      const pendingDir = await stage(t, p1.jobId, p1.videoPath);
+
+      const s = await runSlot(t.deps, { now: clock(NOW), privacy: 'public', pendingDir });
+      expect(s.pending).toEqual([{ jobId: p1.jobId, outcome: 'published', via: 'found', filledSlot: false }]);
+      expect((await t.deps.repo.slots.get(YESTERDAY, 0))?.status).toBe('published');
+      expect(s.action).toBe('run');
+      expect(s.run?.outcome).toBe('published');
+      expect(s.run?.jobId).not.toBe(p1.jobId);
+      expect(fake(t).calls.map((c) => c.jobId)).toEqual([s.run!.jobId]);
+      expect((await t.deps.repo.slots.get(TODAY, 0))).toMatchObject({ status: 'scheduled', jobId: s.run!.jobId });
+    });
+
+    it('a pending job without its artifact is reconciled only: a needed re-upload ends needs_attention, never re-rendered', async () => {
+      t = await autoReupload();
+      const p1 = await seedPending(t, { upload: clearlyMissing(), createdAt: at(NOW, 900) });
+      const s = await runSlot(t.deps, { now: clock(NOW), privacy: 'public', pendingDir: path.join(t.tmp, 'absent') });
+      expect(s.pending).toEqual([{ jobId: p1.jobId, outcome: 'needs_attention', via: 'failed', filledSlot: false }]);
+      expect(fake(t).findCalls.filter((j) => j === p1.jobId)).toHaveLength(1);
+      expect(fake(t).calls.map((c) => c.jobId)).not.toContain(p1.jobId);
+      expect((await t.deps.repo.jobs.get(p1.jobId))?.status).toBe('needs_attention');
+      // The slot is served by a fresh video (a different topic), not by re-rendering the pending one.
+      expect(s.run?.outcome).toBe('published');
+      expect(s.run?.jobId).not.toBe(p1.jobId);
+    });
+
+    it('each pending job is attempted once; a throw in one never stops the others or the slot render', async () => {
+      t = await makeTestDeps();
+      const bad = await seedPending(t, { upload: clearlyMissing(), createdAt: at(NOW, 900) });
+      const waiting = await seedPending(t, { upload: { status: 'interrupted', attempts: 1, attemptStartedAt: at(NOW, 5) }, createdAt: at(NOW, 600) });
+      const pendingDir = await stage(t, waiting.jobId, waiting.videoPath);
+      await mkdir(path.join(pendingDir, bad.jobId), { recursive: true });
+      await writeFile(path.join(pendingDir, bad.jobId, 'video.mp4'), 'not the logged video');
+      const alert = vi.spyOn(t.deps.notifier, 'alert');
+
+      const s = await runSlot(t.deps, { now: clock(NOW), privacy: 'public', pendingDir });
+      expect(s.pending.map((r) => [r.jobId, r.outcome])).toEqual([
+        [bad.jobId, 'error'],
+        [waiting.jobId, 'upload_pending'],
+      ]);
+      expect(s.pending[0]!.error).toContain('sha256');
+      expect(fake(t).findCalls.filter((j) => j === waiting.jobId)).toHaveLength(1);
+      expect(fake(t).findCalls).not.toContain(bad.jobId);
+      expect(alert.mock.calls.some(([e]) => e.jobId === bad.jobId && e.message.includes('could not be finished'))).toBe(true);
+      expect((await t.deps.repo.jobs.get(bad.jobId))?.status).toBe('upload_pending');
+      expect(s.run?.outcome).toBe('published');
+    });
   });
 });

@@ -5,7 +5,9 @@
 #   20:17 UTC  slot 1 run (go-live 22:00, D-07)      23:17 UTC  slot 1 catch-up (D-11)
 # A cheap `plan` job (no Docker, no Chrome) asks `slot plan` whether this tick has work; only then does
 # the `publish` job build the pipeline image and run `publish --slot auto` inside it. The rendered video
-# is always kept 14 days as artifact video-<jobId> for the upload retry (D-16).
+# is always kept 14 days as artifact video-<jobId> for the upload retry (D-16). Before rendering, the
+# publish job downloads the artifacts of the pending uploads `slot plan` lists, and `publish` finishes
+# them first, check-first and never re-rendered (D-16, 04-08).
 #
 # Owner switches are Actions variables (no commit needed, docs/SETUP.md step 11):
 #   gh variable set ELI5_KILL_SWITCH --body 1                 # stop every publisher call
@@ -50,6 +52,7 @@ jobs:
     timeout-minutes: 15
     outputs:
       action: ${{ steps.plan.outputs.action }}
+      pending: ${{ steps.plan.outputs.pending }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -80,6 +83,9 @@ jobs:
           pnpm eli5 "${args[@]}" | tee plan.out
           action=$(tail -n 1 plan.out | jq -r .action)
           echo "action=$action" >> "$GITHUB_OUTPUT"
+          # D-16: compact JSON (one line) of [{jobId, artifactRunId, artifactName}]; validated where it is used.
+          pending=$(tail -n 1 plan.out | jq -c '.pending // []')
+          echo "pending=$pending" >> "$GITHUB_OUTPUT"
           {
             echo '### Slot plan'
             echo '```json'
@@ -108,6 +114,24 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      # D-16 (04-08): fetch each pending upload's kept video from the run that rendered it. A missing or
+      # expired artifact is only a warning: that job is then reconciled with YouTube but never re-uploaded.
+      - name: Download pending videos
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PENDING: ${{ needs.plan.outputs.pending }}
+        run: |
+          mkdir -p pending
+          printf '%s' "${PENDING:-[]}" | jq -c '.[]?' | while read -r item; do
+            job=$(jq -r '.jobId // ""' <<<"$item")
+            run=$(jq -r '.artifactRunId // ""' <<<"$item")
+            # T-04-08-02: DB values are checked before they reach gh or a path.
+            if ! [[ "$job" =~ ^j_[0-9]{14}_[0-9a-f]{6}$ ]]; then echo "::warning::skipping an invalid pending job id"; continue; fi
+            if ! [[ "$run" =~ ^[0-9]+$ ]]; then echo "::warning::no artifact run recorded for $job"; continue; fi
+            gh run download "$run" -n "video-$job" -D "pending/$job" || echo "::warning::artifact for $job unavailable"
+          done
+
       # Pitfall 2: the step timeout is below the job timeout, so the video is still collected and
       # uploaded when the pipeline overruns.
       - name: Publish
@@ -128,9 +152,9 @@ jobs:
           SLOT: ${{ inputs.slot || 'auto' }}
         run: |
           set +e
-          args=(publish --slot "$SLOT")
+          args=(publish --slot "$SLOT" --pending-dir /app/pending)
           if [ -n "$TRIGGER" ]; then args+=(--trigger "$TRIGGER"); fi
-          scripts/ci/run-eli5.sh eli5-run -- "${args[@]}" | tee publish.out
+          scripts/ci/run-eli5.sh eli5-run --in pending:/app/pending -- "${args[@]}" | tee publish.out
           rc=${PIPESTATUS[0]}
           tail -n 1 publish.out > summary.json
           exit "$rc"

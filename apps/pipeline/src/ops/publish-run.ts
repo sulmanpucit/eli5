@@ -1,8 +1,11 @@
-import type { Notifier, RunSummary } from '@eli5/core';
+import { stat } from 'node:fs/promises';
+import path from 'node:path';
+import type { Notifier, RunOutcome, RunSummary } from '@eli5/core';
 import type { AdapterDeps } from '../adapters/deps.js';
 import type { Deps } from '../container.js';
 import type { SlotRow, SlotStatus } from '../db/schema.js';
 import { runPipeline } from '../orchestrator/run.js';
+import { collectPendingUploads, publishUpload, type PendingUpload, type PublishVia } from '../stages/publish-upload.js';
 import { isKillSwitchOn, primaryPlatform } from '../orchestrator/switches.js';
 import { acquireLock, releaseLock } from './lock.js';
 import { dayVerdict, evaluateRamp, type DayRecord, type RampState } from './ramp.js';
@@ -40,6 +43,21 @@ export interface PlanReport {
   killSwitch: boolean;
   /** pipeline_runs id of this plan. */
   runId: string;
+  /**
+   * D-16 (04-08): uploads this run finishes first (the publish workflow downloads each artifact). Non-empty
+   * makes the action 'run' (reason 'pending_uploads') even when the slot itself would be skipped.
+   */
+  pending: Array<Pick<PendingUpload, 'jobId' | 'artifactRunId' | 'artifactName'>>;
+}
+
+/** D-16 (04-08): what the pending pass did with one pending upload. */
+export interface PendingResult {
+  jobId: string;
+  outcome: RunOutcome | 'error';
+  via: PublishVia | null;
+  /** True when this video filled the current slot (no new video is rendered for it). */
+  filledSlot: boolean;
+  error?: string;
 }
 
 export interface SlotRunSummary {
@@ -50,6 +68,8 @@ export interface SlotRunSummary {
   killSwitch: boolean;
   /** The pipeline run (null when skipped). */
   run: RunSummary | null;
+  /** D-16 (04-08): the pending uploads finished before the slot decision. */
+  pending: PendingResult[];
 }
 
 interface Decided {
@@ -166,13 +186,17 @@ export async function planRun(
   });
   try {
     const d = await decide(x, opts.now, opts.explicitIndex);
+    const pending = (await collectPendingUploads(x, opts.now)).map(({ jobId, artifactRunId, artifactName }) => ({ jobId, artifactRunId, artifactName }));
+    // D-16: pending uploads are finished even when the slot has no work (not under the kill switch: nothing could be sent).
+    const forPending = d.decision.action === 'skip' && pending.length > 0 && !d.killSwitch;
     const report: PlanReport = {
-      action: d.decision.action,
-      reason: d.decision.reason,
+      action: forPending ? 'run' : d.decision.action,
+      reason: forPending ? 'pending_uploads' : d.decision.reason,
       slot: d.slot,
       rampLevel: d.rampLevel,
       killSwitch: d.killSwitch,
       runId: run.id,
+      pending,
     };
     await x.repo.pipelineRuns.finish(run.id, { outcome: report.action === 'run' ? 'run' : `skip:${report.reason}` });
     x.logger.info({ plan: report }, 'slot plan');
@@ -192,6 +216,90 @@ export interface RunSlotOptions {
   privacy?: Privacy;
   /** Lease holder id (default gha-<GITHUB_RUN_ID> or host-<pid>). */
   holder?: string;
+  /** D-16 (04-08): directory holding <jobId>/video.mp4 (+ cover.jpg) for pending uploads (downloaded artifacts). */
+  pendingDir?: string | null;
+}
+
+async function isFile(file: string): Promise<boolean> {
+  return stat(file).then(
+    (s) => s.isFile(),
+    () => false,
+  );
+}
+
+/**
+ * D-16 (04-08): finish every pending upload of the last reconcile.lookbackHours once, before the slot renders.
+ * Each goes through publishUpload (check-first, sha-verified). A video freshly uploaded while the current slot
+ * is runnable fills that slot (with its publishAt, D-08), so no second video is rendered for it (T-04-08-04);
+ * a video found already live (or uploaded with no slot to fill) updates the slot it was made for instead.
+ * One pending job's error is logged and alerted and never stops the others or the slot render.
+ */
+async function finishPendingUploads(
+  deps: Deps,
+  x: { current: Decided; privacy: Privacy; now: () => Date; pendingDir: string | null },
+): Promise<PendingResult[]> {
+  const { repo, config, notifier, logger } = deps;
+  const errMsg = (e: unknown): string => (e instanceof Error ? e.message : String(e)).slice(0, 500);
+  let list: PendingUpload[];
+  try {
+    list = await collectPendingUploads(deps, x.now());
+  } catch (e) {
+    logger.error({ error: errMsg(e) }, 'could not list pending uploads; continuing with the slot');
+    return [];
+  }
+  if (list.length === 0) return [];
+  const fillable = x.current.decision.action === 'run' ? x.current.slot : null;
+  let filled = false;
+  const results: PendingResult[] = [];
+  for (const p of list) {
+    const dir = x.pendingDir ? path.join(x.pendingDir, p.jobId) : null;
+    const video = dir ? path.join(dir, 'video.mp4') : null;
+    const cover = dir ? path.join(dir, 'cover.jpg') : null;
+    const videoPath = video && (await isFile(video)) ? video : null;
+    const coverPath = cover && (await isFile(cover)) ? cover : null;
+    const fillSlot = !filled && fillable && videoPath ? fillable : null;
+    const publishAt = fillSlot ? publishAtFor(fillSlot, x.now(), x.privacy, config.schedule.minPublishAtLeadMinutes) : null;
+    try {
+      logger.info({ jobId: p.jobId, videoAvailable: videoPath !== null, publishAt }, 'finishing a pending upload (D-16)');
+      const r = await publishUpload(deps, { jobId: p.jobId, videoPath, coverPath, publishAt, now: x.now, logger });
+      let filledSlot = false;
+      if (r.outcome === 'published') {
+        const up = await repo.uploads.get(p.jobId, primaryPlatform(config));
+        const status: SlotStatus = up?.publishAt != null && Date.parse(up.publishAt) > x.now().getTime() ? 'scheduled' : 'published';
+        const originals = await repo.slots.findByJob(p.jobId);
+        const same = (o: SlotRow, s: ResolvedSlot): boolean => o.slotDate === s.slotDate && o.slotIndex === s.slotIndex;
+        if (r.via === 'uploaded' && fillSlot) {
+          const prev = await repo.slots.get(fillSlot.slotDate, fillSlot.slotIndex);
+          await repo.slots.upsert(fillSlot.slotDate, fillSlot.slotIndex, {
+            status,
+            jobId: p.jobId,
+            goLiveAt: fillSlot.goLiveAt,
+            attempts: (prev?.attempts ?? 0) + 1,
+            lastError: null,
+          });
+          filled = true;
+          filledSlot = true;
+          // Its own slot missed its go-live: settle it (a 'running' slot naming a published job would invite a catch-up).
+          for (const o of originals) {
+            if (!same(o, fillSlot) && o.status === 'running') {
+              await repo.slots.upsert(o.slotDate, o.slotIndex, { status: 'failed', lastError: `published later in slot ${fillSlot.slotDate} #${fillSlot.slotIndex}` });
+            }
+          }
+        } else {
+          for (const o of originals) {
+            if (o.status === 'running') await repo.slots.upsert(o.slotDate, o.slotIndex, { status, lastError: null });
+          }
+        }
+      }
+      results.push({ jobId: p.jobId, outcome: r.outcome, via: r.via, filledSlot });
+    } catch (e) {
+      const error = errMsg(e);
+      logger.error({ jobId: p.jobId, error }, 'pending upload could not be finished; continuing');
+      await notifier.alert({ level: 'error', stage: 'upload', jobId: p.jobId, message: `Pending upload for job ${p.jobId} could not be finished: ${error}`.slice(0, 2000) });
+      results.push({ jobId: p.jobId, outcome: 'error', via: null, filledSlot: false, error });
+    }
+  }
+  return results;
 }
 
 /** D-08 / D-11: slot status for a finished run. */
@@ -254,17 +362,23 @@ export async function runSlot(deps: Deps, opts: RunSlotOptions): Promise<SlotRun
       rampLevel: isRampState(stored) ? stored.level : cfg.ramp.startLevel,
       killSwitch: isKillSwitchOn(config, env),
       run: null,
+      pending: [],
     };
   }
 
   try {
     // Decide again under the lease: another run may have filled the slot meanwhile (T-04-05-01).
-    const d = await decide(deps, opts.now(), opts.explicitIndex);
+    const d0 = await decide(deps, opts.now(), opts.explicitIndex);
+    const privacy: Privacy = opts.privacy ?? (config.publisher.youtube.provider === 'youtube' ? config.publisher.youtube.privacy : 'private');
+    // D-16: finish yesterday's unfinished uploads first, then decide once more (a pending video may have filled
+    // this slot, or settled the job a catch-up was waiting on).
+    const pending = await finishPendingUploads(deps, { current: d0, privacy, now: opts.now, pendingDir: opts.pendingDir ?? null });
+    const d = pending.length > 0 ? await decide(deps, opts.now(), opts.explicitIndex) : d0;
     const base = { slot: d.slot, rampLevel: d.rampLevel, killSwitch: d.killSwitch };
     if (d.decision.action === 'skip' || !d.slot) {
       await repo.pipelineRuns.finish(pr.id, { outcome: `skip:${d.decision.reason}`, kind: kindOf(d.slot) });
-      logger.info({ ...base, reason: d.decision.reason }, 'slot run skipped');
-      return { action: 'skip', reason: d.decision.reason, ...base, run: null };
+      logger.info({ ...base, reason: d.decision.reason, pending: pending.length }, 'slot run skipped');
+      return { action: 'skip', reason: d.decision.reason, ...base, run: null, pending };
     }
     const slot = d.slot;
     const prev = await repo.slots.get(slot.slotDate, slot.slotIndex);
@@ -276,7 +390,6 @@ export async function runSlot(deps: Deps, opts: RunSlotOptions): Promise<SlotRun
       lastError: null,
     });
 
-    const privacy: Privacy = opts.privacy ?? (config.publisher.youtube.provider === 'youtube' ? config.publisher.youtube.privacy : 'private');
     const publishAt = publishAtFor(slot, opts.now(), privacy, cfg.minPublishAtLeadMinutes);
     logger.info({ slot, privacy, publishAt }, 'slot run starting');
 
@@ -303,7 +416,7 @@ export async function runSlot(deps: Deps, opts: RunSlotOptions): Promise<SlotRun
     if (status === 'skipped') await alertSkipped(notifier, slot, run.outcome, run.jobId);
     await repo.pipelineRuns.finish(pr.id, { outcome: run.outcome, jobId: run.jobId });
     logger.info({ slot, status, outcome: run.outcome, jobId: run.jobId }, 'slot run finished');
-    return { action: 'run', reason: d.decision.reason, ...base, run };
+    return { action: 'run', reason: d.decision.reason, ...base, run, pending };
   } catch (e) {
     // Every call leaves a finished pipeline_runs row, even when it throws.
     await repo.pipelineRuns.finish(pr.id, { outcome: 'error' }).catch(() => undefined);

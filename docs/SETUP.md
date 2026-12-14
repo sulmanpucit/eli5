@@ -441,6 +441,36 @@ artifact `video-<jobId>`, even when the run failed or timed out:
 gh run download <run-id> -n video-<jobId> -D ./video-<jobId>
 ```
 
+### Retry a failed upload (D-16, OPS-05)
+
+When an upload fails or its outcome is unknown, the rendered video is never thrown away and never
+re-rendered. Find the job id in the Telegram alert, or with `pnpm eli5 log` (each entry shows
+`job <id>`), then:
+
+```bash
+gh workflow run retry-upload.yml -f job_id=<id>
+gh run watch                                   # pick the run
+```
+
+`retry-upload.yml` looks up which publish run kept the video (`jobs.artifactRunId`), downloads the
+14-day artifact `video-<jobId>`, checks that its sha256 matches the one logged before the first upload,
+and runs `upload retry` in the pipeline image. That uses the same check-first path as a scheduled run:
+YouTube is searched for the job's video first, a video already there is only recorded (never posted
+twice), and the title, description and tags come from the per-video log. It shares the `pipeline`
+concurrency group, so it waits for a running publish to finish. Only `upload_pending`, `failed` and
+`needs_attention` jobs are retried; after 14 days the artifact is gone and the retry fails with a clear
+message (publish the video by hand or `pnpm eli5 job abandon <id>`).
+
+On your own machine, with the video file at hand: `pnpm eli5 upload retry --job <id> --video <mp4>
+[--cover <jpg>]`. `pnpm eli5 upload pending --json` lists what the scheduled runs will finish next.
+
+**Scheduled runs do this automatically:** each publish run first finishes the pending uploads of the
+last 48 hours (`reconcile.lookbackHours`), once each, before rendering anything new. A pending video
+that is uploaded fresh fills the slot being served (no second video is made for that slot); one found
+already live just updates the slot it was made for. A pending upload older than 48 hours moves to
+`needs_attention` with one Telegram alert. If an artifact cannot be downloaded, the job is still checked
+on YouTube, but a needed re-upload ends `needs_attention` ("artifact missing") instead of re-rendering.
+
 **Minutes budget:** a private repo gets 2,000 free minutes a month. Estimate: two slot runs of about
 15 min (image build from cache plus the pipeline), two no-op catch-ups and the later heartbeat/backup
 jobs come to roughly 50 min/day, about **1,500 of 2,000 minutes/month**. Check

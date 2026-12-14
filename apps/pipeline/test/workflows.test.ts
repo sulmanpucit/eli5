@@ -166,4 +166,82 @@ describe('publish.yml (OPS-01, D-07, D-11, D-16)', () => {
     expect(String(upload.with?.name)).toMatch(/^video-/);
     expect(steps.indexOf(upload)).toBeGreaterThan(steps.indexOf(collect));
   });
+
+  it('downloads pending videos (GH_TOKEN, validated ids, plan output via env) before Publish, which gets --pending-dir (D-16)', () => {
+    expect(wf.jobs.plan!.outputs?.pending).toBe('${{ steps.plan.outputs.pending }}');
+    expect(wf.jobs.plan!.steps.find((s) => s.id === 'plan')!.run).toContain("jq -c '.pending");
+    const steps = wf.jobs.publish!.steps;
+    const download = steps.find((s) => s.name === 'Download pending videos')!;
+    const publish = steps.find((s) => s.name === 'Publish')!;
+    expect(steps.indexOf(download)).toBeLessThan(steps.indexOf(publish));
+    expect(download.env?.GH_TOKEN).toBe('${{ github.token }}');
+    expect(download.env?.PENDING).toBe('${{ needs.plan.outputs.pending }}');
+    expect(download.run).not.toContain('${{');
+    expect(download.run).toContain('gh run download');
+    expect(download.run).toContain('^j_[0-9]{14}_[0-9a-f]{6}$');
+    expect(download.run).toContain('^[0-9]+$');
+    expect(download.run).toContain('mkdir -p pending');
+    expect(publish.run).toContain('--in pending:/app/pending');
+    expect(publish.run).toContain('--pending-dir /app/pending');
+  });
+});
+
+describe('retry-upload.yml (OPS-05, D-16)', () => {
+  const wf = readWorkflow('retry-upload.yml');
+  const job = wf.jobs.retry!;
+  const steps = job.steps;
+
+  it('is dispatched by hand with a required job_id', () => {
+    expect(Object.keys(wf.on)).toEqual(['workflow_dispatch']);
+    const inputs = (wf.on.workflow_dispatch as { inputs: Record<string, { required?: boolean; type?: string }> }).inputs;
+    expect(inputs.job_id).toMatchObject({ required: true, type: 'string' });
+  });
+
+  it('shares the pipeline concurrency group with publish.yml (never runs next to a scheduled run)', () => {
+    expect(wf.concurrency).toEqual({ group: 'pipeline', 'cancel-in-progress': false, queue: 'max' });
+    expect(wf.concurrency?.group).toBe(readWorkflow('publish.yml').concurrency?.group);
+  });
+
+  it('asks only for read permissions (T-04-08-05)', () => {
+    expect(wf.permissions).toEqual({ contents: 'read', actions: 'read' });
+  });
+
+  it('has a job timeout and the same owner switches as publish.yml', () => {
+    expect(typeof job['timeout-minutes']).toBe('number');
+    expect(wf.env).toEqual(readWorkflow('publish.yml').env);
+  });
+
+  it('validates the job id before any step uses it, and passes it only through env (T-04-08-02)', () => {
+    const validate = steps.findIndex((s) => s.name === 'Validate');
+    expect(validate).toBeGreaterThanOrEqual(0);
+    expect(steps[validate]!.env?.JOB_ID).toBe('${{ inputs.job_id }}');
+    expect(steps[validate]!.run).toContain('^j_[0-9]{14}_[0-9a-f]{6}$');
+    steps.forEach((s, i) => {
+      if (i !== validate && (s.env?.JOB_ID !== undefined || s.run?.includes('JOB_ID'))) expect(i, s.name).toBeGreaterThan(validate);
+      if (s.run) {
+        expect(s.run).not.toContain('${{ inputs.');
+        expect(s.run).not.toContain('${{ github.event.');
+      }
+    });
+  });
+
+  it('locates the artifact from the DB, downloads it with GH_TOKEN and runs upload retry in the image', () => {
+    const locate = steps.find((s) => s.id === 'locate')!;
+    expect(locate.run).toContain('upload pending --job "$JOB_ID" --json');
+    expect(locate.run).toContain('^[0-9]+$');
+    expect(locate.run).toContain('video-$JOB_ID');
+    const download = steps.find((s) => s.name === 'Download')!;
+    expect(download.env?.GH_TOKEN).toBe('${{ github.token }}');
+    expect(download.run).toContain('gh run download "$RUN_ID" -n "$NAME" -D "pending/$JOB_ID"');
+    const retry = steps.find((s) => s.id === 'retry')!;
+    expect(retry.run).toContain('scripts/ci/run-eli5.sh eli5-retry --in');
+    expect(retry.run).toContain('upload retry --job "$JOB_ID" --video');
+    expect(retry['timeout-minutes']).toBeLessThan(job['timeout-minutes']!);
+    expect(steps.indexOf(download)).toBeLessThan(steps.indexOf(retry));
+    // Every secret the step receives is one run-eli5.sh passes into the container.
+    const script = readFileSync(path.join(repoRoot, 'scripts/ci/run-eli5.sh'), 'utf8');
+    for (const name of Object.keys(retry.env ?? {}).filter((n) => n !== 'JOB_ID')) {
+      expect(script, name).toMatch(new RegExp(`^\\s+${name}$`, 'm'));
+    }
+  });
 });

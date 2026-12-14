@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, count, desc, eq, gte, inArray, isNotNull, lte, ne, sql } from 'drizzle-orm';
+import { and, count, desc, eq, gte, inArray, isNotNull, lt, lte, ne, or, sql } from 'drizzle-orm';
 import type { Topic, Variation } from '@eli5/core';
 import type { Db } from './client.js';
 import {
@@ -262,6 +262,41 @@ export function createRepo(db: Db) {
       async setArtifact(id: string, runId: string, name: string): Promise<void> {
         await db.update(jobs).set({ artifactRunId: runId, artifactName: name, updatedAt: now() }).where(eq(jobs.id, id));
       },
+      /**
+       * D-16 (04-08): jobs created at or after `sinceIso` that a scheduled run finishes before rendering anything
+       * new, oldest first. All need a video_log row (title, description, video sha256). upload_pending jobs are
+       * listed with or without an artifact (they can still be reconciled: found -> posted); 'failed' jobs only
+       * when their YouTube row was definitively rejected below `maxAttempts` and the video was kept as an
+       * artifact (a re-upload needs the file).
+       */
+      async listPendingUploads(sinceIso: string, maxAttempts = 2): Promise<JobRow[]> {
+        const rows = await db
+          .select({ job: jobs })
+          .from(jobs)
+          .innerJoin(videoLog, eq(videoLog.jobId, jobs.id))
+          .leftJoin(uploads, and(eq(uploads.jobId, jobs.id), eq(uploads.platform, 'youtube')))
+          .where(
+            and(
+              gte(jobs.createdAt, sinceIso),
+              or(
+                eq(jobs.status, 'upload_pending'),
+                and(eq(jobs.status, 'failed'), eq(uploads.status, 'failed'), lt(uploads.attempts, maxAttempts), isNotNull(jobs.artifactRunId)),
+              ),
+            ),
+          )
+          .orderBy(jobs.createdAt, jobs.id)
+          .all();
+        return rows.map((r) => r.job);
+      },
+      /** D-16 (04-08): upload_pending jobs created before `beforeIso` (past the reconcile lookback). */
+      async listStalePending(beforeIso: string): Promise<JobRow[]> {
+        return db
+          .select()
+          .from(jobs)
+          .where(and(eq(jobs.status, 'upload_pending'), lt(jobs.createdAt, beforeIso)))
+          .orderBy(jobs.createdAt)
+          .all();
+      },
       async setTopic(id: string, topicId: string): Promise<void> {
         await db.update(jobs).set({ topicId, updatedAt: now() }).where(eq(jobs.id, id));
       },
@@ -521,6 +556,10 @@ export function createRepo(db: Db) {
     slots: {
       async get(slotDate: string, slotIndex: number): Promise<SlotRow | null> {
         return (await db.select().from(slots).where(and(eq(slots.slotDate, slotDate), eq(slots.slotIndex, slotIndex))).get()) ?? null;
+      },
+      /** D-16 (04-08): every slot row that names this job, oldest slot first (the slot a pending video was made for). */
+      async findByJob(jobId: string): Promise<SlotRow[]> {
+        return db.select().from(slots).where(eq(slots.jobId, jobId)).orderBy(slots.slotDate, slots.slotIndex).all();
       },
       /** Upsert by (slotDate, slotIndex). A new row needs goLiveAt; status defaults to 'planned'. */
       async upsert(slotDate: string, slotIndex: number, patch: SlotPatch, at?: string): Promise<SlotRow> {
