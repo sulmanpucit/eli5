@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { AudioConfigSchema } from './audio.js';
 import { LlmConfigSchema } from './llm.js';
+import { ReconcileConfigSchema } from './ops.js';
 import { PublisherConfigSchema } from './publisher.js';
 import { StockConfigSchema } from './stock.js';
 import { TopicsConfigSchema } from './topics.js';
@@ -8,6 +9,7 @@ import { TtsConfigSchema } from './tts.js';
 
 export * from './audio.js';
 export * from './llm.js';
+export * from './ops.js';
 export * from './publisher.js';
 export * from './stock.js';
 export * from './topics.js';
@@ -174,5 +176,7 @@ export const AppConfigSchema = z.object({
   pipeline: PipelineConfigSchema.prefault({}),
   publishing: PublishingConfigSchema.prefault({}),
   qa: QaConfigSchema.prefault({}),
+  /** PUB-05 / D-01 / D-04 / D-05: interrupted-upload reconcile (autoReupload off until plan 04-11). */
+  reconcile: ReconcileConfigSchema.prefault({}),
 });
 export type AppConfig = z.infer<typeof AppConfigSchema>;

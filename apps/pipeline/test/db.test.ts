@@ -166,11 +166,27 @@ describe('Phase 3 schema: migration 0003 (VID-03, VID-04, VID-05, VID-06)', () =
     try {
       const tags = (await client.execute('select count(*) as n from __drizzle_migrations')).rows[0]!.n;
       expect(Number(tags)).toBe(journalTags().length);
-      expect(journalTags().at(-1)).toMatch(/^0004_/);
+      expect(journalTags().at(-1)).toMatch(/^0005_/);
     } finally {
       close();
     }
     expect(await hasPendingMigrations({ url }, MIGRATIONS_FOLDER)).toBe(false);
+  });
+
+  it('0005 (Phase 4): a fresh DB migrated to head has slots, pipeline_runs, ops_state, video_log and the reconcile columns', async () => {
+    const { client, close } = await openDb({ url: freshUrl() });
+    try {
+      const tables = (await client.execute("select name from sqlite_schema where type = 'table'")).rows.map((r) => String(r.name));
+      expect(tables).toEqual(expect.arrayContaining(['slots', 'pipeline_runs', 'ops_state', 'video_log']));
+      const uploadCols = (await client.execute('pragma table_info(uploads)')).rows.map((r) => String(r.name));
+      expect(uploadCols).toEqual(
+        expect.arrayContaining(['attemptStartedAt', 'reconcileFirstMissingAt', 'reconcileCheckedAt', 'publishAt', 'sentJson']),
+      );
+      const jobCols = (await client.execute('pragma table_info(jobs)')).rows.map((r) => String(r.name));
+      expect(jobCols).toEqual(expect.arrayContaining(['artifactRunId', 'artifactName']));
+    } finally {
+      close();
+    }
   });
 
   it('style round-trip: setStyle / getStyle / recentStyles', async () => {
@@ -342,6 +358,7 @@ describe('Phase 3 schema: migration 0003 (VID-03, VID-04, VID-05, VID-06)', () =
       const pending = await pendingMigrations({ url }, MIGRATIONS_FOLDER);
       expect(pending).toEqual(journalTags().filter((t) => t >= '0004'));
       expect(pending[0]).toMatch(/^0004_/);
+      expect(pending.some((t) => /^0005_/.test(t))).toBe(true);
       const { db, client, close } = await openDb({ url });
       try {
         const cols = (await client.execute('pragma table_info(jobs)')).rows.map((r) => String(r.name));
