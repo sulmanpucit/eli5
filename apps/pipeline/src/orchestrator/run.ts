@@ -44,6 +44,11 @@ export interface RunOptions {
   jobId?: string | null;
   /** CLI --dry-run (ELI5_DRY_RUN and pipeline.dryRun are read from config/env). */
   dryRun?: boolean;
+  /**
+   * D-08 (04-05): ISO go-live time for a public upload (sent as private + status.publishAt). Set only by the
+   * slot run, and only when the slot is still at least minPublishAtLeadMinutes ahead; null publishes now.
+   */
+  publishAt?: string | null;
   /** Test-only hook: throw SimulatedCrash right after the named stage completes. Not a CLI flag. */
   crashAfter?: string;
   /** Test-only hook: runs between render and upload (e.g. to flip the kill switch). Not a CLI flag. */
@@ -598,7 +603,13 @@ export async function runPipeline(deps: Deps, opts: RunOptions = {}): Promise<Ru
     let upload;
     try {
       // The primary platform's row settles the job exactly as before (only YouTube can be enabled until Phase 6).
-      upload = await uploadStage(deps, job, finalVideo, metadata, { dryRun: opts.dryRun ?? false, logger: log, coverPath, platform: primary });
+      upload = await uploadStage(deps, job, finalVideo, metadata, {
+        dryRun: opts.dryRun ?? false,
+        logger: log,
+        coverPath,
+        platform: primary,
+        publishAt: opts.publishAt ?? null,
+      });
     } catch (e) {
       if (e instanceof UploadInterruptedError) {
         // D-03 / WR-14: the outcome may be live. Burn the topic; the next run reconciles with YouTube first (D-01).
@@ -633,7 +644,13 @@ export async function runPipeline(deps: Deps, opts: RunOptions = {}): Promise<Ru
     for (const p of enabledPlatforms(config)) {
       if (p === primary) continue;
       try {
-        await uploadStage(deps, job, finalVideo, metadata, { dryRun: opts.dryRun ?? false, logger: log, coverPath, platform: p });
+        await uploadStage(deps, job, finalVideo, metadata, {
+          dryRun: opts.dryRun ?? false,
+          logger: log,
+          coverPath,
+          platform: p,
+          publishAt: opts.publishAt ?? null,
+        });
       } catch (e) {
         log.error({ stage: 'upload', platform: p, error: e instanceof Error ? e.message : String(e) }, 'secondary platform upload did not complete');
       }

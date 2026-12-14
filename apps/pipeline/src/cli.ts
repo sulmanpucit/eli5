@@ -24,6 +24,9 @@ import { parseFrame, stockSearch } from './stock-search.js';
 import { runBench, type BenchStock } from './bench.js';
 import { formatTelegram, telegramFromEnv } from './adapters/notify/telegram.js';
 import { JOB_ID_RE, youtubeFind, youtubeRecent } from './youtube-find.js';
+import { createCompositeNotifier } from './adapters/notify/composite.js';
+import { createConsoleNotifier } from './adapters/notify/console.js';
+import { planRun, runSlot } from './ops/publish-run.js';
 
 const USAGE = `Usage: pnpm eli5 <command> [options]
 
@@ -72,6 +75,18 @@ Commands:
   youtube recent [--last N]    read-only; lists the channel's recent uploads (channels/playlistItems/
                                videos.list, ~3 quota units): id, privacy, publishAt and job tag of the
                                newest N (1-100, default 20). Shows whether private uploads are visible.
+  slot plan [--slot auto|<i>] [--trigger "<cron>"] [--json]
+                               OPS-01: cheap, no adapters or paid calls. Resolves the slot this tick serves
+                               (D-07: slotsUtc, a run up to schedule.leadMinutes early serves it; D-11 catch-up
+                               window), updates the ramp (D-09/D-10, alerts on change), records a pipeline_runs
+                               row and prints {action: run|skip, reason, slot, rampLevel, killSwitch, runId}.
+  publish [--slot auto|<i>] [--trigger "<cron>"]
+                               OPS-01/OPS-02: take the pipeline lease (WR-02), serve the due slot (default auto)
+                               and publish; a public config schedules it with publishAt = go-live (D-08). An
+                               inactive slot (D-09) or a filled slot exits 0 before any paid call; a failed
+                               catch-up marks the slot skipped and alerts (D-11, no backlog). Prints
+                               {action, reason, slot, rampLevel, killSwitch, run} as the last line; exit code
+                               follows run.outcome (0 when skipped). --slot <i> runs today's slot i now.
 `;
 
 
@@ -97,6 +112,9 @@ async function main(argv: string[]): Promise<number> {
       seed: { type: 'string' },
       message: { type: 'string' },
       last: { type: 'string' },
+      slot: { type: 'string' },
+      trigger: { type: 'string' },
+      json: { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
     },
   });
@@ -114,6 +132,8 @@ async function main(argv: string[]): Promise<number> {
   const isNotifyTest = command === 'notify' && sub === 'test';
   const isYoutubeFind = command === 'youtube' && sub === 'find';
   const isYoutubeRecent = command === 'youtube' && sub === 'recent';
+  const isSlotPlan = command === 'slot' && sub === 'plan';
+  const isPublish = command === 'publish' && sub === undefined;
   if (
     values.help ||
     (!isRun &&
@@ -128,7 +148,9 @@ async function main(argv: string[]): Promise<number> {
       !isJobAbandon &&
       !isNotifyTest &&
       !isYoutubeFind &&
-      !isYoutubeRecent)
+      !isYoutubeRecent &&
+      !isSlotPlan &&
+      !isPublish)
   ) {
     process.stderr.write(USAGE);
     return values.help ? 0 : 64;
@@ -146,6 +168,18 @@ async function main(argv: string[]): Promise<number> {
       process.stderr.write('youtube recent --last must be an integer from 1 to 100\n');
       return 64;
     }
+  }
+
+  // T-04-05-04: --slot is 'auto' or a small integer (range checked against schedule.slotsUtc after config
+  // loads); --trigger is only logged and stored (capped at 40 chars), never used in a shell.
+  const slotArg = values.slot ?? 'auto';
+  if ((isSlotPlan || isPublish) && slotArg !== 'auto' && !/^\d{1,2}$/.test(slotArg)) {
+    process.stderr.write('--slot must be auto or a slot index (0, 1, ...)\n');
+    return 64;
+  }
+  if ((isSlotPlan || isPublish) && values.trigger !== undefined && values.trigger.length > 40) {
+    process.stderr.write('--trigger must be at most 40 characters\n');
+    return 64;
   }
 
   if (isVoiceSample) {
@@ -166,6 +200,50 @@ async function main(argv: string[]): Promise<number> {
   const root = findRepoRoot();
   const config = loadConfig({ root });
   const logger = createLogger();
+
+  let explicitIndex: number | undefined;
+  if ((isSlotPlan || isPublish) && slotArg !== 'auto') {
+    explicitIndex = Number.parseInt(slotArg, 10);
+    if (explicitIndex >= config.schedule.slotsUtc.length) {
+      process.stderr.write(`--slot must be auto or 0..${config.schedule.slotsUtc.length - 1}\n`);
+      return 64;
+    }
+  }
+
+  if (isSlotPlan) {
+    // OPS-01: no adapters (the cheap CI plan job needs only the DB and Telegram secrets). PlanReport is the
+    // LAST stdout line (--json is accepted for clarity; the output is always JSON).
+    const { db, close } = await openDb(config.db);
+    try {
+      const notifier = createCompositeNotifier(createConsoleNotifier(logger), telegramFromEnv(process.env, logger));
+      const report = await planRun(
+        { repo: createRepo(db), config, env: process.env, logger, notifier },
+        { now: new Date(), ...(explicitIndex !== undefined ? { explicitIndex } : {}), trigger: values.trigger ?? null },
+      );
+      process.stdout.write(JSON.stringify(report) + '\n');
+      return 0;
+    } finally {
+      close();
+    }
+  }
+
+  if (isPublish) {
+    logger.info({ slot: slotArg, trigger: values.trigger ?? null, killSwitch: isKillSwitchOn(config, process.env) }, 'eli5 publish starting');
+    const deps = await buildContainer({ config, logger, env: process.env });
+    let result;
+    try {
+      result = await runSlot(deps, {
+        now: () => new Date(),
+        ...(explicitIndex !== undefined ? { explicitIndex } : {}),
+        trigger: values.trigger ?? null,
+      });
+    } finally {
+      deps.closeDb();
+    }
+    // The SlotRunSummary is always the LAST stdout line.
+    process.stdout.write(JSON.stringify(result) + '\n');
+    return result.run ? EXIT_CODES[result.run.outcome] : 0;
+  }
 
   if (isNotifyTest) {
     // D-13: no DB. Prints only {telegram, ok, status?, description?}; the token never reaches stdout.

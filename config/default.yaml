@@ -175,3 +175,27 @@ publishing:
 #   maxAutoReuploads: 1
 #   autoReupload: false
 #   lookbackHours: 48
+
+# OPS-01 / OPS-02: publish slots and ramp (`pnpm eli5 slot plan`, `pnpm eli5 publish --slot auto`).
+# D-07: videos go live at these UTC times; a run started up to leadMinutes before a slot serves it, even
+#       when the cron fires late. D-08: with publisher.youtube.privacy public, a slot run uploads private
+#       with publishAt = go-live (only when at least minPublishAtLeadMinutes ahead).
+# D-11: the catch-up window opens catchUpAfterMinutes after the slot-run window opens and lasts
+#       catchUpWindowMinutes; it acts only when the slot has nothing scheduled or published, publishes
+#       immediately, and a failed catch-up marks the slot skipped (no backlog).
+# D-09 / D-10: start at 1 video/day (slot 0 only), step up after stepUpAfterCleanDays clean days, step
+#       back after stepDownBadDays bad days within stepDownWindowDays. Every change alerts on Telegram.
+# WR-02: lockTtlMinutes is the DB lease held by a publish run (longer than the workflow timeout).
+schedule:
+  slotsUtc: ['14:00', '22:00']
+  leadMinutes: 120
+  catchUpAfterMinutes: 180
+  catchUpWindowMinutes: 240
+  minPublishAtLeadMinutes: 15
+  lockTtlMinutes: 100
+  ramp:
+    startLevel: 1
+    maxLevel: 2
+    stepUpAfterCleanDays: 7
+    stepDownBadDays: 2
+    stepDownWindowDays: 7
