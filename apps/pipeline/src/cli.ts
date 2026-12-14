@@ -84,13 +84,15 @@ Commands:
                                (D-07: slotsUtc, a run up to schedule.leadMinutes early serves it; D-11 catch-up
                                window), updates the ramp (D-09/D-10, alerts on change), records a pipeline_runs
                                row and prints {action: run|skip, reason, slot, rampLevel, killSwitch, runId}.
-  publish [--slot auto|<i>] [--trigger "<cron>"]
+  publish [--slot auto|<i>] [--trigger "<cron>"] [--pending-dir <dir>]
                                OPS-01/OPS-02: take the pipeline lease (WR-02), serve the due slot (default auto)
                                and publish; a public config schedules it with publishAt = go-live (D-08). An
                                inactive slot (D-09) or a filled slot exits 0 before any paid call; a failed
                                catch-up marks the slot skipped and alerts (D-11, no backlog). Prints
                                {action, reason, slot, rampLevel, killSwitch, run} as the last line; exit code
                                follows run.outcome (0 when skipped). --slot <i> runs today's slot i now.
+                               D-16: first finishes the pending uploads of the last 48 h once (check-first,
+                               never re-rendered); --pending-dir holds their downloaded <jobId>/video.mp4.
   upload pending [--job <id>] [--json]
                                D-16: no adapters. Moves upload_pending jobs older than reconcile.lookbackHours
                                (48) to needs_attention (one alert each), then prints the pending uploads a
@@ -353,10 +355,15 @@ async function main(argv: string[]): Promise<number> {
     const deps = await buildContainer({ config, logger, env: process.env });
     let result;
     try {
+      // D-16: downloaded artifacts of pending uploads (<dir>/<jobId>/video.mp4); repo-relative or absolute,
+      // ignored when the directory does not exist (pending uploads are then reconciled only).
+      const pendingDirArg = values['pending-dir'];
+      const pendingDir = pendingDirArg ? path.resolve(root, pendingDirArg) : null;
       result = await runSlot(deps, {
         now: () => new Date(),
         ...(explicitIndex !== undefined ? { explicitIndex } : {}),
         trigger: values.trigger ?? null,
+        pendingDir: pendingDir && existsSync(pendingDir) ? pendingDir : null,
       });
     } finally {
       deps.closeDb();

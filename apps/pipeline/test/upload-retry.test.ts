@@ -1,16 +1,12 @@
 import { spawnSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { createClient } from '@libsql/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FakePublisher } from '../src/adapters/publish/fake.js';
 import type { UploadPatch } from '../src/db/repo.js';
-import type { JobStatus } from '../src/db/schema.js';
-import { sha256File } from '../src/orchestrator/checkpoint.js';
-import { newJobId } from '../src/orchestrator/run.js';
 import { UploadRetryRefusedError, collectPendingUploads, publishUpload } from '../src/stages/publish-upload.js';
 import { makeTestDeps, repoRoot, silent, type TestDeps } from './helpers/deps.js';
+import { seedPending } from './helpers/pending.js';
 
 const ENV_KEYS = ['ELI5_KILL_SWITCH', 'ELI5_DRY_RUN', 'ELI5_ALLOW_FAKE_CONTENT', 'GITHUB_RUN_ID'] as const;
 const minsAgo = (m: number): string => new Date(Date.now() - m * 60_000).toISOString();
@@ -18,67 +14,7 @@ const hoursAgo = (h: number): string => minsAgo(h * 60);
 const LIVE = { remoteId: 'yt_live', url: 'https://youtu.be/yt_live', privacyReported: 'private', publishAt: null };
 const fake = (t: TestDeps): FakePublisher => t.deps.publishers.youtube as FakePublisher;
 
-interface Seeded {
-  jobId: string;
-  topicId: string;
-  videoPath: string;
-}
-
-interface SeedOptions {
-  status?: JobStatus;
-  upload?: UploadPatch | null;
-  withLog?: boolean;
-  artifact?: boolean;
-  createdAt?: string;
-}
-
-/** A rendered job whose dir lives on another machine: job row, claimed topic, video_log row and a local "video". */
-async function seed(t: TestDeps, o: SeedOptions = {}): Promise<Seeded> {
-  const { repo } = t.deps;
-  const jobId = newJobId();
-  const topic = await repo.topics.upsertCliTopic({ id: `t_${jobId}`, question: `Why ${jobId}?`, category: 'science-nature', source: 'cli' });
-  await repo.topics.markInProgress(topic, jobId);
-  await repo.jobs.create({ id: jobId, topicId: topic.id, dir: path.join(t.tmp, 'elsewhere', jobId) });
-  await repo.jobs.setStatus(jobId, o.status ?? 'upload_pending');
-  if (o.artifact ?? true) await repo.jobs.setArtifact(jobId, '987654321', `video-${jobId}`);
-  const videoPath = path.join(t.tmp, `${jobId}.mp4`);
-  await writeFile(videoPath, randomBytes(64));
-  if (o.withLog ?? true) {
-    const ts = new Date().toISOString();
-    await repo.videoLog.upsert({
-      jobId,
-      topicId: topic.id,
-      question: topic.question,
-      category: 'science-nature',
-      hookStyle: null,
-      structure: null,
-      analogyWorld: null,
-      voice: null,
-      ttsProvider: null,
-      styleJson: null,
-      durationMs: 70_000,
-      factcheckClaims: 4,
-      factcheckPassing: 4,
-      factcheckAttempt: 0,
-      costUsd: 0.01,
-      costBreakdownJson: null,
-      title: `Logged title ${jobId}`,
-      description: 'Logged description',
-      tagsJson: JSON.stringify(['eli5', 'science']),
-      videoSha256: await sha256File(videoPath),
-      artifactRunId: '987654321',
-      createdAt: ts,
-      updatedAt: ts,
-    });
-  }
-  if (o.upload) await repo.uploads.set(jobId, 'youtube', o.upload);
-  if (o.createdAt) {
-    const c = createClient({ url: t.dbUrl });
-    await c.execute({ sql: 'UPDATE jobs SET createdAt = ? WHERE id = ?', args: [o.createdAt, jobId] });
-    c.close();
-  }
-  return { jobId, topicId: topic.id, videoPath };
-}
+const seed = seedPending;
 
 /** D-04 "clearly missing": the attempt started 45 min ago, the first miss was 15 min ago. */
 const CLEARLY_MISSING: UploadPatch = { status: 'interrupted', attempts: 1, attemptStartedAt: minsAgo(45), reconcileFirstMissingAt: minsAgo(15) };
