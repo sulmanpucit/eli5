@@ -1,0 +1,143 @@
+# D-16 / OPS-05: finish a failed or interrupted upload from its kept video, never by re-rendering.
+#
+#   gh workflow run retry-upload.yml -f job_id=<id>
+#
+# Finds the job's 14-day artifact (video-<jobId>, recorded in jobs.artifactRunId by the publish run that
+# rendered it), downloads it and runs `upload retry` in the pipeline image. The retry verifies the video's
+# sha256 against video_log, checks YouTube first (D-01..D-05) and never double-posts. It shares the
+# `pipeline` concurrency group with publish.yml, so it never runs next to a scheduled run.
+name: retry-upload
+
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: Job id to publish (j_yyyyMMddHHmmss_xxxxxx, from the Telegram alert or `pnpm eli5 log`)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: pipeline
+  cancel-in-progress: false
+  queue: max
+
+env:
+  ELI5_CONFIG_FILE: config/actions.yaml
+  # T-04-06-04: always set explicitly, so an unset variable can never mean "no kill switch configured".
+  ELI5_KILL_SWITCH: ${{ vars.ELI5_KILL_SWITCH || '0' }}
+  ELI5_YOUTUBE_PRIVACY: ${{ vars.ELI5_YOUTUBE_PRIVACY || 'private' }}
+  ELI5_RECONCILE_AUTO_REUPLOAD: ${{ vars.ELI5_RECONCILE_AUTO_REUPLOAD || '0' }}
+
+jobs:
+  retry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      # T-04-08-02: the owner-typed id reaches the shell only through env, and only after this check.
+      - name: Validate
+        env:
+          JOB_ID: ${{ inputs.job_id }}
+        run: |
+          [[ "$JOB_ID" =~ ^j_[0-9]{14}_[0-9a-f]{6}$ ]] || { echo "invalid job id"; exit 1; }
+
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Install pnpm and dependencies
+        run: |
+          npm i -g pnpm@12.16.1
+          pnpm install --frozen-lockfile
+
+      - name: Locate
+        id: locate
+        env:
+          JOB_ID: ${{ inputs.job_id }}
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          set -o pipefail
+          out=$(pnpm eli5 upload pending --job "$JOB_ID" --json | tail -n 1)
+          run_id=$(jq -r '.artifactRunId // ""' <<<"$out")
+          name=$(jq -r '.artifactName // ""' <<<"$out")
+          status=$(jq -r '.status // ""' <<<"$out")
+          echo "job status: $status"
+          # T-04-08-02: DB values are checked before they reach gh.
+          [[ "$run_id" =~ ^[0-9]+$ ]] || { echo "::error::job has no recorded artifact run (it was not rendered on Actions)"; exit 1; }
+          [ "$name" = "video-$JOB_ID" ] || { echo "::error::unexpected artifact name for this job"; exit 1; }
+          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+
+      - name: Download
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          JOB_ID: ${{ inputs.job_id }}
+          RUN_ID: ${{ steps.locate.outputs.run_id }}
+          NAME: ${{ steps.locate.outputs.name }}
+        run: |
+          mkdir -p "pending/$JOB_ID"
+          if ! gh run download "$RUN_ID" -n "$NAME" -D "pending/$JOB_ID"; then
+            echo "::error::artifact $NAME from run $RUN_ID is unavailable (artifacts are kept 14 days); publish the video by hand or abandon the job"
+            exit 1
+          fi
+          [ -f "pending/$JOB_ID/video.mp4" ] || { echo "::error::artifact $NAME has no video.mp4"; exit 1; }
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Build the pipeline image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          tags: eli5:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Retry
+        id: retry
+        timeout-minutes: 30
+        env:
+          JOB_ID: ${{ inputs.job_id }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          FAL_KEY: ${{ secrets.FAL_KEY }}
+          TOKEN_ENC_KEY: ${{ secrets.TOKEN_ENC_KEY }}
+          GOOGLE_OAUTH_CLIENT_ID: ${{ secrets.GOOGLE_OAUTH_CLIENT_ID }}
+          GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          set +e
+          args=(upload retry --job "$JOB_ID" --video "/app/pending/$JOB_ID/video.mp4")
+          if [ -f "pending/$JOB_ID/cover.jpg" ]; then args+=(--cover "/app/pending/$JOB_ID/cover.jpg"); fi
+          # docker cp needs the destination's parent to exist, so the whole pending/ dir (this job only) is copied.
+          scripts/ci/run-eli5.sh eli5-retry --in "pending:/app/pending" -- "${args[@]}" | tee retry.out
+          rc=${PIPESTATUS[0]}
+          tail -n 1 retry.out > result.json
+          exit "$rc"
+
+      - name: Retry summary
+        if: always()
+        run: |
+          {
+            echo '### Upload retry'
+            if [ -s result.json ] && jq . result.json > /dev/null 2>&1; then
+              echo '```json'
+              jq . result.json
+              echo '```'
+            else
+              echo 'No retry result (the retry stopped before printing one; see the Retry step log).'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
