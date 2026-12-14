@@ -1,0 +1,164 @@
+# OPS-01 / OPS-02 / OPS-05: the unattended daily publish.
+#
+# Four off-the-hour crons (Pitfall 6: the top of the hour is when GitHub delays or drops scheduled runs):
+#   12:17 UTC  slot 0 run (go-live 14:00, D-07)      15:17 UTC  slot 0 catch-up (D-11)
+#   20:17 UTC  slot 1 run (go-live 22:00, D-07)      23:17 UTC  slot 1 catch-up (D-11)
+# A cheap `plan` job (no Docker, no Chrome) asks `slot plan` whether this tick has work; only then does
+# the `publish` job build the pipeline image and run `publish --slot auto` inside it. The rendered video
+# is always kept 14 days as artifact video-<jobId> for the upload retry (D-16).
+#
+# Owner switches are Actions variables (no commit needed, docs/SETUP.md step 11):
+#   gh variable set ELI5_KILL_SWITCH --body 1                 # stop every publisher call
+#   gh variable set ELI5_YOUTUBE_PRIVACY --body public        # D-12, after watching private runs
+#   gh variable set ELI5_RECONCILE_AUTO_REUPLOAD --body 1     # D-01/D-05, after plan 04-11
+name: publish
+
+on:
+  schedule:
+    - cron: '17 12 * * *'
+    - cron: '17 15 * * *'
+    - cron: '17 20 * * *'
+    - cron: '17 23 * * *'
+  workflow_dispatch:
+    inputs:
+      slot:
+        description: Slot to serve (auto = the slot this time of day serves; 0/1 = today's slot now)
+        type: choice
+        options: [auto, '0', '1']
+        default: auto
+
+permissions:
+  contents: read
+  actions: read
+
+# Pitfall 5: one pipeline run at a time, and a queued run never cancels another pending one.
+concurrency:
+  group: pipeline
+  cancel-in-progress: false
+  queue: max
+
+env:
+  ELI5_CONFIG_FILE: config/actions.yaml
+  # T-04-06-04: always set explicitly, so an unset variable can never mean "no kill switch configured".
+  ELI5_KILL_SWITCH: ${{ vars.ELI5_KILL_SWITCH || '0' }}
+  ELI5_YOUTUBE_PRIVACY: ${{ vars.ELI5_YOUTUBE_PRIVACY || 'private' }}
+  ELI5_RECONCILE_AUTO_REUPLOAD: ${{ vars.ELI5_RECONCILE_AUTO_REUPLOAD || '0' }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      action: ${{ steps.plan.outputs.action }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Install pnpm and dependencies
+        run: |
+          npm i -g pnpm@12.16.1
+          pnpm install --frozen-lockfile
+
+      - name: Plan this tick
+        id: plan
+        env:
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TRIGGER: ${{ github.event.schedule }}
+          SLOT: ${{ inputs.slot || 'auto' }}
+        run: |
+          args=(slot plan --json)
+          if [ -n "$TRIGGER" ]; then args+=(--trigger "$TRIGGER"); fi
+          if [ "$SLOT" != auto ]; then args+=(--slot "$SLOT"); fi
+          pnpm eli5 "${args[@]}" | tee plan.out
+          action=$(tail -n 1 plan.out | jq -r .action)
+          echo "action=$action" >> "$GITHUB_OUTPUT"
+          {
+            echo '### Slot plan'
+            echo '```json'
+            tail -n 1 plan.out | jq .
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    needs: plan
+    if: needs.plan.outputs.action == 'run'
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Build the pipeline image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          tags: eli5:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # Pitfall 2: the step timeout is below the job timeout, so the video is still collected and
+      # uploaded when the pipeline overruns.
+      - name: Publish
+        timeout-minutes: 80
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          FAL_KEY: ${{ secrets.FAL_KEY }}
+          TOKEN_ENC_KEY: ${{ secrets.TOKEN_ENC_KEY }}
+          GOOGLE_OAUTH_CLIENT_ID: ${{ secrets.GOOGLE_OAUTH_CLIENT_ID }}
+          GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+          TRIGGER: ${{ github.event.schedule }}
+          SLOT: ${{ inputs.slot || 'auto' }}
+        run: |
+          set +e
+          args=(publish --slot "$SLOT")
+          if [ -n "$TRIGGER" ]; then args+=(--trigger "$TRIGGER"); fi
+          scripts/ci/run-eli5.sh eli5-run -- "${args[@]}" | tee publish.out
+          rc=${PIPESTATUS[0]}
+          tail -n 1 publish.out > summary.json
+          exit "$rc"
+
+      - name: Collect video
+        id: collect
+        if: always()
+        run: scripts/ci/collect-artifact.sh eli5-run video-out summary.json
+
+      - name: Upload video artifact
+        if: always() && steps.collect.outputs.job_id != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: video-${{ steps.collect.outputs.job_id }}
+          path: video-out/
+          retention-days: 14
+          if-no-files-found: warn
+
+      - name: Run summary
+        if: always()
+        run: |
+          {
+            echo '### Publish run'
+            if [ -s summary.json ] && jq . summary.json > /dev/null 2>&1; then
+              echo '```json'
+              jq . summary.json
+              echo '```'
+            else
+              echo 'No run summary (the publish step stopped before printing one).'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

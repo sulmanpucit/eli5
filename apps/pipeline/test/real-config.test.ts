@@ -44,6 +44,50 @@ describe('config/real.example.yaml', () => {
   });
 });
 
+describe('config/actions.yaml (OPS-01, GitHub Actions overlay)', () => {
+  const cfg = AppConfigSchema.parse(deepMerge(readYaml('config/default.yaml'), readYaml('config/actions.yaml')));
+
+  it('merged over config/default.yaml validates with the CI providers', () => {
+    expect(cfg.topics.provider).toBe('seed-file');
+    expect(cfg.llm.provider).toBe('anthropic');
+    if (cfg.llm.provider === 'anthropic') {
+      expect(cfg.llm.writerModel).toBe('claude-haiku-5-5');
+      expect(cfg.llm.verifierModel).toBe('claude-sonnet-5-5');
+    }
+    // Published videos use the channel voice only (no Edge fallback in CI).
+    expect(cfg.tts.provider).toBe('fal');
+    if (cfg.tts.provider === 'fal') expect(cfg.tts.voice).toBe('Chris');
+    expect(cfg.music.provider).toBe('library');
+    expect(cfg.stock.provider).toBe('off');
+    expect(cfg.pipeline.dryRun).toBe(false);
+  });
+
+  it('publishes privately to YouTube only, with the AI disclosure and no automatic re-upload', () => {
+    expect(cfg.publisher.youtube.provider).toBe('youtube');
+    if (cfg.publisher.youtube.provider === 'youtube') {
+      expect(cfg.publisher.youtube.privacy).toBe('private');
+      expect(cfg.publisher.youtube.containsSyntheticMedia).toBe(true);
+    }
+    expect(cfg.reconcile.autoReupload).toBe(false);
+    const enabled = Object.entries(cfg.publishing.platforms)
+      .filter(([, on]) => on)
+      .map(([p]) => p);
+    expect(enabled).toEqual(['youtube']);
+    expect(cfg.schedule.slotsUtc).toEqual(['14:00', '22:00']);
+  });
+
+  it('contains no secret-looking values', () => {
+    const text = readFileSync(path.join(repoRoot, 'config/actions.yaml'), 'utf8');
+    expect(text).not.toMatch(/sk-ant-|api_key|apiKey:|secret|token:/i);
+  });
+
+  it('loads through ELI5_CONFIG_FILE like the workflow does', () => {
+    const loaded = loadConfig({ root: repoRoot, env: { ELI5_CONFIG_FILE: 'config/actions.yaml', ANTHROPIC_API_KEY: 'x', FAL_KEY: 'x' } });
+    expect(loaded.tts.provider).toBe('fal');
+    expect(loaded.channel.name).not.toMatch(/placeholder/i);
+  });
+});
+
 describe('config/style.yaml (VID-04, D-12, D-15, D-16)', () => {
   it('loads through the contrast rule with the starting pools', () => {
     const cfg = loadConfig({ root: repoRoot, env: {} });

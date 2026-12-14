@@ -96,7 +96,7 @@ Real-footage cutaways (VID-03) come from Pexels first, then Pixabay. Both keys a
    `.env` as `PEXELS_API_KEY`.
 2. Create a free Pixabay account. While logged in, your key is shown at https://pixabay.com/api/docs/
    (section "Parameters", `key`). Paste it into `.env` as `PIXABAY_API_KEY`.
-3. Add both as GitHub Actions secrets too (step 11 copies `.env`); Phase 4's scheduled run needs them.
+3. Add both as GitHub Actions secrets too (step 11 copies `.env`). The scheduled run uses them once `stock.provider` in `config/actions.yaml` is switched to `real`.
 4. Check the search works without downloading anything (free; prints ranked candidates as JSON):
 
    ```bash
@@ -341,7 +341,7 @@ PLATFORM=linux/amd64 bash scripts/docker-smoke.sh --fresh
 | Switch | Effect |
 |--------|--------|
 | `ELI5_DRY_RUN=1` or `pnpm eli5 run --dry-run` | Renders everything, never publishes (outcome `dry_run_complete`). |
-| `ELI5_KILL_SWITCH=1` | Blocks every publisher call. Any value other than empty, `0` or `false` counts as ON (it fails closed). |
+| `ELI5_KILL_SWITCH=1` | Blocks every publisher call. Any value other than empty, `0` or `false` counts as ON (it fails closed). In GitHub Actions it is the Actions variable of the same name: `gh variable set ELI5_KILL_SWITCH --body 1` (step 11). |
 | `pnpm eli5 run --job <id>` | Resumes a specific job. Completed stages are reused, so nothing is paid for twice. |
 | `pnpm eli5 run --topic "Why do cats purr?"` | Uses this question instead of the next seed. |
 
@@ -367,6 +367,7 @@ This sets every **non-empty** variable from `.env` (the `grep` drops the blank p
 
 ```bash
 gh secret set ANTHROPIC_API_KEY
+gh secret set FAL_KEY                  # the channel voice (ElevenLabs Chris via fal.ai)
 gh secret set TOKEN_ENC_KEY
 gh secret set GOOGLE_OAUTH_CLIENT_ID
 gh secret set GOOGLE_OAUTH_CLIENT_SECRET
@@ -374,7 +375,8 @@ gh secret set TURSO_DATABASE_URL
 gh secret set TURSO_AUTH_TOKEN
 gh secret set TELEGRAM_BOT_TOKEN
 gh secret set TELEGRAM_CHAT_ID
-gh secret set ELI5_KILL_SWITCH     # the one-flip emergency stop; set it to 0 for now
+gh secret set PEXELS_API_KEY           # optional: only once cutaways are switched on (stock: real)
+gh secret set PIXABAY_API_KEY          # optional: same
 ```
 
 Check with:
@@ -383,8 +385,66 @@ Check with:
 gh secret list                     # shows names and dates only, never values
 ```
 
-The scheduled cron workflow that uses these secrets lands in **Phase 4**. Nothing runs in Actions in
-Phase 1. Never commit `.env`.
+Never commit `.env`.
+
+### Phase 4: the scheduled publish workflow
+
+`.github/workflows/publish.yml` publishes on its own once it is on `main` (scheduled workflows only run
+from the default branch). It runs the same Docker image as `scripts/docker-smoke.sh`, with
+`ELI5_CONFIG_FILE=config/actions.yaml` (committed, no credentials: Anthropic, fal Chris, YouTube private
+only, cutaways off, automatic re-upload off). Secrets reach the container by name only (`-e NAME`); no
+env file is ever written on the runner.
+
+**Operating switches are Actions variables, not secrets** (flip them without a commit; the workflow
+always sets each one, with the safe default when the variable is missing):
+
+```bash
+gh secret delete ELI5_KILL_SWITCH                          # if you set it as a secret in Phase 1
+gh variable set ELI5_KILL_SWITCH --body 0                  # 1 = stop every publisher call (fails closed)
+gh variable set ELI5_YOUTUBE_PRIVACY --body private        # D-12: private by default
+gh variable set ELI5_RECONCILE_AUTO_REUPLOAD --body 0      # D-01/D-05: 0 until the lookup is verified (plan 04-11)
+gh variable list
+```
+
+Keep `ELI5_YOUTUBE_PRIVACY` at `private` until you have watched several scheduled private runs, then
+set it to `public` by hand (D-12). With `public`, slot runs upload privately with a `publishAt` at the
+slot's go-live time. Set `ELI5_RECONCILE_AUTO_REUPLOAD` to `1` only after plan 04-11 confirms that a
+private upload is visible to the platform lookup.
+
+**Schedule (UTC, off the hour because GitHub delays and drops runs at :00):**
+
+| Cron | What it does |
+|------|--------------|
+| `17 12 * * *` | Slot 0 run: renders and uploads the video that goes live at 14:00 |
+| `17 15 * * *` | Slot 0 catch-up: retries only if slot 0 has nothing scheduled or published (D-11) |
+| `17 20 * * *` | Slot 1 run: the 22:00 video (only once the ramp reaches 2 videos/day, D-09) |
+| `17 23 * * *` | Slot 1 catch-up |
+
+Each run starts with a cheap `plan` job (no Docker) that runs `pnpm eli5 slot plan --json`. Only when it
+says `run` does the `publish` job build the image and run `publish --slot auto`. Inactive slots, filled
+slots and the kill switch cost about a minute. Runs never overlap (concurrency group `pipeline`, queued,
+never cancelled).
+
+**Manual run** (today's slot 0 now; `-f slot=auto` serves whatever slot this time of day serves):
+
+```bash
+gh workflow run publish.yml -f slot=0
+gh run watch                                   # pick the run
+```
+
+**Reading a run:** the run page's summary shows the slot plan JSON and the publish summary
+(`action`, `reason`, `slot`, `rampLevel` and the run's `outcome`, `jobId` and upload ids). Telegram gets
+every success and failure. Every publish job keeps the final video, cover and props for 14 days as the
+artifact `video-<jobId>`, even when the run failed or timed out:
+
+```bash
+gh run download <run-id> -n video-<jobId> -D ./video-<jobId>
+```
+
+**Minutes budget:** a private repo gets 2,000 free minutes a month. Estimate: two slot runs of about
+15 min (image build from cache plus the pipeline), two no-op catch-ups and the later heartbeat/backup
+jobs come to roughly 50 min/day, about **1,500 of 2,000 minutes/month**. Check
+`gh api /users/<you>/settings/billing/actions` (or Settings, Billing) after the first week.
 
 ---
 

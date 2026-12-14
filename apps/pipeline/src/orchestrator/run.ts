@@ -584,6 +584,11 @@ export async function runPipeline(deps: Deps, opts: RunOptions = {}): Promise<Ru
     }
 
     // The passing attempt's video is the one uploaded.
+    // D-16 / OPS-05: on GitHub Actions the publish workflow keeps the final video as artifact
+    // video-<jobId> for 14 days; record where it lives so the upload retry (04-08) can find it.
+    // GITHUB_RUN_ID is set by Actions itself (not an owner setting, so not in .env.example).
+    const { GITHUB_RUN_ID: ghaRunId } = deps.env;
+    if (ghaRunId) await repo.jobs.setArtifact(jobId, ghaRunId, `video-${jobId}`);
     postRenderStage = 'metadata';
     // D-11: credit every clip this video shows (rows for beats no longer in props.clips are left out).
     const footage = (await repo.stockClips.listForJob(jobId)).filter((row) => row.beatId in props.clips);
