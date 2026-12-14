@@ -35,6 +35,7 @@ import {
   runModeFor,
 } from './switches.js';
 import { runTopicLoop, type TopicLoopResult } from './topic-loop.js';
+import { buildVideoLogRow } from '../ops/video-log.js';
 import type { JobStatus, UploadStatus } from '../db/schema.js';
 
 export interface RunOptions {
@@ -593,6 +594,32 @@ export async function runPipeline(deps: Deps, opts: RunOptions = {}): Promise<Ru
     // D-11: credit every clip this video shows (rows for beats no longer in props.clips are left out).
     const footage = (await repo.stockClips.listForJob(jobId)).filter((row) => row.beatId in props.clips);
     const metadata = buildMetadata(script, topic, finalVideo, footage);
+
+    // D-19 / OPS-06: the durable per-video record (topic, variation, voice, fact-check, cost, metadata, video
+    // sha256, artifact run id), written BEFORE the upload so the 04-08 retry can publish from it. T-04-07-02:
+    // a failed write is a warning only and never blocks the publish.
+    try {
+      const pricing = config.llm.provider === 'anthropic' ? config.llm.pricing : {};
+      const row = buildVideoLogRow({
+        jobId,
+        topic,
+        variation: await repo.variations.get(jobId),
+        tts: { provider: loop.tts.provider, voice: loop.tts.voice },
+        stageRows: await repo.stages.listForJob(jobId),
+        pricing,
+        factCheck: loop.factCheckStats,
+        durationMs: speed.durationMs,
+        metadata,
+        // The uploaded file: the mix.r2 artifact's video when the QA retry produced the final video, else mix's.
+        videoSha256: finalVideo.videoSha256,
+        artifactRunId: ghaRunId ?? null,
+        now: new Date(),
+      });
+      await repo.videoLog.upsert(row);
+      log.info({ stage: 'metadata', costUsd: row.costUsd, factcheck: `${row.factcheckPassing}/${row.factcheckClaims}` }, 'video log recorded');
+    } catch (e) {
+      log.warn({ stage: 'metadata', error: e instanceof Error ? e.message : String(e) }, 'video log write failed; publishing anyway');
+    }
     await opts.beforeUpload?.();
 
     postRenderStage = 'upload';

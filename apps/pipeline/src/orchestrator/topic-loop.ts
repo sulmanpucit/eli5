@@ -19,6 +19,7 @@ import {
   lintFeedback,
   scriptToNarration,
   type FactCheck,
+  type LlmResult,
   type LintIssue,
   type LintResult,
   type Script,
@@ -36,6 +37,7 @@ import { runLint } from '../stages/lint.js';
 import { checkSafety } from '../stages/safety.js';
 import { writeScript } from '../stages/script.js';
 import { pickVariationStage } from '../stages/variation.js';
+import type { StageMeta } from '../db/repo.js';
 import { runStage, sha256Json, type JobCtx } from './checkpoint.js';
 
 export interface TopicLoopOptions {
@@ -54,11 +56,42 @@ export interface TopicGateReport {
 
 export type TopicLoopResult = TopicGateReport &
   (
-    | { status: 'passed'; topic: Topic; script: Script; factCheck: FactCheck; attempt: string; tts: TtsArtifact; speed: SpeedArtifact }
+    | {
+        status: 'passed';
+        topic: Topic;
+        script: Script;
+        factCheck: FactCheck;
+        /** D-19 / OPS-06: the passing fact-check's claim counts and its 0-based index among this topic's fact-checks. */
+        factCheckStats: FactCheckStats;
+        attempt: string;
+        tts: TtsArtifact;
+        speed: SpeedArtifact;
+      }
     | { status: 'exhausted'; rejected: Array<{ topicId: string; reason: string }> }
     /** D-03: the voice provider failed after its retries; the run skips the slot and hands the topic back. */
     | { status: 'tts_failed'; topic: Topic; error: TtsError }
   );
+
+export interface FactCheckStats {
+  claims: number;
+  /** claims minus failingClaims (equal to claims for a passing check). */
+  passing: number;
+  /** 0 = the first fact-check of the topic passed; n = n earlier fact-checks (revisions) failed or preceded it. */
+  attempt: number;
+}
+
+/**
+ * D-19: what an LLM stage row records: provider, model, prompt version and, when the provider reported it,
+ * the token usage under meta.usage (read by ops/video-log.ts estimateCost).
+ */
+export function llmStageMeta(res: LlmResult<unknown>): StageMeta {
+  return {
+    provider: res.provider,
+    model: res.model,
+    promptVersion: res.promptVersion,
+    meta: res.usage ? { usage: res.usage } : null,
+  };
+}
 
 const MAX_REASON = 1000;
 /** The winning take's sped-up narration, inside the job dir (props stages it into public/). */
@@ -214,6 +247,8 @@ export async function runTopicLoop(deps: Deps, ctx: JobCtx, opts: TopicLoopOptio
     crash(`variation.t${t}`);
 
     let reason = '';
+    /** D-19: fact-checks run for this topic so far (the passing one's index is its attempt). */
+    let factChecks = 0;
     /** CR-02: the last stop was a writer infrastructure/budget failure (not a property of the topic). */
     let writerInfraError = false;
 
@@ -222,7 +257,7 @@ export async function runTopicLoop(deps: Deps, ctx: JobCtx, opts: TopicLoopOptio
       try {
         const script = await runStage(ctx, `script.${key}`, ScriptSchema, async () => {
           const res = await writeScript(deps, topic, { variation, cutawayTarget: cutawayTarget(ctx.jobId), previous, feedback });
-          return { value: res.output, meta: res };
+          return { value: res.output, meta: llmStageMeta(res) };
         });
         // WR-06: the word count is computed in code, never taken from the model.
         log.info({ stage: 'script', attempt: key, words: countWords(scriptToNarration(script)) }, 'script ready');
@@ -260,7 +295,7 @@ export async function runTopicLoop(deps: Deps, ctx: JobCtx, opts: TopicLoopOptio
     };
 
     type Draft =
-      | { kind: 'passed'; script: Script; factCheck: FactCheck; key: string }
+      | { kind: 'passed'; script: Script; factCheck: FactCheck; key: string; factCheckIndex: number }
       | { kind: 'fact_failed'; script: Script; factCheck: FactCheck }
       | { kind: 'stopped' };
 
@@ -296,7 +331,7 @@ export async function runTopicLoop(deps: Deps, ctx: JobCtx, opts: TopicLoopOptio
         async () => {
           try {
             const res = await factCheckScript(deps, topic, checkedScript);
-            return { value: res.factCheck, meta: res.result };
+            return { value: res.factCheck, meta: llmStageMeta(res.result) };
           } catch (e) {
             if (!(e instanceof LlmOutputError)) throw e;
             // D-11 / Pattern 3: a refusal or unparseable verdict is a failed check, never a pass.
@@ -306,10 +341,11 @@ export async function runTopicLoop(deps: Deps, ctx: JobCtx, opts: TopicLoopOptio
         { inputSha: sha256Json(checkedScript) },
       );
       crash(`factcheck.${key}`);
+      const factCheckIndex = factChecks++;
 
       if (factCheckPasses(fc)) {
         log.info({ stage: 'factcheck', attempt: key, claims: fc.claims.length }, 'fact-check passed');
-        return { kind: 'passed', script, factCheck: fc, key };
+        return { kind: 'passed', script, factCheck: fc, key, factCheckIndex };
       }
       log.warn({ stage: 'factcheck', attempt: key, claims: fc.claims.length, failing: failingClaims(fc).length }, 'fact-check failed');
       reason = rejectionReason(fc);
@@ -351,7 +387,13 @@ export async function runTopicLoop(deps: Deps, ctx: JobCtx, opts: TopicLoopOptio
         return { status: 'tts_failed', topic, error: e, ...gate };
       }
       if (voiced.kind === 'ok') {
-        return { status: 'passed', topic, script: approved.script, factCheck: approved.factCheck, attempt: approved.key, tts: voiced.tts, speed: voiced.speed, ...gate };
+        const fc = approved.factCheck;
+        const factCheckStats: FactCheckStats = {
+          claims: fc.claims.length,
+          passing: fc.claims.length - failingClaims(fc).length,
+          attempt: approved.factCheckIndex,
+        };
+        return { status: 'passed', topic, script: approved.script, factCheck: fc, factCheckStats, attempt: approved.key, tts: voiced.tts, speed: voiced.speed, ...gate };
       }
       if (lengthRev >= config.pipeline.duration.lengthRevisions) {
         reason = `length_out_of_range: ${(voiced.durationMs / 1000).toFixed(1)} s`;

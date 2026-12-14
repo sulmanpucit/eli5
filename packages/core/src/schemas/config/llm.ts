@@ -28,6 +28,16 @@ export const AnthropicLlmConfigSchema = z.object({
   writerMaxTokens: z.number().int().min(1024).default(16000),
   verifierMaxTokens: z.number().int().min(1024).default(16000),
   classifierMaxTokens: z.number().int().min(1024).default(4000),
+  /**
+   * D-19 / OPS-06: USD per million tokens by model id, used only for the per-video cost ESTIMATE in
+   * video_log (never for billing). A model missing here costs 0 and is listed as unpriced.
+   */
+  pricing: z
+    .record(z.string(), z.object({ inputPerMTok: z.number().nonnegative(), outputPerMTok: z.number().nonnegative() }))
+    .default({
+      'claude-haiku-5-5': { inputPerMTok: 0.1, outputPerMTok: 0.5 },
+      'claude-sonnet-5-5': { inputPerMTok: 2, outputPerMTok: 10 },
+    }),
 });
 
 /** LLM config: fake (default, offline) or anthropic. */
