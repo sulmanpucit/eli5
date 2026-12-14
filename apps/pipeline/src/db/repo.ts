@@ -216,7 +216,7 @@ export function createRepo(db: Db) {
           error: null,
           resumeAttempts: 0,
           runMode,
-          // D-16 (04-08 fills these after the artifact upload).
+          // D-16: set by the run once QA passes on GitHub Actions (setArtifact); 04-08 reads them.
           artifactRunId: null,
           artifactName: null,
           createdAt: ts,
@@ -251,6 +251,10 @@ export function createRepo(db: Db) {
         const row = await db.select({ n: jobs.resumeAttempts }).from(jobs).where(eq(jobs.id, id)).get();
         if (!row) throw new Error(`job ${id} missing`);
         return row.n;
+      },
+      /** D-16: where this job's final video is kept (the Actions run id and the artifact name). */
+      async setArtifact(id: string, runId: string, name: string): Promise<void> {
+        await db.update(jobs).set({ artifactRunId: runId, artifactName: name, updatedAt: now() }).where(eq(jobs.id, id));
       },
       async setTopic(id: string, topicId: string): Promise<void> {
         await db.update(jobs).set({ topicId, updatedAt: now() }).where(eq(jobs.id, id));

@@ -1,0 +1,68 @@
+# ELI5 Shorts Engine - GitHub Actions overlay (committed; holds no credentials).
+#
+# .github/workflows/publish.yml runs the pipeline image with ELI5_CONFIG_FILE=config/actions.yaml.
+# Merged on top of config/default.yaml. Credentials come only from the repository's Actions settings,
+# passed into the container by name (scripts/ci/run-eli5.sh, `-e NAME`). The owner's operating switches
+# are Actions variables, never commits: ELI5_KILL_SWITCH, ELI5_YOUTUBE_PRIVACY, ELI5_RECONCILE_AUTO_REUPLOAD
+# (docs/SETUP.md step 11).
+
+channel:
+  # D-01: the final channel name, identical on the Google consent screen, YouTube, TikTok and Meta.
+  name: Tiny Big Questions
+
+topics:
+  provider: seed-file
+
+llm:
+  # Needs the Anthropic key. Haiku writes, Sonnet fact-checks (no sampling params exist on purpose).
+  provider: anthropic
+  writerModel: claude-haiku-5-5
+  verifierModel: claude-sonnet-5-5
+
+tts:
+  # D-01 / AUD-05: the channel voice is ElevenLabs "Chris" through fal.ai (needs FAL_KEY). No other voice
+  # is ever used for a published video: Edge stays dev-only (one consistent channel voice, Phase 2 D-03).
+  # A transient fal error is retried in-stage; if fal still fails the job ends failed before any upload,
+  # the Telegram alert names the stage, and the D-11 catch-up run about 3 h later tries the slot again.
+  provider: fal
+  voice: Chris
+
+music:
+  # D-15: YouTube Audio Library tracks committed under music/.
+  provider: library
+
+stock:
+  # VID-03: real-footage cutaways stay off for now.
+  # flip to real after the Pexels and Pixabay keys are stored in the repo's Actions settings (decided in plan 04-10)
+  provider: off
+
+render:
+  # D-03 / Pattern 9: the runner has no GPU; software GL inside the container.
+  gl: swangle
+
+publisher:
+  youtube:
+    # Needs the Google OAuth client, the token encryption key and the encrypted refresh token in Turso.
+    provider: youtube
+    # D-12: private until the owner has watched scheduled private runs; the ELI5_YOUTUBE_PRIVACY Actions
+    # variable overrides this per run (the workflow always sets it, default private).
+    privacy: private
+    # D-19: AI-content disclosure sent on every upload.
+    containsSyntheticMedia: true
+
+publishing:
+  # PUB-07: YouTube only until the Phase 6 adapters exist.
+  platforms:
+    youtube: true
+    tiktok: false
+    instagram: false
+    facebook: false
+
+reconcile:
+  # D-01 / D-05 staged rollout (recorded deviation in plan 04-01): a clearly-missing interrupted upload
+  # ends needs_attention instead of re-uploading. The owner turns this on only through the
+  # ELI5_RECONCILE_AUTO_REUPLOAD Actions variable, after plan 04-11 verifies the platform lookup.
+  autoReupload: false
+
+pipeline:
+  dryRun: false

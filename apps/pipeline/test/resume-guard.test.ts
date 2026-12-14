@@ -329,6 +329,25 @@ describe('CR-03 missing job dir (04-04)', () => {
   });
 });
 
+describe('D-16 artifact location (04-06)', () => {
+  it('on GitHub Actions the job row records the run id and artifact name once QA passes', async () => {
+    t = await makeTestDeps({ env: { GITHUB_RUN_ID: '12345' } });
+    const run = await runPipeline(t.deps, {});
+    expect(run.outcome).toBe('published');
+    const row = (await t.deps.repo.jobs.get(run.jobId))!;
+    expect(row.artifactRunId).toBe('12345');
+    expect(row.artifactName).toBe(`video-${run.jobId}`);
+  });
+
+  it('outside Actions (no GITHUB_RUN_ID) the artifact columns stay null', async () => {
+    t = await makeTestDeps();
+    const run = await runPipeline(t.deps, {});
+    const row = (await t.deps.repo.jobs.get(run.jobId))!;
+    expect(row.artifactRunId).toBeNull();
+    expect(row.artifactName).toBeNull();
+  });
+});
+
 describe('WR-12 run-mode guard (03-16)', () => {
   it('new jobs record the run mode that created them', async () => {
     t = await makeTestDeps();
