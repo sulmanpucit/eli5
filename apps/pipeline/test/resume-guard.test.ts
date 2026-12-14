@@ -1,4 +1,5 @@
-import { writeFile } from 'node:fs/promises';
+import { rm, writeFile } from 'node:fs/promises';
+import { createClient } from '@libsql/client';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppConfigSchema, YoutubePublisherConfigSchema, type AppConfig } from '@eli5/core';
@@ -216,6 +217,115 @@ describe('CR-03 resume cap (03-16)', () => {
     expect(summary.jobId).toBe(a.id);
     expect(summary.outcome).toBe('published');
     expect((await deps.repo.jobs.get(a.id))?.resumeAttempts).toBe(3);
+  });
+});
+
+describe('CR-03 missing job dir (04-04)', () => {
+  /** Run 1 crashes after `stage` (job dir on this machine), then the dir is removed: the job "came from" another runner. */
+  async function strandedForeignJob(deps: Deps, stage: string): Promise<{ jobId: string; topicId: string; dir: string }> {
+    await expect(runPipeline(deps, { crashAfter: stage })).rejects.toBeInstanceOf(SimulatedCrash);
+    const j = (await deps.repo.jobs.findRunning())!;
+    await rm(j.dir, { recursive: true, force: true });
+    return { jobId: j.id, topicId: j.topicId!, dir: j.dir };
+  }
+
+  async function setArtifact(dbUrl: string, jobId: string, runId: string): Promise<void> {
+    const c = createClient({ url: dbUrl });
+    try {
+      await c.execute({ sql: 'UPDATE jobs SET artifactRunId = ?, artifactName = ? WHERE id = ?', args: [runId, `video-${jobId}`, jobId] });
+    } finally {
+      c.close();
+    }
+  }
+
+  it('a running job whose dir is missing is retired (not resumed) and a fresh job runs; its stages are never re-run', async () => {
+    t = await makeTestDeps();
+    const { deps } = t;
+    const { jobId, dir } = await strandedForeignJob(deps, 'stock');
+    expect((await deps.repo.jobs.get(jobId))?.status).toBe('running');
+    const stagesBefore = await Promise.all(['script.t1', 'tts.t1.v1'].map((s) => deps.repo.stages.get(jobId, s)));
+    expect(stagesBefore.every((r) => r?.status === 'done')).toBe(true);
+    const markRunning = vi.spyOn(deps.repo.stages, 'markRunning');
+    const publish = vi.spyOn(deps.publishers.youtube, 'publish');
+
+    const summary = await runPipeline(deps, {});
+    expect(summary.jobId).not.toBe(jobId);
+    expect(summary.outcome).toBe('published');
+    expect(publish.mock.calls.map((c) => c[0].jobId)).toEqual([summary.jobId]);
+    // No stage of the retired job ran again (no LLM/TTS spend for it) and its dir was not recreated.
+    expect(markRunning.mock.calls.every((c) => c[0] === summary.jobId)).toBe(true);
+    expect(markRunning.mock.calls.length).toBeGreaterThan(0);
+    const stagesAfter = await Promise.all(['script.t1', 'tts.t1.v1'].map((s) => deps.repo.stages.get(jobId, s)));
+    expect(stagesAfter).toEqual(stagesBefore);
+    await expect(import('node:fs/promises').then((fs) => fs.access(dir))).rejects.toThrow();
+
+    const retired = (await deps.repo.jobs.get(jobId))!;
+    expect(retired.status).toBe('failed');
+    expect(retired.error).toMatch(/job dir missing/);
+    expect(retired.resumeAttempts).toBe(0);
+  });
+
+  it('a rendered job with an interrupted youtube row and a missing dir ends upload_pending, topic used', async () => {
+    t = await makeTestDeps();
+    const { deps } = t;
+    const { jobId, topicId } = await strandedForeignJob(deps, 'render');
+    await deps.repo.uploads.set(jobId, 'youtube', { status: 'interrupted', attempts: 1 });
+    const alert = vi.spyOn(deps.notifier, 'alert');
+    const publish = vi.spyOn(deps.publishers.youtube, 'publish');
+
+    const summary = await runPipeline(deps, {});
+    expect(summary.jobId).not.toBe(jobId);
+    expect(publish.mock.calls.every((c) => c[0].jobId !== jobId)).toBe(true);
+    const j = (await deps.repo.jobs.get(jobId))!;
+    expect(j.status).toBe('upload_pending');
+    expect(j.error).toMatch(/job dir missing/);
+    expect((await deps.repo.topics.get(topicId))?.status).toBe('used');
+    const resumeAlert = alert.mock.calls.map((c) => c[0]).find((x) => x.stage === 'resume' && x.jobId === jobId);
+    expect(resumeAlert?.message).toMatch(/reconcile/);
+  });
+
+  it('a rendered job with no upload row, a missing dir and a kept artifact ends upload_pending, topic used', async () => {
+    t = await makeTestDeps();
+    const { deps } = t;
+    const { jobId, topicId } = await strandedForeignJob(deps, 'render');
+    await setArtifact(t.dbUrl, jobId, '987654321');
+    const alert = vi.spyOn(deps.notifier, 'alert');
+
+    const summary = await runPipeline(deps, {});
+    expect(summary.jobId).not.toBe(jobId);
+    expect((await deps.repo.jobs.get(jobId))?.status).toBe('upload_pending');
+    expect((await deps.repo.topics.get(topicId))?.status).toBe('used');
+    const resumeAlert = alert.mock.calls.map((c) => c[0]).find((x) => x.stage === 'resume' && x.jobId === jobId);
+    expect(resumeAlert?.message).toMatch(new RegExp(`artifact video-${jobId}`));
+    expect(resumeAlert?.message).toMatch(/upload retry/);
+  });
+
+  it('a rendered job with no upload row, a missing dir and no artifact ends failed with the topic handed back', async () => {
+    t = await makeTestDeps();
+    const { deps } = t;
+    const { jobId, topicId } = await strandedForeignJob(deps, 'render');
+    const markNew = vi.spyOn(deps.repo.topics, 'markNew');
+
+    const summary = await runPipeline(deps, {});
+    expect(summary.jobId).not.toBe(jobId);
+    const j = (await deps.repo.jobs.get(jobId))!;
+    expect(j.status).toBe('failed');
+    expect(j.error).toMatch(/job dir missing/);
+    expect(markNew).toHaveBeenCalledWith(topicId);
+  });
+
+  it('--job of a job whose dir is missing is refused with JobNotResumableError naming upload retry, state unchanged', async () => {
+    t = await makeTestDeps();
+    const { deps } = t;
+    const { jobId } = await strandedForeignJob(deps, 'render');
+    const publish = vi.spyOn(deps.publishers.youtube, 'publish');
+
+    const err = await runPipeline(deps, { jobId }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(JobNotResumableError);
+    expect((err as Error).message).toContain('upload retry');
+    expect((err as Error).message).toContain(jobId);
+    expect((await deps.repo.jobs.get(jobId))?.status).toBe('rendered');
+    expect(publish).not.toHaveBeenCalled();
   });
 });
 

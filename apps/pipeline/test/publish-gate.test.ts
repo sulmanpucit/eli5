@@ -139,7 +139,7 @@ describe('publish gate (FND-06)', () => {
     const cfg = t.deps.config;
     for (const v of ['maybe', 'yes', 'off', 'TRUE', '2']) expect(isKillSwitchOn(cfg, { ELI5_KILL_SWITCH: v })).toBe(true);
     for (const v of [undefined, '', '0', 'false']) expect(isKillSwitchOn(cfg, { ELI5_KILL_SWITCH: v })).toBe(false);
-    expect(isKillSwitchOn({ ...cfg, publishing: { enabled: false } }, {})).toBe(true);
+    expect(isKillSwitchOn({ ...cfg, publishing: { ...cfg.publishing, enabled: false } }, {})).toBe(true);
     expect(isDryRun(cfg, {}, false)).toBe(false);
     expect(isDryRun(cfg, {}, true)).toBe(true);
     expect(isDryRun(cfg, { ELI5_DRY_RUN: 'true' })).toBe(true);

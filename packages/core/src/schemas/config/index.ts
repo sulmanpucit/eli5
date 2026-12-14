@@ -159,6 +159,18 @@ export type QaConfig = z.infer<typeof QaConfigSchema>;
 /** FND-06: publishing.enabled false is the config form of the kill switch (ELI5_KILL_SWITCH=1 is the env form). */
 export const PublishingConfigSchema = z.object({
   enabled: z.boolean().default(true),
+  /**
+   * PUB-07 / D-20: per-platform switch; the global kill switch is still `enabled` / ELI5_KILL_SWITCH.
+   * TikTok, Instagram and Facebook stay false until their Phase 6 adapters exist (enabling one fails closed).
+   */
+  platforms: z
+    .object({
+      youtube: z.boolean().default(true),
+      tiktok: z.boolean().default(false),
+      instagram: z.boolean().default(false),
+      facebook: z.boolean().default(false),
+    })
+    .prefault({}),
 });
 
 export const AppConfigSchema = z.object({

@@ -62,7 +62,7 @@ export async function buildContainer({ config, logger, env }: BuildContainerInpu
       music: createMusicSource(config.music, deps),
       stock: createStockSources(config.stock, deps),
       notifier: createCompositeNotifier(createConsoleNotifier(logger), telegram),
-      publishers: createPublishers(config.publisher, { ...deps, tokenStore }),
+      publishers: createPublishers(config, { ...deps, tokenStore }),
       closeDb: close,
     };
   } catch (e) {

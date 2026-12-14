@@ -157,6 +157,14 @@ publishing:
   # FND-06 kill switch (config form). ELI5_KILL_SWITCH=1 blocks every publisher call; any value other
   # than unset, '', '0' or 'false' is treated as ON (fail closed).
   enabled: true
+  # PUB-07 / D-20: per-platform switches. A disabled platform is skipped and logged. TikTok, Instagram and
+  # Facebook stay false until their Phase 6 adapters exist: enabling one before then stops the run with a
+  # config error. Disabling every platform is also a config error; pause publishing with the kill switch.
+  platforms:
+    youtube: true
+    tiktok: false
+    instagram: false
+    facebook: false
 
 # PUB-05 / D-01 / D-04 / D-05: interrupted-upload reconcile (defaults live in the schema; uncomment to override).
 # autoReupload stays false until plan 04-11 confirms a private upload is visible to the platform lookup;

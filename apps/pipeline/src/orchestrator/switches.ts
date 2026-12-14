@@ -1,4 +1,4 @@
-import type { AppConfig } from '@eli5/core';
+import type { AppConfig, PlatformId } from '@eli5/core';
 import { ConfigError } from '../config.js';
 import type { JobRunMode } from '../db/schema.js';
 import type { Logger } from '../logger.js';
@@ -78,4 +78,31 @@ export function canResumeUnder(jobMode: JobRunMode | null, runMode: JobRunMode, 
   if (jobMode === 'publish') return true;
   if (runMode === 'publish_fake_content') return jobMode === 'publish_fake_content' && allowFakeContent;
   return false;
+}
+
+/** PUB-07 / D-20: every platform in a fixed order (YouTube first: it is the primary platform today). */
+export const PLATFORM_ORDER: readonly PlatformId[] = ['youtube', 'tiktok', 'instagram', 'facebook'];
+
+/** PUB-07: whether publishing.platforms.<platform> is on. The global kill switch is checked separately. */
+export function isPlatformEnabled(config: AppConfig, platform: PlatformId): boolean {
+  return config.publishing.platforms[platform] === true;
+}
+
+/** PUB-07: the enabled platforms in PLATFORM_ORDER (may be empty; createPublishers rejects that). */
+export function enabledPlatforms(config: AppConfig): PlatformId[] {
+  return PLATFORM_ORDER.filter((p) => isPlatformEnabled(config, p));
+}
+
+/**
+ * PUB-07: the platform whose upload row settles the job (the first enabled one in PLATFORM_ORDER).
+ * Throws ConfigError when no platform is enabled (fail closed).
+ */
+export function primaryPlatform(config: AppConfig): PlatformId {
+  const first = enabledPlatforms(config)[0];
+  if (!first) {
+    throw new ConfigError(
+      'no platform enabled in publishing.platforms; to pause publishing use the kill switch (ELI5_KILL_SWITCH=1) instead',
+    );
+  }
+  return first;
 }

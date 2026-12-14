@@ -24,7 +24,16 @@ import { bundleComposition, renderVideo, resolveGl } from '../stages/render.js';
 import { StockArtifactSchema, clipsForProps, fetchCutaways, stockArtifactValid, stockInputSha, type StockArtifact } from '../stages/stock.js';
 import { UploadFailedError, UploadInterruptedError, UploadNeedsAttentionError, toUploadSummary, uploadStage } from '../stages/upload.js';
 import { runStage, sha256File, sha256Json, type JobCtx } from './checkpoint.js';
-import { assertNoFakeContentForPublish, canResumeUnder, isKillSwitchOn, runModeFor } from './switches.js';
+import {
+  PLATFORM_ORDER,
+  assertNoFakeContentForPublish,
+  canResumeUnder,
+  enabledPlatforms,
+  isKillSwitchOn,
+  isPlatformEnabled,
+  primaryPlatform,
+  runModeFor,
+} from './switches.js';
 import { runTopicLoop, type TopicLoopResult } from './topic-loop.js';
 import type { JobStatus, UploadStatus } from '../db/schema.js';
 
@@ -121,6 +130,9 @@ async function settleTopicAfterFailure(deps: Deps, topicId: string | null, jobId
  * CR-03 / WR-12: end a job the automatic resume path will not continue. Settled by its upload row so a
  * possibly-published video is never re-posted and its topic never handed back (T-03-16-03). An
  * uploading/interrupted row (D-01) leaves the job upload_pending: the next run reconciles it with the platform first.
+ * CR-03 (04-04, T-04-04-03): a 'rendered' job with no started upload whose video was kept as a GitHub Actions
+ * artifact (artifactRunId set) also becomes upload_pending (topic used): `upload retry` publishes the artifact
+ * instead of a fresh run re-paying for the same topic.
  */
 async function retireJob(deps: Deps, job: JobRow, reason: string, log: Logger): Promise<void> {
   const { repo, notifier } = deps;
@@ -132,6 +144,11 @@ async function retireJob(deps: Deps, job: JobRow, reason: string, log: Logger): 
     await repo.uploads.set(job.id, 'youtube', { status: 'interrupted', lastError: 'interrupted mid-publish (outcome unknown); reconciled first on the next run' });
     status = 'upload_pending';
     await repo.jobs.setStatus(job.id, status, `${reason}; upload interrupted mid-publish (outcome unknown)`.slice(0, 1000));
+    if (job.topicId) await repo.topics.markUsed(job.topicId);
+    topicNote = job.topicId ? `topic ${job.topicId} burned` : 'no topic claimed';
+  } else if ((!row || row.status === 'pending') && job.status === 'rendered' && job.artifactRunId) {
+    status = 'upload_pending';
+    await repo.jobs.setStatus(job.id, status, `${reason}; rendered video kept as artifact`.slice(0, 1000));
     if (job.topicId) await repo.topics.markUsed(job.topicId);
     topicNote = job.topicId ? `topic ${job.topicId} burned` : 'no topic claimed';
   } else if (row?.status === 'posted') {
@@ -146,7 +163,9 @@ async function retireJob(deps: Deps, job: JobRow, reason: string, log: Logger): 
   }
   log.error({ stage: 'resume', retiredJobId: job.id, reason, status }, 'job retired instead of resumed');
   const attention =
-    status === 'upload_pending'
+    status === 'upload_pending' && !row
+      ? ` Rendered video kept as artifact ${job.artifactName ?? `video-${job.id}`}; the next scheduled run or \`upload retry\` publishes it.`
+      : status === 'upload_pending'
       ? ' The previous publish may be live: the next run reconciles it with YouTube first (D-01); nothing is re-posted blind.'
       : status === 'published'
         ? ' Its video was already posted; it is not re-posted.'
@@ -160,9 +179,11 @@ async function retireJob(deps: Deps, job: JobRow, reason: string, log: Logger): 
 }
 
 /**
- * --job (owner-driven: never capped, refused with JobNotResumableError if its run mode is foreign), else the
- * latest running/rendered job: retired when its run mode is foreign (WR-12) or it has used its
- * MAX_AUTO_RESUMES automatic resumes (CR-03), else resumed; else a new job recording `runMode`.
+ * --job (owner-driven: never capped, refused with JobNotResumableError if its run mode is foreign or its job
+ * dir is missing on this machine), else the latest running/rendered job: retired when its run mode is foreign
+ * (WR-12), its job dir is missing (CR-03: started on another runner/host, so resuming would re-pay for and
+ * rewrite its script and voice) or it has used its MAX_AUTO_RESUMES automatic resumes (CR-03), else resumed;
+ * else a new job recording `runMode`.
  */
 async function openJob(
   deps: Deps,
@@ -180,6 +201,13 @@ async function openJob(
         `job ${job.id} was created as ${job.runMode ?? 'unknown (pre-0004)'} and cannot be resumed by a ${runMode} run`,
       );
     }
+    // CR-03: the job's stage files live on another machine; resuming would re-run and re-pay for every stage.
+    if (!(await exists(job.dir))) {
+      throw new JobNotResumableError(
+        `job ${job.id} has no job dir on this machine; its stages would be re-run and paid for again. ` +
+          `Publish its rendered video with \`pnpm eli5 upload retry --job ${job.id} --video <path>\` or abandon it`,
+      );
+    }
     if (job.status !== 'running') await repo.jobs.setStatus(job.id, 'running');
     return { job, resumed: true };
   }
@@ -188,6 +216,11 @@ async function openJob(
     if (!running) break;
     if (!canResumeUnder(running.runMode, runMode, allowFake)) {
       await retireJob(deps, running, `not resumable by a ${runMode} run (created as ${running.runMode ?? 'unknown (pre-0004)'})`, log);
+      continue;
+    }
+    // CR-03: checked before bumpResumeAttempts so a foreign job never spends a resume.
+    if (!(await exists(running.dir))) {
+      await retireJob(deps, running, 'job dir missing on this machine (CR-03: started on another runner/host)', log);
       continue;
     }
     const n = await repo.jobs.bumpResumeAttempts(running.id);
@@ -553,9 +586,19 @@ export async function runPipeline(deps: Deps, opts: RunOptions = {}): Promise<Ru
     await opts.beforeUpload?.();
 
     postRenderStage = 'upload';
+    // PUB-07 / D-20: one line with every platform switch, then one line per disabled platform (never blocking).
+    log.info(
+      { stage: 'upload', platforms: Object.fromEntries(PLATFORM_ORDER.map((p) => [p, isPlatformEnabled(config, p) ? 'enabled' : 'disabled'])) },
+      'publishing platforms',
+    );
+    for (const p of PLATFORM_ORDER) {
+      if (!isPlatformEnabled(config, p)) log.info({ stage: 'upload', platform: p, skipped: 'disabled' }, `${p} disabled; skipped`);
+    }
+    const primary = primaryPlatform(config);
     let upload;
     try {
-      upload = await uploadStage(deps, job, finalVideo, metadata, { dryRun: opts.dryRun ?? false, logger: log, coverPath });
+      // The primary platform's row settles the job exactly as before (only YouTube can be enabled until Phase 6).
+      upload = await uploadStage(deps, job, finalVideo, metadata, { dryRun: opts.dryRun ?? false, logger: log, coverPath, platform: primary });
     } catch (e) {
       if (e instanceof UploadInterruptedError) {
         // D-03 / WR-14: the outcome may be live. Burn the topic; the next run reconciles with YouTube first (D-01).
@@ -584,6 +627,16 @@ export async function runPipeline(deps: Deps, opts: RunOptions = {}): Promise<Ru
       log.error({ stage: 'upload', error: e.message }, 'upload failed');
       await notifier.alert({ level: 'error', stage: 'upload', jobId, message: `YouTube upload failed: ${e.message}` });
       return { outcome: 'failed', jobId, videoPath: finalVideo.videoPath, timings, uploads: [toUploadSummary(e.upload)] };
+    }
+
+    // Secondary platforms (none until Phase 6): attempted after the primary, never change the job's settlement.
+    for (const p of enabledPlatforms(config)) {
+      if (p === primary) continue;
+      try {
+        await uploadStage(deps, job, finalVideo, metadata, { dryRun: opts.dryRun ?? false, logger: log, coverPath, platform: p });
+      } catch (e) {
+        log.error({ stage: 'upload', platform: p, error: e instanceof Error ? e.message : String(e) }, 'secondary platform upload did not complete');
+      }
     }
 
     postRenderStage = 'settle';
