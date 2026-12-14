@@ -6,7 +6,7 @@ import os from 'node:os';
 import pino from 'pino';
 import path from 'node:path';
 import { ReadStream } from 'node:fs';
-import { PublisherYoutubeConfigSchema, type TokenStore } from '@eli5/core';
+import { PublishError, PublisherYoutubeConfigSchema, type TokenStore } from '@eli5/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createYoutubePublisher, type YoutubeClients, type YoutubePublisherConfig } from '../src/adapters/publish/youtube.js';
 import { ReauthRequiredError } from '../src/security/errors.js';
@@ -103,8 +103,9 @@ describe('YouTube publisher (PUB-01, D-15, D-19)', () => {
     });
     expect(params.requestBody.snippet.categoryId).toBe('27');
     expect(params.requestBody.snippet.title).toBe('Why is the sky blue? #Shorts');
-    expect(params.requestBody.snippet.description).toBe(METADATA.description);
-    expect(params.requestBody.snippet.tags).toEqual(METADATA.tags);
+    // D-02: job tag first, description ends with the job marker.
+    expect(params.requestBody.snippet.description).toBe(`${METADATA.description}\n\nref: eli5job-j1`);
+    expect(params.requestBody.snippet.tags).toEqual(['eli5job-j1', ...METADATA.tags]);
     expect(params.media.mimeType).toBe('video/mp4');
     expect(params.media.body).toBeInstanceOf(ReadStream);
     expect((params.media.body as ReadStream).path).toBe(videoPath);
@@ -125,7 +126,11 @@ describe('YouTube publisher (PUB-01, D-15, D-19)', () => {
     const broken = { ...ytConfig(), privacy: undefined } as unknown as YoutubePublisherConfig;
     const s2 = stub();
     const pub2 = createYoutubePublisher({ config: broken, tokenStore: store(), logger: silent, env: {}, clientFactory: () => s2.clients });
-    await expect(pub2.publish({ jobId: 'j1', videoPath, metadata: METADATA })).rejects.toThrow(/privacyStatus/);
+    const refused = await pub2.publish({ jobId: 'j1', videoPath, metadata: METADATA }).catch((e: unknown) => e);
+    expect(refused).toBeInstanceOf(PublishError);
+    expect((refused as PublishError).kind).toBe('rejected');
+    expect((refused as PublishError).message.startsWith('refusing to upload')).toBe(true);
+    expect((refused as PublishError).message).toMatch(/privacyStatus/);
     expect(s2.insert).not.toHaveBeenCalled();
   });
 
@@ -231,6 +236,81 @@ describe('YouTube publisher (PUB-01, D-15, D-19)', () => {
     const dump = JSON.stringify({ message: err.message, ...Object.fromEntries(Object.entries(err)) }) + String(err.stack);
     expect(dump).not.toContain('Bearer');
     expect(dump).not.toContain('ya29');
+  });
+
+  it('D-02: a real job id is tagged first and marked in the description, even with a full tag budget', async () => {
+    const { s, pub, videoPath } = await setup();
+    const jobId = 'j_20261215120000_abc123';
+    const tags = Array.from({ length: 40 }, (_, i) => `longtag-number-${i}`);
+    await pub.publish({ jobId, videoPath, metadata: { ...METADATA, tags: ['eli5job-' + jobId, ...tags] } });
+    const body = s.insert.mock.calls[0]![0].requestBody;
+    expect(body.snippet.tags[0]).toBe(`eli5job-${jobId}`);
+    expect(body.snippet.tags.filter((t: string) => t === `eli5job-${jobId}`)).toHaveLength(1);
+    expect((body.snippet.tags as string[]).join(',').length).toBeLessThanOrEqual(500);
+    expect(body.snippet.description.endsWith(`\n\nref: eli5job-${jobId}`)).toBe(true);
+  });
+
+  it('D-08: public + publishAt is sent as private with status.publishAt; no privacy warning on a private read-back', async () => {
+    t = await makeTestDeps();
+    const s = stub();
+    const cap = captureLogger();
+    const pub = createYoutubePublisher({ config: ytConfig({ privacy: 'public' }), tokenStore: store(), logger: cap.logger, env: {}, clientFactory: () => s.clients });
+    const videoPath = await videoFile(t.tmp);
+    const publishAt = '2026-12-15T14:00:00Z';
+    const res = await pub.publish({ jobId: 'j1', videoPath, metadata: METADATA, publishAt });
+    const status = s.insert.mock.calls[0]![0].requestBody.status;
+    expect(status).toEqual({ privacyStatus: 'private', publishAt, selfDeclaredMadeForKids: false, containsSyntheticMedia: true });
+    expect(res.publishAt).toBe(publishAt);
+    expect(res.privacyRequested).toBe('public');
+    expect(res.privacyReported).toBe('private');
+    expect(res.sent).toMatchObject({ privacyStatus: 'private', publishAt, tagsCount: 3 });
+    expect(cap.lines.some((l) => l.msg === 'youtube applied a different privacy')).toBe(false);
+  });
+
+  it('D-08: public without publishAt goes public; private/unlisted ignore publishAt', async () => {
+    for (const privacy of ['private', 'unlisted'] as const) {
+      const { s, pub, videoPath } = await setup(ytConfig({ privacy }));
+      const res = await pub.publish({ jobId: 'j1', videoPath, metadata: METADATA, publishAt: '2026-12-15T14:00:00Z' });
+      const status = s.insert.mock.calls[0]![0].requestBody.status;
+      expect(status.privacyStatus).toBe(privacy);
+      expect(status).not.toHaveProperty('publishAt');
+      expect(res.publishAt).toBeNull();
+      expect(res.sent).toMatchObject({ privacyStatus: privacy, publishAt: null });
+      await t?.cleanup();
+      t = undefined;
+    }
+    const { s, pub, videoPath } = await setup(ytConfig({ privacy: 'public' }));
+    await pub.publish({ jobId: 'j1', videoPath, metadata: METADATA, publishAt: null });
+    expect(s.insert.mock.calls[0]![0].requestBody.status).toEqual({ privacyStatus: 'public', selfDeclaredMadeForKids: false, containsSyntheticMedia: true });
+  });
+
+  it('D-03: insert failures become classified PublishErrors and insert is called exactly once (never retried)', async () => {
+    const cases: Array<[string, (s: Stub) => void, 'rejected' | 'unknown']> = [
+      ['ECONNRESET', (s) => s.insert.mockRejectedValueOnce(Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' })), 'unknown'],
+      ['400 invalidTitle', (s) => s.insert.mockRejectedValueOnce(googleError(400, 'invalidTitle')), 'rejected'],
+      ['503 backendError', (s) => s.insert.mockRejectedValueOnce(googleError(503, 'backendError')), 'unknown'],
+      [
+        'no id',
+        (s) =>
+          s.insert.mockImplementationOnce(async (params: { media: { body: { destroy?: () => void } } }) => {
+            params.media.body.destroy?.();
+            return { data: {} };
+          }),
+        'unknown',
+      ],
+    ];
+    for (const [name, arrange, kind] of cases) {
+      const { s, pub, videoPath } = await setup();
+      arrange(s);
+      const err = await pub.publish({ jobId: 'j1', videoPath, metadata: METADATA }).catch((e: unknown) => e);
+      expect(err, name).toBeInstanceOf(PublishError);
+      expect((err as PublishError).kind, name).toBe(kind);
+      expect((err as PublishError).message, name).not.toContain('ya29');
+      expect(s.insert, name).toHaveBeenCalledTimes(1);
+      expect(s.list, name).not.toHaveBeenCalled();
+      await t?.cleanup();
+      t = undefined;
+    }
   });
 
   it('integration: through uploadStage the uploads row is posted with privacyReported', async () => {

@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { AI_VOICE_LINE, CATEGORY_HASHTAG, LIMITS, buildYouTubeMetadata } from '../src/index.js';
+import {
+  AI_VOICE_LINE,
+  CATEGORY_HASHTAG,
+  JOB_MARKER_RESERVE_BYTES,
+  LIMITS,
+  buildYouTubeMetadata,
+  jobTag,
+  withJobMarker,
+  withJobTag,
+} from '../src/index.js';
 
 const base = {
   question: 'Why is the sky blue?',
@@ -90,5 +99,46 @@ describe('buildYouTubeMetadata (CONT-05, D-17, D-18)', () => {
     const md = buildYouTubeMetadata(base);
     expect(md.tags).toEqual(['eli5', 'explained', 'science-nature']);
     expect(md.tags.join('').length).toBeLessThanOrEqual(LIMITS.youtube.tagsChars);
+  });
+});
+
+describe('job tag and marker (D-02, Pitfall 4)', () => {
+  const JOB = 'j_20261215120000_abc123';
+
+  it('jobTag prefixes the job id', () => {
+    expect(jobTag(JOB)).toBe('eli5job-j_20261215120000_abc123');
+  });
+
+  it('withJobTag puts the job tag first, removes duplicates and keeps the total within 500 chars', () => {
+    expect(withJobTag(['eli5', jobTag(JOB), 'explained'], JOB)).toEqual([jobTag(JOB), 'eli5', 'explained']);
+    const many = Array.from({ length: 60 }, (_, i) => `tag${String(i).padStart(2, '0')}xxxxx`);
+    const out = withJobTag(many, JOB);
+    expect(out[0]).toBe(jobTag(JOB));
+    expect(out.length).toBeLessThan(many.length + 1);
+    expect(out.join(',').length).toBeLessThanOrEqual(LIMITS.youtube.tagsChars);
+    // A single tag that fills the whole budget is dropped, never the job tag.
+    expect(withJobTag(['y'.repeat(500)], JOB)).toEqual([jobTag(JOB)]);
+  });
+
+  it('withJobMarker appends the marker after a blank line, once', () => {
+    const d = withJobMarker('Body.\n\n#Shorts', JOB);
+    expect(d).toBe('Body.\n\n#Shorts\n\nref: eli5job-j_20261215120000_abc123');
+    expect(withJobMarker(d, JOB)).toBe(d);
+  });
+
+  it('a max-length summary plus the marker stays within 5000 UTF-8 bytes', () => {
+    expect(JOB_MARKER_RESERVE_BYTES).toBeGreaterThanOrEqual(bytes(`\n\nref: ${jobTag(JOB)}`));
+    const md = buildYouTubeMetadata({ ...base, summary: 'é'.repeat(3000), creditLines: ['Music: X by Y'] });
+    const tagged = withJobMarker(md.description, JOB);
+    expect(bytes(tagged)).toBeLessThanOrEqual(LIMITS.youtube.descriptionBytes);
+    // The marker is appended without cutting the built description.
+    expect(tagged.startsWith(md.description)).toBe(true);
+    expect(tagged.endsWith(`ref: ${jobTag(JOB)}`)).toBe(true);
+  });
+
+  it('withJobMarker cuts an oversized (6000-byte) description so the marker survives the cap', () => {
+    const tagged = withJobMarker('a'.repeat(6000), JOB);
+    expect(bytes(tagged)).toBeLessThanOrEqual(LIMITS.youtube.descriptionBytes);
+    expect(tagged.endsWith(`ref: ${jobTag(JOB)}`)).toBe(true);
   });
 });
