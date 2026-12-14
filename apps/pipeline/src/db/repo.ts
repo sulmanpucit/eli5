@@ -200,6 +200,9 @@ export function createRepo(db: Db) {
           error: null,
           resumeAttempts: 0,
           runMode,
+          // D-16 (04-08 fills these after the artifact upload).
+          artifactRunId: null,
+          artifactName: null,
           createdAt: ts,
           updatedAt: ts,
         };

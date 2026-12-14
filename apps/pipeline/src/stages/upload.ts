@@ -1,8 +1,9 @@
 import { access } from 'node:fs/promises';
-import type { PublishMetadata, Publisher, ThumbnailResult, UploadSummary } from '@eli5/core';
+import { PublishError, type PublishMetadata, type PublishResult, type Publisher, type ThumbnailResult, type UploadSummary } from '@eli5/core';
 import type { Deps } from '../container.js';
 import type { JobRow, UploadRow } from '../db/schema.js';
 import type { Logger } from '../logger.js';
+import { decideReconcile, type ReconcileLookup } from '../ops/reconcile.js';
 import { isDryRun, isKillSwitchOn } from '../orchestrator/switches.js';
 
 const PLATFORM = 'youtube';
@@ -17,11 +18,47 @@ export interface UploadStageOptions {
   logger: Logger;
   /** VID-05: <jobDir>/cover.jpg from the cover stage; null/absent or a missing file skips the thumbnail. */
   coverPath?: string | null;
+  /** Injected clock for the D-04 reconcile timing (default: the system clock). */
+  now?: () => Date;
+  /** D-08: scheduled go-live time passed to the publisher (ISO). */
+  publishAt?: string | null;
 }
 
-/** Thrown after the uploads row was marked 'failed'. The message is the publisher's error message only. */
+/**
+ * Thrown after the uploads row was marked 'failed': only for a definitive refusal (D-03: PublishError
+ * 'rejected', ReauthRequiredError or a local pre-flight refusal). The message is the publisher's error message only.
+ */
 export class UploadFailedError extends Error {
   override name = 'UploadFailedError';
+  constructor(
+    message: string,
+    readonly upload: UploadRow,
+  ) {
+    super(message);
+  }
+}
+
+/**
+ * D-03 / WR-14: the publish outcome is unknown (ambiguous publisher error, or the 'posted' DB write failed after
+ * a successful publish). The row is left 'interrupted' (null when even that write failed); the job waits as
+ * upload_pending and the next run reconciles with the platform first (D-01).
+ */
+export class UploadInterruptedError extends Error {
+  override name = 'UploadInterruptedError';
+  constructor(
+    message: string,
+    readonly upload: UploadRow | null,
+  ) {
+    super(message);
+  }
+}
+
+/**
+ * D-01 / D-05: reconcile could not settle the upload safely (lookup failed, re-upload cap reached, or
+ * automatic re-upload disabled). The row stays 'interrupted' and the owner was alerted; nothing was re-posted.
+ */
+export class UploadNeedsAttentionError extends Error {
+  override name = 'UploadNeedsAttentionError';
   constructor(
     message: string,
     readonly upload: UploadRow,
@@ -85,12 +122,41 @@ function requestedPrivacy(deps: Deps): string | null {
   return typeof yt.privacy === 'string' ? yt.privacy : null;
 }
 
+const errMessage = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
 /**
- * FND-06 publish gate. The uploads row is the state machine (not a runStage checkpoint):
- * posted → never re-post; uploading/interrupted (CR-02) → never re-post, 'interrupted' + alert;
- * dry-run → skipped_dry_run; kill switch → blocked_kill_switch;
- * otherwise 'uploading' is persisted BEFORE publish and 'posted' + remoteId IMMEDIATELY after (T-01-08).
- * The kill switch is re-read at call time, before 'uploading' and again right before publish.
+ * D-03: only a definitive refusal marks the row 'failed' (nothing can be live): PublishError 'rejected',
+ * an OAuth re-authorization error, or the adapter's local pre-flight refusal. Everything else is unknown.
+ */
+function isDefinitiveRefusal(e: unknown): boolean {
+  if (e instanceof PublishError) return e.kind === 'rejected';
+  if (!(e instanceof Error)) return false;
+  return e.name === 'ReauthRequiredError' || e.message.startsWith('refusing to upload');
+}
+
+/** D-01: look the job up on the platform. Read-only. A publisher without a lookup fails closed. */
+async function lookUp(publisher: Publisher, jobId: string): Promise<ReconcileLookup> {
+  if (!publisher.findExisting) return { error: 'publisher has no lookup' };
+  try {
+    const found = await publisher.findExisting(jobId);
+    return found ? { found } : { missing: true };
+  } catch (e) {
+    return { error: errMessage(e).slice(0, 500) };
+  }
+}
+
+/**
+ * FND-06 / PUB-05 publish gate. The uploads row is the state machine (not a runStage checkpoint):
+ * (a) posted → never re-post;
+ * (a2) uploading/interrupted → D-01 reconcile FIRST (a read-only lookup, so it runs before the dry-run and
+ *      kill-switch gates): found → posted; not yet clearly missing (D-04) → defer (row stays interrupted, job
+ *      upload_pending); lookup failed / cap reached (D-05) / reconcile.autoReupload off → needs_attention + alert;
+ *      clearly missing → one re-upload that still passes every gate below (a dry run or the kill switch keeps
+ *      the row interrupted);
+ * (b) dry-run → skipped_dry_run; (c) kill switch → blocked_kill_switch;
+ * (d) 'uploading' + attempts+1 + attemptStartedAt persisted BEFORE publish (D-06, T-01-08);
+ * (e) kill switch re-read; (f) publish, errors classified (D-03); (g) 'posted' written IMMEDIATELY after and
+ * outside the publish try (WR-14); (h) success alert; (i) thumbnail.
  */
 export async function uploadStage(
   deps: Deps,
@@ -102,6 +168,8 @@ export async function uploadStage(
   const { repo, config, notifier } = deps;
   const log = opts.logger;
   const publisher = deps.publishers.youtube;
+  const now = opts.now ?? (() => new Date());
+  const title = metadata.title.slice(0, 100);
 
   // (a) Never re-post.
   const existing = await repo.uploads.get(job.id, PLATFORM);
@@ -115,24 +183,74 @@ export async function uploadStage(
     return existing;
   }
 
-  // (a2) Outcome unknown (CR-02): a run killed between 'uploading' and 'posted' may or may not have published.
-  // Never re-post it, on any path (resume, --job, dry run, kill switch): mark 'interrupted' and alert the owner.
+  // (a2) D-01: a previous attempt never recorded its result. Look it up on the platform before anything else.
   if (existing?.status === 'uploading' || existing?.status === 'interrupted') {
-    log.error({ stage: 'upload', attempts: existing.attempts }, 'previous publish was interrupted; outcome unknown, not re-posting');
-    // T-01-09: message strings only (job id, title, fixed guidance), never request/response objects.
-    await notifier.alert({
-      level: 'error',
-      stage: 'upload',
-      jobId: job.id,
-      message:
-        `Previous YouTube upload for job ${job.id} was interrupted mid-publish; the outcome is unknown and it was NOT re-posted. ` +
-        `Title: "${metadata.title.slice(0, 100)}". ` +
-        `Check the channel; if the video is missing, clear the job with \`pnpm eli5 job abandon ${job.id}\` and the next run makes a new video.`,
-    });
-    return repo.uploads.set(job.id, PLATFORM, {
-      status: 'interrupted',
-      lastError: 'interrupted mid-publish (outcome unknown); not re-posted',
-    });
+    const checkedAt = now();
+    const checkedIso = checkedAt.toISOString();
+    const lookup = await lookUp(publisher, job.id);
+    const decision = decideReconcile({ row: existing, lookup, now: checkedAt, cfg: config.reconcile });
+
+    if (decision.action === 'posted') {
+      const { found } = decision;
+      const row = await repo.uploads.set(job.id, PLATFORM, {
+        status: 'posted',
+        remoteId: found.remoteId,
+        url: found.url,
+        privacyReported: found.privacyReported,
+        publishAt: found.publishAt,
+        reconcileCheckedAt: checkedIso,
+        lastError: null,
+      });
+      log.info({ stage: 'upload', remoteId: found.remoteId, attempts: existing.attempts }, 'interrupted upload found on the platform; recorded as posted');
+      await notifier.alert({
+        level: 'info',
+        stage: 'upload',
+        jobId: job.id,
+        message: `Interrupted upload found on YouTube and recorded as published: ${found.url} — "${title}"`,
+      });
+      if (row.thumbnail === null && !isKillSwitchOn(config, deps.env)) {
+        const thumbnail = await attachThumbnail(deps, publisher, job.id, found.remoteId, opts.coverPath, log);
+        if (thumbnail !== null) return { ...row, thumbnail };
+      }
+      return row;
+    }
+
+    if (decision.action === 'defer') {
+      log.warn({ stage: 'upload', attempts: existing.attempts, reason: decision.reason }, 'interrupted upload not settled yet; reconcile deferred');
+      return repo.uploads.set(job.id, PLATFORM, {
+        status: 'interrupted',
+        reconcileCheckedAt: checkedIso,
+        reconcileFirstMissingAt: decision.firstMissingAt,
+      });
+    }
+
+    if (decision.action === 'needs_attention') {
+      log.error({ stage: 'upload', attempts: existing.attempts, reason: decision.reason }, 'interrupted upload needs the owner; not re-posting');
+      const row = await repo.uploads.set(job.id, PLATFORM, {
+        status: 'interrupted',
+        reconcileCheckedAt: checkedIso,
+        lastError: decision.reason.slice(0, 1000),
+      });
+      // T-01-09: message strings only (job id, title, reason, fixed guidance), never request/response objects.
+      await notifier.alert({
+        level: 'error',
+        stage: 'upload',
+        jobId: job.id,
+        message: (
+          `YouTube upload for job ${job.id} needs attention: ${decision.reason}. Nothing was re-posted. ` +
+          `Title: "${title}". Check the channel; clear with \`pnpm eli5 job abandon ${job.id}\`.`
+        ).slice(0, 2000),
+      });
+      throw new UploadNeedsAttentionError(`upload needs attention: ${decision.reason}`, row);
+    }
+
+    // decision.action === 'reupload' (D-05: capped by decideReconcile). It still passes every gate below.
+    log.warn({ stage: 'upload', attempts: existing.attempts }, 'interrupted upload clearly missing on the platform; re-uploading once (D-01/D-05)');
+    if (isDryRun(config, deps.env, opts.dryRun ?? false) || isKillSwitchOn(config, deps.env)) {
+      // Keep the 'interrupted' evidence (and the burned topic): a dry run or the kill switch never re-uploads.
+      log.warn({ stage: 'upload' }, 'dry run or kill switch: clearly-missing upload left interrupted, not re-uploaded');
+      return repo.uploads.set(job.id, PLATFORM, { status: 'interrupted', reconcileCheckedAt: checkedIso });
+    }
   }
 
   // (b) Dry-run.
@@ -151,10 +269,13 @@ export async function uploadStage(
   // (c) Kill switch.
   if (isKillSwitchOn(config, deps.env)) return block();
 
-  // (d) Persist intent before the call.
+  // (d) D-06: persist intent before the call.
   await repo.uploads.set(job.id, PLATFORM, {
     status: 'uploading',
     attempts: (existing?.attempts ?? 0) + 1,
+    attemptStartedAt: now().toISOString(),
+    reconcileFirstMissingAt: null,
+    reconcileCheckedAt: null,
     privacyRequested: requestedPrivacy(deps),
     lastError: null,
   });
@@ -162,27 +283,51 @@ export async function uploadStage(
   // (e) Last check immediately before the publisher call.
   if (isKillSwitchOn(config, deps.env)) return block();
 
+  // (f) Publish. D-03: only a definitive refusal is 'failed'; anything else may be live, so 'interrupted'.
+  let res: PublishResult;
+  try {
+    res = await publisher.publish({ jobId: job.id, videoPath: video.videoPath, metadata, publishAt: opts.publishAt ?? null });
+  } catch (e) {
+    // Message only: never persist request/response objects (T-01-09).
+    const message = errMessage(e);
+    if (isDefinitiveRefusal(e)) {
+      const row = await repo.uploads.set(job.id, PLATFORM, { status: 'failed', lastError: message.slice(0, 1000) });
+      throw new UploadFailedError(message, row);
+    }
+    const row = await repo.uploads.set(job.id, PLATFORM, {
+      status: 'interrupted',
+      lastError: `publish outcome unknown: ${message}`.slice(0, 1000),
+    });
+    throw new UploadInterruptedError(message, row);
+  }
+
+  // (g) WR-14: record the remote id immediately, OUTSIDE the publish try: a DB failure here is never 'failed'.
   let posted: UploadRow;
   try {
-    // (f)
-    const res = await publisher.publish({ jobId: job.id, videoPath: video.videoPath, metadata });
-    // (g) Immediately record the remote id.
-    const row = await repo.uploads.set(job.id, PLATFORM, {
+    posted = await repo.uploads.set(job.id, PLATFORM, {
       status: 'posted',
       remoteId: res.remoteId,
       url: res.url,
       privacyRequested: res.privacyRequested,
       privacyReported: res.privacyReported,
       madeForKidsReported: res.madeForKidsReported,
+      publishAt: res.publishAt ?? null,
     });
-    log.info({ stage: 'upload', remoteId: res.remoteId, sent: res.sent, privacyReported: res.privacyReported }, 'published');
-    posted = row;
-  } catch (e) {
-    // (h) Message only: never persist request/response objects (T-01-09).
-    const message = e instanceof Error ? e.message : String(e);
-    const row = await repo.uploads.set(job.id, PLATFORM, { status: 'failed', lastError: message.slice(0, 1000) });
-    throw new UploadFailedError(message, row);
+  } catch (dbErr) {
+    const message = `posted write failed: ${errMessage(dbErr)}`.slice(0, 1000);
+    log.error({ stage: 'upload', remoteId: res.remoteId, error: message }, 'published but the posted write failed; left interrupted');
+    let row: UploadRow | null = null;
+    try {
+      row = await repo.uploads.set(job.id, PLATFORM, { status: 'interrupted', remoteId: res.remoteId, url: res.url, lastError: message });
+    } catch (e) {
+      log.error({ stage: 'upload', remoteId: res.remoteId, error: errMessage(e) }, 'could not record the interrupted state either');
+    }
+    throw new UploadInterruptedError(message, row);
   }
+  log.info({ stage: 'upload', remoteId: res.remoteId, sent: res.sent, privacyReported: res.privacyReported }, 'published');
+
+  // (h) Success alert (04-07 upgrades the text).
+  await notifier.alert({ level: 'info', stage: 'upload', jobId: job.id, message: `Published ${res.url} — "${title}"` });
 
   // (i) VID-05: the cover as the thumbnail, outside the publish try so it can never mark the upload failed.
   const thumbnail = await attachThumbnail(deps, publisher, job.id, posted.remoteId ?? '', opts.coverPath, log);
